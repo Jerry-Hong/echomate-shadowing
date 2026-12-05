@@ -1,0 +1,250 @@
+appId: com.xixi.shadowreading
+# ─────────────────────────────────────────────────────────────────────
+# 应用名（v2-M5 §7.1 第 8 条：影子跟读 → EchoMate）。
+#
+# 这里只写 `CFBundleName`，也就是用户在访达 / Dock / 授权弹窗里看到的名字。
+# **应用的身份不在这里**，在 package.json 的 name 和上面那条 appId：
+#   · userData 目录     ~/Library/Application Support/<app.name>/
+#   · 钥匙串条目         "<app.name> Safe Storage"
+# 而 `app.name` 取自 **package.json 的 name**（youtube-shadow-reading）。
+#
+# ⚠️ package.json 里永远不许加 `productName` 字段：Electron 取 app.name 时
+# productName **优先于** name，加了它上面两样会同时改变，表现是
+# 「API key 要重填」+「视频库 / 生词本 / 学习时长 / 录音全没了」。
+# 三组守卫用例钉着这件事，见 tests/unit/app-identity.test.ts 的文件头。
+productName: EchoMate
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - out/**
+  - package.json
+  # ─────────────────────────────────────────────────────────────────────
+  # better-sqlite3 瘦身（v2.1-M0，实测 13.76 → 2.01 MiB，省 11.75 MiB）。
+  #
+  # 它是 N-API 预编译包，一次带 8 个平台的 .node，外加**从源码编译用的 C/C++
+  # 源文件**。运行时真正被加载的只有一个文件：`lib/binding.js` 里
+  # `getPrebuildPath()` 拼出 `prebuilds/${process.platform}-${process.arch}.node`
+  # 然后 require 它——在这台机器上就是 prebuilds/darwin-arm64.node。
+  # 其余四类纯粹是"装了也没人读"：
+  #   deps/sqlite3/sqlite3.c   9.08 MiB ┐ 只在 node-gyp 从源码编译时用；
+  #   deps/sqlite3/sqlite3.h   0.66 MiB ┤ 我们用预编译 .node，npmRebuild
+  #   src/**（C++ 绑定源码）    0.16 MiB ┘ 那一步确认过 ABI 通用、什么都没编
+  #   prebuilds/darwin-x64     1.93 MiB   Intel 包的，见下
+  #
+  # ⚠️ **darwin-x64 一起砍掉 = 明确放弃 Intel Mac 包**（BACKLOG #8 改为"不做"）。
+  # 以后真要出 Intel 版或 universal 包，必须把 darwin-x64 加回来——
+  # 不加的话 `getPrebuildPath()` 找不到文件，会退到
+  # `build/Release/better_sqlite3.node`，那个路径在包里不存在，
+  # 表现是**应用一启动就崩在 openDb**，连窗口都出不来。
+  # darwin-x64 单独写一行、单独写理由，没有塞进上面那个
+  # `{win32,linux,linuxmusl}-*` 花括号里：那三个平台我们从来没支持过，
+  # 多一个少一个是"顺手"；Intel Mac 是**本来支持、现在决定不支持了**。
+  # 混在一行里，以后没人看得出哪个是哪个。
+  #
+  # tests/packaged/slimming.spec.ts 的「只带走运行时要用的那一个预编译二进制」
+  # 把"砍掉了"和"还能开库读写"两件事钉在一起。
+  - '!node_modules/better-sqlite3/{deps,src}'
+  - '!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*'
+  - '!node_modules/better-sqlite3/prebuilds/darwin-x64.node'
+  # ─────────────────────────────────────────────────────────────────────
+  # VAD 的两个包**整个不进包**，省 146 MB（v1-M7 实测 518 → 372 MB）。
+  #
+  # 它们是 dependencies，所以 electron-builder 默认会把整个目录塞进 asar，
+  # 而**运行时一个字节都不会去读**：
+  #   · JS 已经被 Vite 打进 out/renderer/assets/index-*.js
+  #   · 真正要按文件加载的两个资源，构建时已经产出到 out/renderer 下
+  #     （silero_vad_v5.onnx 走 public/，ort 的 .wasm/.mjs 走 Vite `?url`）
+  #   · 主进程和 preload 压根不 import 它们
+  # 留着等于把同一批文件装两遍，而且是**最胖的那批**：
+  #   onnxruntime-web  139 MB —— 四个 wasm 变体（jsep 27 / asyncify 26 /
+  #                              jspi 16 / 基础 14），我们只用基础那个
+  #   @ricky0123/vad-web 6.6 MB —— 三个 onnx 模型，我们只用 v5
+  #
+  # ⚠️ 前提是"渲染进程完全自包含"。哪天主进程要直接 require 它们
+  # （比如把 VAD 挪到主进程），这两行必须一起删掉，否则打包后 require 不到。
+  # tests/packaged/vad.spec.ts 盯着模型和 wasm 真的加载得起来。
+  - '!node_modules/onnxruntime-web'
+  - '!node_modules/@ricky0123/vad-web'
+  # ─────────────────────────────────────────────────────────────────────
+  # 运行时没有任何引用路径的包（v2.1-M0，实测省 11.61 MiB）。
+  #
+  # 判定方法不是"看着像前端包"，是把打包产物里的 import 全列出来：
+  # `out/main/index.js` + `out/preload/index.mjs` 一共只引用三个外部模块
+  # （electron / @anthropic-ai/sdk / better-sqlite3），`out/renderer/assets/*.js`
+  # 一个裸模块都不引用（Vite 全打进去了）。从那三个根算 dependencies 闭包，
+  # asar 里 22 个顶层条目只有 9 个在闭包内，剩下 13 个是上面 VAD 那条
+  # 同样的情形——dependencies 声明着、运行时谁都不读：
+  #   react-dom        7.69 MiB ┐ 渲染进程的 JS 已经被 Vite 打进
+  #   react            0.17 MiB ┤ out/renderer/assets/index-*.js，
+  #   scheduler        0.08 MiB ┤ 包里这一份从头到尾没人 require
+  #   zustand          0.06 MiB ┘
+  #   protobufjs       2.79 MiB ┐ onnxruntime-web 的传递依赖。
+  #   onnxruntime-common 0.39 MiB┤ 上面已经把 onnxruntime-web 整个排除了，
+  #   flatbuffers      0.23 MiB ┤ 这些是它留下的"孤儿依赖"——
+  #   long / platform / guid-typescript / @protobufjs/*  0.17 MiB ┘ 根没了，叶子还在
+  #   @types/node + undici-types  只有 .d.ts，运行时不存在的东西
+  #
+  # ⚠️ 和 VAD 那两条一样，前提是"渲染进程完全自包含 + 主进程只引那三个模块"。
+  # 哪天主进程要直接 import 其中任何一个（比如把 React 搬去主进程做 SSR、
+  # 或者 VAD 挪到主进程），对应那行必须删掉，否则打包后 require 不到，
+  # 表现是**dev 全绿、装完就崩**。
+  # tests/packaged/slimming.spec.ts 的「asar 里只有运行时真正要用的包」用白名单对账：
+  # 新增运行时依赖时它会红，提醒人回来看这一段。同一个文件里还有一条
+  # 「运行时依赖是从 .app 里面解析出来的」——因为 dist/ 躺在仓库里，
+  # Node 找不到模块时会一路往上在仓库的 node_modules/ 里捡到一份，
+  # 于是"应用起来了"并不能证明依赖真的打进包了（v2.1 TDD §3.7）。
+  #
+  # ⚠️ **一个包一行，不许用花括号合并。** electron-builder 对
+  # `node_modules/<模块名>` 这一层的排除走的是依赖树那条代码路径，
+  # 比的是模块名本身，`'!node_modules/{react,react-dom}'` 这种写法
+  # **一个都匹配不上**——不报错、不警告，包里那些目录照样在。
+  # 2026-10-26 实测过：同一次打包里 `'!node_modules/@protobufjs'`（单独一行）
+  # 生效了，两行花括号写法全部落空，而 app.asar 只小了 0.07 MiB。
+  # （模块**内部**的路径不受这条限制，上面 better-sqlite3 的
+  # `{deps,src}` 就是好的。）
+  - '!node_modules/react'
+  - '!node_modules/react-dom'
+  - '!node_modules/scheduler'
+  - '!node_modules/zustand'
+  - '!node_modules/protobufjs'
+  - '!node_modules/@protobufjs'
+  - '!node_modules/onnxruntime-common'
+  - '!node_modules/flatbuffers'
+  - '!node_modules/long'
+  - '!node_modules/platform'
+  - '!node_modules/guid-typescript'
+  - '!node_modules/@types'
+  - '!node_modules/undici-types'
+
+# ─────────────────────────────────────────────────────────────────────
+# 第 1 刀：只带中文和英文两套 Chromium 语言包（v2.1-M0，实测省 47.68 MiB）。
+#
+# Electron Framework 的 Resources 里默认有 **220 个 `*.lproj/locale.pak`**，
+# 合计 48.80 MiB——整个 .app 的八分之一，而且是**最便宜的一刀**：
+# 它不碰我们一行代码，只是不再把阿姆哈拉语、泰米尔语…的 Chromium 界面文案装进包。
+# 保留 zh_CN + en 后这一块是 1.12 MiB。
+#
+# 这里装的**不是我们的界面文案**（我们的字全写在 React 里，跟着 JS 走），
+# 是 Chromium 自己那些原生界面的字：右键菜单、输入法候选、文件选择框、
+# 权限弹窗的按钮。少了对应语言，Chromium 会退回英文，不会报错也不会崩。
+#
+# ⚠️ **必须写 `zh_CN`（下划线），不是 BCP-47 的 `zh-CN`（连字符）**。
+# electron-builder 这里比的是 Resources 下**目录名**本身：`zh_CN.lproj`。
+# 写成 `zh-CN` 不报错、不警告，只是一个都匹配不上，于是**中文语言包
+# 连同其他 219 个一起被砍掉**，包只剩 en.lproj——
+# 体积看起来"降得更多"，像是好事。
+# 2026-10-26 第一次就是这么写的，是 tests/packaged/slimming.spec.ts
+# 那条"zh_CN 和 en 两套都在"的正面断言和逐包清单把它抓出来的；
+# 只看 `du -sh` 的话这一刀会以"省得更多"收场。
+electronLanguages:
+  - zh_CN
+  - en
+
+# ─────────────────────────────────────────────────────────────────────
+# extraResources：**只有词典**（v2.1-M2，TDD §5.2）。
+#
+# `dict.db` 必须落在 asar **外面**的真实路径上：better-sqlite3 打开的是文件，
+# 不走 Electron 那层 asar 虚拟文件系统。放进 asar 的表现是打包版一开词典就报
+# "unable to open database file"，而 dev 下一切正常。
+# 主进程的候选顺序见 electron/main/services/local-dict.ts 的 dictPathCandidates，
+# 打包版那个候选就是下面这个 `to:` 拼出来的路径。
+extraResources:
+  - from: resources/dict
+    to: dict
+    filter:
+      # 只要这两个。`**` 会把将来扔进这个目录的任何东西一起打进包
+      - dict.db
+      - dict.meta.json
+
+# ⚠️ **`resources/bin` 那段 extraResources 是删掉了的，别看到上面这段就加回来**
+# （v2.1-M1，TDD §4.6）。
+#
+# v2 在这里把 `resources/bin`（一份 37MB 的 yt-dlp）打进包，主进程用
+# `process.resourcesPath` 解析。v2.1 整条删掉，改成第一次抓字幕时下到
+# `userData/bin`。
+#
+# 两者的区别不是大小，是**离线能不能用**：抓字幕本来就要联网，带一份种子
+# 换不来任何离线能力；而查词典**完全不联网**，不随包带就真的没有词典。
+#
+# 理由：**抓 YouTube 字幕本来就要联网**，留一份种子换不来任何离线能力——
+# 它只能让"要联网的那件事"在没网时失败得早一点。真正需要离线可用的是
+# 回播已缓存的视频，而那条路完全不碰 yt-dlp。于是这 37MB 买到的是零收益，
+# 却是 350MB 目标里最大的一块。
+#
+# 删了它之后 `resolveYtDlpPath` 的候选里也没有 `resourcesPath/bin` 了
+# （见 electron/main/services/ytdlp.ts）。开发期仍走 `cwd()/resources/bin`。
+# tests/packaged/slimming.spec.ts 的第 4 刀盯着"它真的不在包里"——
+# 那条用例查的是 `Contents/Resources/bin`，和上面的 `Resources/dict` 互不相干。
+
+# 原生模块。better-sqlite3 v13 用的是 node-addon-api（NAPI_VERSION=10），
+# ABI 跨 Node 和 Electron 通用，不需要真的重编译——@electron/rebuild 跑一遍
+# 会确认这件事然后什么都不做（见 npm run rebuild）。留着它是个哨兵：
+# 哪天换了一个非 N-API 的原生依赖，这一步会当场失败，而不是等到打开应用才崩。
+npmRebuild: true
+# *.node 必须留在 asar 之外才能 dlopen。electron-builder 的 smartUnpack 会
+# 自动认出来，这里写明只是为了别在将来某次配置改动里悄悄丢掉。
+asarUnpack:
+  - '**/*.node'
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+  category: public.app-category.education
+  # 应用图标（v2-M6 第 5 步，BACKLOG #7）。
+  #
+  # `buildResources: build` 本来就会自动认 build/icon.icns，这里**显式写出来**
+  # 是因为图标丢了**不报错**：electron-builder 只会在日志里留一句
+  # `default Electron icon is used`，然后照常产出一个顶着 Electron 默认图标的包。
+  # 写死路径，至少让"路径变了"这件事有机会被发现。
+  #
+  # icns 由 `npm run icon:icns` 从 build/icon.png 生成（10 个尺寸），**两个都入库**。
+  # 换图标的流程：替换 icon.png → npm run icon:icns → 重新打包。
+  icon: build/icon.icns
+  # ─────────────────────────────────────────────────────────────────────
+  # 签名。没有 Apple 开发者证书，所以**临时签名（ad-hoc）**。
+  #
+  # 不签的话，electron-builder 只会保留 Electron 二进制自带的 linker 签名，
+  # 结果是 `Sealed Resources=none` —— 一个"签了但没封住内容"的坏状态：
+  # arm64 上主程序还能起，但 Resources 里的 yt-dlp 属于未被签名覆盖的内容，
+  # 一旦这个 .app 带着隔离属性（从别的机器拷过来、从网上下载）就会被拦住，
+  # 表现是"抓字幕一直失败"，而应用本身开得好好的。
+  #
+  # identity: '-' 就是 codesign 的 ad-hoc 身份，整个 bundle 重新封一遍。
+  identity: '-'
+  # 强化运行时要配套公证才有意义；ad-hoc 签名下开着它只会挡住自己
+  # （库校验会拒绝加载没被同一证书签过的 .node）。
+  hardenedRuntime: false
+  # 自己一份 entitlements：默认模板那三条 + 麦克风（v1-M7）。
+  # ⚠️ entitlements **只在 hardenedRuntime 打开时才被强制执行**，所以现在
+  # 少了麦克风那条也照样能录音。现在就配好，是为了将来打开它做公证时
+  # 不会静默丢掉麦克风权限——那种失败不报错、不弹窗，只表现成
+  # "自动跟读永远检测不到说话"。理由写在文件里。
+  entitlements: build/entitlements.mac.plist
+  # 上面是 ad-hoc 签名，本来就过不了 Gatekeeper 评估，不必让它卡住打包
+  gatekeeperAssess: false
+  extendInfo:
+    # v1 VAD 要用麦克风。**没有这一条，macOS 连授权弹窗都不弹，直接静默拒绝**，
+    # 表现成"VAD 启动了但永远检测不到说话"——查半天查不到原因。
+    # 文案会原样显示在系统的授权弹窗里，所以要说人话、说清用途。
+    #
+    # ⚠️ **v2-M4 改过这句话（2026-10-15，TDD §6.5）。** 原文是
+    #   "…录音只在本机处理，不会上传、不会保存。"
+    # 跟读录音（默认关、用户主动开）会把跟读存成 WAV 放在应用数据目录里，
+    # "不会保存"就不再成立。承诺和实际行为不一致比说得含糊严重得多，
+    # 所以这里改成"只在本机处理与保存、不会上传"，并点明录音是个要自己开的功能。
+    # 设置页那一处（SettingsPanel 的 RecordSettings）同时改，两处必须一致。
+    #
+    # ⚠️ 改完**必须重新打包**才会进 Info.plist（M6）——dev 下看不出任何区别，
+    # 而真机上用户看到的是旧文案。
+    # ⚠️ **v2-M5 把开头的应用名换成了 EchoMate（2026-10-21，§7.1 第 8 条）。**
+    # 后半句「只在本机处理与保存，不会上传」是 M4 定的措辞，一个字都没动——
+    # 它和设置页 RecordSettings 那段是一对（tests/e2e/recording.spec.ts 盯着）。
+    NSMicrophoneUsageDescription: EchoMate 需要使用麦克风，来判断你这一句是否跟读完成，从而自动继续播放；开启「跟读录音」后还会把你的跟读录下来，供你回听。音频只在本机处理与保存，不会上传。
+
+dmg:
+  # 产物名用 ASCII：中文文件名在终端里补全、在 scp/邮件里传都容易出岔子。
+  # 改名之后 productName 本身就是 ASCII 了，这条跟着叫 EchoMate（v2-M5）。
+  artifactName: EchoMate-${version}-${arch}.${ext}

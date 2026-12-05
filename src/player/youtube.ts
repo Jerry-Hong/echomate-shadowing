@@ -1,0 +1,157 @@
+import type { PlayerAdapter, PlayerAdapterOptions, PlayerStatus } from './types'
+
+/** 真实实现：YouTube IFrame Player API（不下载视频，TDD §1） */
+
+const API_SRC = 'https://www.youtube.com/iframe_api'
+
+let apiPromise: Promise<void> | null = null
+
+/** iframe_api 全局只能装一次；并发调用共用同一个 Promise */
+function loadIframeApi(): Promise<void> {
+  if (apiPromise) return apiPromise
+
+  apiPromise = new Promise<void>((resolve, reject) => {
+    if (window.YT?.Player) {
+      resolve()
+      return
+    }
+
+    const timer = setTimeout(
+      () => reject(new Error('加载 YouTube IFrame API 超时，检查网络连接')),
+      15_000,
+    )
+
+    const prev = window.onYouTubeIframeAPIReady
+    window.onYouTubeIframeAPIReady = () => {
+      clearTimeout(timer)
+      prev?.()
+      resolve()
+    }
+
+    const script = document.createElement('script')
+    script.src = API_SRC
+    script.async = true
+    script.onerror = () => {
+      clearTimeout(timer)
+      // 十有八九是 CSP 没放行 www.youtube.com / s.ytimg.com
+      reject(new Error('无法加载 YouTube IFrame API（检查网络或 CSP 配置）'))
+    }
+    document.head.appendChild(script)
+  }).catch((e: unknown) => {
+    // 失败不要缓存，否则恢复网络后永远重试不了
+    apiPromise = null
+    throw e
+  })
+
+  return apiPromise
+}
+
+/** YouTube 的错误码转成人能看懂的话（TDD §10：禁止嵌入要给明确提示） */
+function describeError(code: number): string {
+  switch (code) {
+    case 2:
+      return '视频 ID 无效'
+    case 5:
+      return '该视频无法用 HTML5 播放器播放'
+    case 100:
+      return '视频不存在或已被删除'
+    case 101:
+    case 150:
+      return '该视频的作者禁止在外部网站嵌入播放，换一个视频试试'
+    default:
+      return `播放器错误（代码 ${code}）`
+  }
+}
+
+export class YouTubeAdapter implements PlayerAdapter {
+  private player: YT.Player | null = null
+  private destroyed = false
+
+  constructor(private readonly opts: PlayerAdapterOptions) {}
+
+  async load(videoId: string, startMs: number): Promise<void> {
+    this.opts.onStatus('loading')
+    await loadIframeApi()
+    if (this.destroyed) return
+
+    // 换视频时复用已有 player，避免重建 iframe 的闪烁
+    if (this.player) {
+      this.player.loadVideoById({ videoId, startSeconds: startMs / 1000 })
+      return
+    }
+
+    const mount = document.createElement('div')
+    this.opts.container.replaceChildren(mount)
+
+    await new Promise<void>((resolve, reject) => {
+      this.player = new window.YT.Player(mount, {
+        videoId,
+        playerVars: {
+          // 用自己的控制条做跟读，藏掉 YouTube 原生控件
+          controls: 0,
+          disablekb: 1,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          start: Math.floor(startMs / 1000),
+        },
+        events: {
+          onReady: () => {
+            this.opts.onStatus('ready')
+            resolve()
+          },
+          onStateChange: (e) => this.opts.onStatus(mapState(e.data)),
+          onError: (e) => {
+            const message = describeError(e.data)
+            this.opts.onStatus('error')
+            this.opts.onError(message)
+            reject(new Error(message))
+          },
+        },
+      })
+    })
+  }
+
+  play(): void {
+    this.player?.playVideo()
+  }
+
+  pause(): void {
+    this.player?.pauseVideo()
+  }
+
+  seekTo(ms: number): void {
+    this.player?.seekTo(ms / 1000, true)
+  }
+
+  currentMs(): number {
+    const s = this.player?.getCurrentTime?.() ?? 0
+    return Number.isFinite(s) ? Math.round(s * 1000) : 0
+  }
+
+  durationMs(): number {
+    const s = this.player?.getDuration?.() ?? 0
+    return Number.isFinite(s) ? Math.round(s * 1000) : 0
+  }
+
+  destroy(): void {
+    this.destroyed = true
+    this.player?.destroy()
+    this.player = null
+  }
+}
+
+function mapState(state: number): PlayerStatus {
+  switch (state) {
+    case window.YT.PlayerState.PLAYING:
+      return 'playing'
+    case window.YT.PlayerState.PAUSED:
+      return 'paused'
+    case window.YT.PlayerState.ENDED:
+      return 'ended'
+    case window.YT.PlayerState.BUFFERING:
+      return 'loading'
+    default:
+      return 'ready'
+  }
+}

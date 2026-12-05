@@ -1,0 +1,12 @@
+{
+  "source": "https://github.com/skywind3000/ECDICT",
+  "sourceCommit": "39cfb9672c0906b63569e0453c2e6abfb9ab182a",
+  "license": "MIT (ECDICT 本体)",
+  "tier": "2",
+  "withLemmaEn": "false",
+  "entries": "60916",
+  "lemmaRows": "60813",
+  "builtAt": "2026-11-05T10:57:48.117Z",
+  "ecdictSha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+  "scriptSha256": "6530812259b9fe051fdf8c5063a3b1141e0999bfb82e2de87755267b1cc48770"
+}

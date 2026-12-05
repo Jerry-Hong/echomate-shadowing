@@ -1,0 +1,511 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
+import { chmod, mkdir, rename, rm } from 'node:fs/promises'
+import { once } from 'node:events'
+import { join } from 'node:path'
+import type { AppErrorCode, YtDlpProgress, YtDlpStatus } from '@shared/types'
+import { networkBlocked, NetworkBlockedError } from './no-network'
+import { findYtDlpPath, ytDlpVersion } from './ytdlp'
+
+/**
+ * yt-dlp 的首次下载（v2.1-M1，TDD §4.2，BACKLOG #55d 下半 / #10a）。
+ *
+ * ## 为什么不随包带
+ *
+ * 那 37MB 买到的是零收益：**抓 YouTube 字幕本来就要联网**，留一份种子只能让
+ * "要联网的那件事"在没网时失败得早一点。真正需要离线可用的是回播已缓存的视频，
+ * 而那条路完全不碰 yt-dlp（§4.3）。详细理由见 TDD §4.6。
+ *
+ * ## 为什么要自己写一遍，不复用 scripts/fetch-ytdlp.mjs
+ *
+ * 那个 30 行的开发期脚本是 `writeFileSync` + `chmodSync`，**没有任何校验**，
+ * 也报不了进度、取消不了。运行时这份要面对真实用户的网络，四件事都得有。
+ * 两者唯一共享的概念是 URL 常量。
+ */
+
+/** GitHub release 的根。资产名是**硬编码的字符串**，上游改名就会 404 —— 所以报错里要带上试过的 URL */
+export const GITHUB_RELEASES = 'https://github.com/yt-dlp/yt-dlp/releases'
+export const YTDLP_ASSET = 'yt-dlp_macos'
+export const SUMS_ASSET = 'SHA2-256SUMS'
+
+/** 进度推送的节流：37MB 按 64KB 一块是 500 多次，不节流会把 IPC 刷爆 */
+const PROGRESS_INTERVAL_MS = 150
+
+/**
+ * 下载**卡住**多久就放弃（不是"总共下多久"，见 streamToFile 的注释）。
+ * 这个值和下面的重试次数是 2026-10-28 真实下载实测之后可以调的旋钮。
+ */
+const STALL_TIMEOUT_MS = 60_000
+
+/** 两个小请求（探 tag、取 SUMS）的超时。它们只有几百字节，慢成这样就是不通 */
+const SMALL_REQUEST_TIMEOUT_MS = 30_000
+
+type Env = Record<string, string | undefined>
+type FetchImpl = typeof globalThis.fetch
+
+export class YtDlpProvisionError extends Error {
+  constructor(
+    readonly code: AppErrorCode,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'YtDlpProvisionError'
+  }
+}
+
+export interface EnsureOptions {
+  /** 已经在位时也重下一遍（「更新 yt-dlp」走这条，顺带收掉 #10a） */
+  force?: boolean
+}
+
+export interface YtDlpProvisioner {
+  /** 确保二进制在位并返回绝对路径。**已在位时一个请求都不发。** */
+  ensure(options?: EnsureOptions): Promise<string>
+  /** 只报现状，不联网、不下载 */
+  status(): YtDlpStatus
+  /** 取消正在进行的下载。没有在下载时什么都不做 */
+  cancel(): void
+}
+
+/**
+ * 真实实现：从 GitHub release 下载、校验 sha256、原子落地。
+ *
+ * `baseUrl` / `fetchImpl` 都是注入的，所以打包用例能拿一个本地 http server
+ * 把**除了"真网络"以外的每一步**（解析重定向、流式 sha256、原子改名、chmod、
+ * `--version` 自检）都真跑一遍（TDD §4.5 用例 ④⑤）。
+ */
+export class GithubYtDlpProvisioner implements YtDlpProvisioner {
+  private readonly binDir: string
+  private readonly baseUrl: string
+  private readonly fetchImpl: FetchImpl
+  private readonly env: Env
+  private readonly cwd: string
+  private readonly stallTimeoutMs: number
+  private readonly onProgress?: (p: YtDlpProgress | null) => void
+  /**
+   * 单飞。两个入口（抓字幕前、自检栏的「下载」）+ 用户连点，
+   * 不去重就会同时下两份 37MB，而且两份都往同一个目标改名。
+   *
+   * ⚠️ 单飞只有在**两个入口共用同一个实例**时才成立——所以 provisioner
+   * 在 `index.ts` 里造一个，同时交给 captions source 和 IPC 层（§4.3）。
+   */
+  private inFlight: Promise<string> | null = null
+  private controller: AbortController | null = null
+
+  constructor(opts: {
+    /** 放二进制的目录，通常是 `userData/bin` */
+    binDir: string
+    baseUrl?: string
+    fetchImpl?: FetchImpl
+    env?: Env
+    /** 开发期候选的基准目录。只为测试留的缝，见 ytdlp.ts 的 ytDlpCandidates */
+    cwd?: string
+    /**
+     * 下载**卡住**多久放弃，默认 {@link STALL_TIMEOUT_MS}。
+     *
+     * 做成可注入的有两个用处：单测里调到 100ms 才验得到这条路（真等 60 秒
+     * 没人会跑），而且 2026-10-28 那次真实下载之后要调的就是这个值。
+     */
+    stallTimeoutMs?: number
+    /**
+     * 进度的**唯一**出口，构造时给一次。
+     *
+     * 刻意不做成 `ensure()` 的参数：那样每个调用点都要记着传，
+     * 而漏传的表现是"下载时界面一动不动"——看起来像卡死，排查起来却毫无线索。
+     * 窗口本来就只有一个，一个 sink 够了。
+     */
+    onProgress?: (p: YtDlpProgress | null) => void
+  }) {
+    this.binDir = opts.binDir
+    this.baseUrl = opts.baseUrl ?? GITHUB_RELEASES
+    this.fetchImpl = opts.fetchImpl ?? globalThis.fetch
+    this.env = opts.env ?? process.env
+    this.cwd = opts.cwd ?? process.cwd()
+    this.stallTimeoutMs = opts.stallTimeoutMs ?? STALL_TIMEOUT_MS
+    this.onProgress = opts.onProgress
+  }
+
+  status(): YtDlpStatus {
+    if (this.inFlight) return { state: 'downloading', path: null }
+    const path = findYtDlpPath(this.binDir, this.env, this.cwd)
+    return path ? { state: 'ready', path } : { state: 'missing', path: null }
+  }
+
+  async ensure(options: EnsureOptions = {}): Promise<string> {
+    if (!options.force) {
+      const existing = findYtDlpPath(this.binDir, this.env, this.cwd)
+      if (existing) return existing
+    }
+    // 第二个调用者等同一个 promise，而不是自己再下一遍
+    if (!this.inFlight) {
+      this.controller = new AbortController()
+      this.inFlight = this.download(this.controller.signal).finally(() => {
+        this.inFlight = null
+        this.controller = null
+        /*
+          ⚠️ 结束时**一定要推一个 null**，成功失败都推。
+          少了这一下，界面上那条「下载中…」就永远挂着，而且看起来像卡死——
+          2026-10-28 打包用例 ④ 就是这么红的：自检栏停在下载中，
+          「检查」按钮再也没出现过。
+        */
+        this.onProgress?.(null)
+      })
+    }
+    return this.inFlight
+  }
+
+  cancel(): void {
+    this.controller?.abort()
+  }
+
+  /**
+   * ## 为什么先解析 tag，再让两个文件都从那个 tag 取
+   *
+   * `latest/download/<asset>` 有**竞态**：二进制和 SUMS 是两次请求，
+   * 中间要是发了新版本，拿到的就是"新二进制 + 旧校验和"，**校验必然不过**。
+   * yt-dlp 发版很勤，这不是理论风险。
+   *
+   * 不走 `api.github.com`：它有 60 次/小时的未认证限流，而 release 页面的重定向没有。
+   */
+  private async download(signal: AbortSignal): Promise<string> {
+    /*
+      ⚠️ `binDir` 为空 = 这个实例是"只认已经在位的那份"（smoke / seg:report 那条路）。
+      走到这里说明有人指望它下载，但它不知道该下到哪儿。
+      **宁可在这里响亮失败**，也不要 mkdir('') 抛一个 ENOENT 让人去猜。
+    */
+    if (!this.binDir) {
+      throw new YtDlpProvisionError(
+        'YTDLP_DOWNLOAD',
+        '这个 yt-dlp provisioner 没配下载目录（binDir 是空的），下载不了。' +
+          '要能下载的话，用 createYtDlpProvisioner(join(userData, "bin")) 造一个。',
+      )
+    }
+    const tag = await this.resolveTag(signal)
+    const binUrl = `${this.baseUrl}/download/${tag}/${YTDLP_ASSET}`
+    const sumsUrl = `${this.baseUrl}/download/${tag}/${SUMS_ASSET}`
+
+    const expected = await this.expectedSha256(sumsUrl, signal)
+
+    await mkdir(this.binDir, { recursive: true })
+    const dest = join(this.binDir, 'yt-dlp')
+    // 临时文件和目标**同目录**：rename 才是原子的（跨文件系统会退化成拷贝）
+    const tmp = `${dest}.${randomBytes(6).toString('hex')}.part`
+
+    try {
+      const actual = await this.streamToFile(binUrl, tmp, signal)
+      if (actual !== expected) {
+        throw new YtDlpProvisionError(
+          'YTDLP_CHECKSUM',
+          `下载的 yt-dlp 校验不过，已丢弃。期望 ${expected.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…`,
+        )
+      }
+      await rename(tmp, dest)
+      // 0o755 而不是 0o777：只有自己要写它
+      await chmod(dest, 0o755)
+    } catch (e) {
+      // ⚠️ 失败一律**不留残骸**，而且原有那份（如果有）一个字节没动——
+      // 改名是最后一步，在它之前出错 dest 根本没被碰过。
+      await rm(tmp, { force: true })
+      throw e
+    }
+
+    // 自检：能跑出版本号才算装上了。下得对但跑不起来（架构不符、被 Gatekeeper 拦）
+    // 在这里暴露，而不是等用户贴链接时表现成一条莫名的抓取失败。
+    try {
+      await ytDlpVersion(dest)
+    } catch (e) {
+      await rm(dest, { force: true })
+      throw new YtDlpProvisionError(
+        'YTDLP_DOWNLOAD',
+        `yt-dlp 下载完了但跑不起来，已删除：${e instanceof Error ? e.message : String(e)}`,
+      )
+    }
+    return dest
+  }
+
+  /**
+   * 从 `latest/download` 的重定向里取出 tag。只看**第一跳**：
+   * GitHub 一共跳两次（github.com → release-assets.githubusercontent.com），
+   * 第一跳的 Location 就已经带着 tag 了。
+   */
+  private async resolveTag(signal?: AbortSignal): Promise<string> {
+    const url = `${this.baseUrl}/latest/download/${YTDLP_ASSET}`
+    const res = await this.transient(() =>
+      this.fetchImpl(url, { redirect: 'manual', signal: small(signal) }),
+    )
+    const location = res.headers.get('location')
+    const tag = location?.match(/\/releases\/download\/([^/]+)\//)?.[1]
+    if (!tag) {
+      throw new YtDlpProvisionError(
+        'YTDLP_DOWNLOAD',
+        `没能从 GitHub 的重定向里认出版本号（${url} 回了 ${res.status}）。` +
+          `可能是上游改了资产名 ${YTDLP_ASSET}。`,
+      )
+    }
+    /*
+      ⚠️ tag 来自**响应头**，要当不可信输入校验。
+      最终的 URL 主机名永远来自我们自己的 baseUrl 常量（下面是拼 `${baseUrl}/download/${tag}/…`），
+      所以攻击面只剩路径：tag 里塞 `../..` 能把请求拐到同主机的别处去。
+      只放行 release tag 真正用得到的字符。
+
+      ⚠️ 光写 `/^[\w.-]+$/` **不够**，这是写完被自己的用例抓出来的：
+      Location 里塞 `/releases/download/../../../etc/yt-dlp_macos` 时，
+      正则 `([^/]+)` 捕到的是 `..`，而 `..` 由纯 `.` 组成、**完全通过**那个字符白名单。
+      所以还要显式挡住 `..`，并要求第一个字符是字母数字。
+      （真实的 tag 长这样：`2026.10.26`、`2023.07.06.dev0`。）
+    */
+    if (!/^\w[\w.-]*$/.test(tag) || tag.includes('..')) {
+      throw new YtDlpProvisionError('YTDLP_DOWNLOAD', `GitHub 给的版本号不像版本号：${tag}`)
+    }
+    return tag
+  }
+
+  /** 取 SUMS 里 `yt-dlp_macos` 那一行。文件才 1.6KB，整个读进来没问题 */
+  private async expectedSha256(url: string, signal?: AbortSignal): Promise<string> {
+    const res = await this.transient(() => this.fetchImpl(url, { signal: small(signal) }))
+    if (!res.ok) {
+      throw new YtDlpProvisionError(
+        'YTDLP_DOWNLOAD',
+        `取校验和失败（HTTP ${res.status}）：${url}`,
+      )
+    }
+    const text = await res.text()
+    for (const line of text.split('\n')) {
+      // 格式是 `<64 位十六进制>  <文件名>`
+      const m = line.trim().match(/^([0-9a-f]{64})\s+(\S+)$/i)
+      if (m && m[2] === YTDLP_ASSET) return m[1].toLowerCase()
+    }
+    throw new YtDlpProvisionError(
+      'YTDLP_CHECKSUM',
+      `${SUMS_ASSET} 里没有 ${YTDLP_ASSET} 这一行，没法校验，已放弃`,
+    )
+  }
+
+  /**
+   * 边下边算 sha256，不先整个落盘再读第二遍（37MB 读两遍纯属浪费）。
+   * 返回算出来的十六进制摘要。
+   */
+  private async streamToFile(url: string, tmp: string, signal: AbortSignal): Promise<string> {
+    return this.transient(async () => {
+      /*
+        ## 超时按"卡住多久"算，不按"总共多久"算
+
+        37MB 在慢网上下十分钟是正常的，所以**总时长不能当超时**——
+        那只会在网慢的时候误杀。真正该放弃的情况是**一个字节都不来了**：
+        连接挂着、对面不回，没有这个判断的话界面会永远停在某个进度上，
+        而用户除了强退没有别的办法（2026-10-28 Xixi 说他这台机器访问部分外网
+        不稳定，所以这条不是理论风险）。
+
+        超时触发时**不当成取消**，而是抛 TransientError —— 卡住是抖动，
+        按 §4.2 该自动重试一次。真正的用户取消走的是外面那个 signal。
+      */
+      const stall = new AbortController()
+      let timer: NodeJS.Timeout | undefined
+      const resetStall = () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => stall.abort(), this.stallTimeoutMs)
+      }
+      resetStall()
+      const combined = AbortSignal.any([signal, stall.signal])
+
+      try {
+        return await this.readStream(url, tmp, combined, stall, resetStall)
+      } finally {
+        clearTimeout(timer)
+      }
+    })
+  }
+
+  private async readStream(
+    url: string,
+    tmp: string,
+    combined: AbortSignal,
+    stall: AbortController,
+    resetStall: () => void,
+  ): Promise<string> {
+    const signal = combined
+    {
+      const res = await this.fetchImpl(url, { signal })
+      if (!res.ok || !res.body) {
+        throw new YtDlpProvisionError(
+          'YTDLP_DOWNLOAD',
+          `下载 yt-dlp 失败（HTTP ${res.status}）：${url}`,
+        )
+      }
+
+      /*
+        ⚠️ Content-Length **可能没有**。那时界面只显示已下载字节数，
+        **绝不编一个百分比**：编出来的百分比会卡在某个数上不动，看起来像死了，
+        比"没有百分比"更糟。所以这里如实传 null，由界面决定怎么说。
+      */
+      const len = Number(res.headers.get('content-length'))
+      const totalBytes = Number.isFinite(len) && len > 0 ? len : null
+
+      const hash = createHash('sha256')
+      const out = createWriteStream(tmp)
+      const reader = res.body.getReader()
+      let received = 0
+      let lastReport = 0
+
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          // 来了字节就把"卡住"的计时重新开始
+          resetStall()
+          hash.update(value)
+          received += value.byteLength
+          if (!out.write(value)) await once(out, 'drain')
+          const now = Date.now()
+          if (now - lastReport >= PROGRESS_INTERVAL_MS) {
+            lastReport = now
+            this.onProgress?.({ receivedBytes: received, totalBytes })
+          }
+        }
+        // 最后报一次，否则进度条会停在"差一点"
+        this.onProgress?.({ receivedBytes: received, totalBytes })
+      } catch (e) {
+        // 卡住导致的 abort 要还原成"抖动"，而不是"用户取消了"
+        if (stall.signal.aborted) {
+          throw new TransientError(
+            `下载卡住了：${this.stallTimeoutMs / 1000} 秒一个字节都没来（已收到 ${received}）`,
+          )
+        }
+        throw e
+      } finally {
+        await new Promise<void>((resolve, reject) => {
+          out.end((err: Error | null | undefined) => (err ? reject(err) : resolve()))
+        })
+      }
+
+      /*
+        说出来的长度和真收到的不一致 = 中途断流。
+        单靠 sha256 也能发现，但错误码会变成"校验不过"，
+        而断流是**抖动**、该自动重试一次，两者的处理方式正好相反（§4.2）。
+      */
+      if (totalBytes !== null && received !== totalBytes) {
+        throw new TransientError(`下载中断：收到 ${received} 字节，说好是 ${totalBytes}`)
+      }
+      return hash.digest('hex')
+    }
+  }
+
+  /**
+   * ## 重试策略：只重试抖动，不重试校验不过（TDD §4.2）
+   *
+   * - **断流 / 超时 / DNS**：自动重试一次。37MB 的下载中途断一次很常见。
+   * - **校验不过**：不重试。竞态已经被 tag 的做法消掉了，剩下的原因
+   *   （代理篡改、磁盘写坏）重试只是把同一个错误再做一遍，还让人以为在正常工作。
+   * - **HTTP 4xx/5xx**：不重试。多半是资产改名或上游出问题，重试解决不了。
+   * - **用户取消**：当然不重试。
+   */
+  private async transient<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run()
+    } catch (e) {
+      if (!isTransient(e)) throw toProvisionError(e)
+      try {
+        return await run()
+      } catch (again) {
+        throw toProvisionError(again)
+      }
+    }
+  }
+}
+
+/** 收到的字节数和 Content-Length 对不上 —— 当抖动处理 */
+class TransientError extends Error {}
+
+function isTransient(e: unknown): boolean {
+  if (e instanceof YtDlpProvisionError) return false
+  if (e instanceof TransientError) return true
+  if (e instanceof Error) {
+    if (e.name === 'AbortError') return false
+    /*
+      fetch 自己的失败（DNS、连接重置、对面掐断）一律是 `TypeError: fetch failed`，
+      真正的原因挂在 `cause` 上。
+
+      ⚠️ **刻意不把裸 `Error` 也算抖动**（第一版这么写过）。
+      那样会把"磁盘满了写不进去"这类根本不该重试的错也重试一遍——
+      白等一轮，而且错误信息里完全看不出重试过。
+    */
+    return e.name === 'TypeError' || e.name === 'FetchError'
+  }
+  return false
+}
+
+/** 小请求的超时：和用户的取消信号合成一个 */
+function small(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(SMALL_REQUEST_TIMEOUT_MS)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
+function toProvisionError(e: unknown): Error {
+  if (e instanceof YtDlpProvisionError) return e
+  if (e instanceof NetworkBlockedError) return e
+  if (e instanceof Error && e.name === 'AbortError') return e
+  /*
+    断流 / 卡住，而且**已经自动重试过一次了**。
+    这一句要说出"重试过"，否则用户以为点一下「重试」就好——
+    实际上程序已经替他试过一遍了。
+  */
+  if (e instanceof TransientError) {
+    return new YtDlpProvisionError('YTDLP_NETWORK', `${e.message}（已自动重试一次）`)
+  }
+  return new YtDlpProvisionError(
+    'YTDLP_NETWORK',
+    `连不上网，没能下载 yt-dlp：${e instanceof Error ? e.message : String(e)}`,
+  )
+}
+
+/**
+ * 网络闸开着时的替身（见 no-network.ts）。
+ *
+ * ⚠️ 它**不在构造时抛**，而是在 `ensure()` 时抛。别的真实出口（`YtDlpCaptionsSource`、
+ * `createLlmProvider`）都是一构造就抛，这里刻意不一样：provisioner 是在 IPC 注册时
+ * 造出来的，构造就抛会让**所有**离线测试里的应用在启动阶段崩掉——
+ * 而"没有 yt-dlp 时应用照常启动"恰好是 M1 要验的事。
+ *
+ * `status()` 照常工作：报现状不需要网络。
+ */
+class BlockedYtDlpProvisioner implements YtDlpProvisioner {
+  constructor(
+    private readonly binDir: string,
+    private readonly env: Env,
+  ) {}
+
+  status(): YtDlpStatus {
+    const path = findYtDlpPath(this.binDir, this.env)
+    return path ? { state: 'ready', path } : { state: 'missing', path: null }
+  }
+
+  async ensure(): Promise<string> {
+    throw new NetworkBlockedError('下载 yt-dlp（会真的请求 GitHub）')
+  }
+
+  cancel(): void {
+    // 没有在下载，没什么可取消的
+  }
+}
+
+/**
+ * 工厂 —— 也是"真身 vs 替身"的决策点，所以网络闸查在这里（和 `createLlmProvider` 同一个路子）。
+ *
+ * `SHADOW_YTDLP_BASE_URL` 指向本地 http server 时**不是**真实网络出口
+ * （和 `SHADOW_FAKE_LLM` 是同一类旋钮），闸不该拦——打包用例 ④⑤ 就靠它
+ * 把整条下载流程真跑一遍。
+ */
+export function createYtDlpProvisioner(
+  binDir: string,
+  env: Env = process.env,
+  onProgress?: (p: YtDlpProgress | null) => void,
+): YtDlpProvisioner {
+  const base = env.SHADOW_YTDLP_BASE_URL
+  if (!base && networkBlocked(env)) return new BlockedYtDlpProvisioner(binDir, env)
+  return new GithubYtDlpProvisioner({
+    binDir,
+    baseUrl: base || GITHUB_RELEASES,
+    env,
+    onProgress,
+  })
+}

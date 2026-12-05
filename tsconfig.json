@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    // 允许 import 里写 .ts 后缀。scripts/seed-dev-db.ts 要被 `node` 直接跑
+    // （Node 24 自带类型剥离），而 Node 的 ESM 解析**要求写全后缀**。
+    // 只放行写法，不改任何现有代码的解析方式；noEmit 下没有产物受影响。
+    "allowImportingTsExtensions": true,
+    "types": ["node", "youtube"],
+    "paths": {
+      "@shared/*": ["./shared/*"]
+    }
+  },
+  "include": ["electron", "src", "shared", "tests", "scripts", "*.config.ts"]
+}

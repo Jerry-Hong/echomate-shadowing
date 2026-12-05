@@ -1,0 +1,61 @@
+{
+ "wireMagic": "pb3",
+ "pens": [
+  {}
+ ],
+ "wsWinStyles": [
+  {}
+ ],
+ "wpWinPositions": [
+  {}
+ ],
+ "events": [
+  {
+   "tStartMs": 0,
+   "dDurationMs": 220000,
+   "id": 1,
+   "wpWinPosId": 1,
+   "wsWinStyleId": 1
+  },
+  {
+   "tStartMs": 198000,
+   "dDurationMs": 2500,
+   "wWinId": 1,
+   "segs": [
+    {
+     "utf8": "The first story is about connecting the dots."
+    }
+   ]
+  },
+  {
+   "tStartMs": 201000,
+   "dDurationMs": 2500,
+   "wWinId": 1,
+   "segs": [
+    {
+     "utf8": "I dropped out after the first six months."
+    }
+   ]
+  },
+  {
+   "tStartMs": 204000,
+   "dDurationMs": 2500,
+   "wWinId": 1,
+   "segs": [
+    {
+     "utf8": "But then I stayed around as a drop in."
+    }
+   ]
+  },
+  {
+   "tStartMs": 207000,
+   "dDurationMs": 7000,
+   "wWinId": 1,
+   "segs": [
+    {
+     "utf8": "And that is how it all ended up."
+    }
+   ]
+  }
+ ]
+}

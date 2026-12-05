@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  签名用的 entitlements（v1-M7）。
+
+  ## 为什么要自己写一份
+
+  electron-builder 自带的模板只有下面前三条。我们要多一条
+  `com.apple.security.device.audio-input` —— 麦克风。
+
+  ## 现在还用不上，但必须现在就加
+
+  当前 `electron-builder.yml` 里 `hardenedRuntime: false`（ad-hoc 签名下
+  开着它只会挡住自己，见那边的注释），而 **entitlements 只有在强化运行时
+  打开时才被真正强制执行**。所以此刻少了这条也照样能录音。
+
+  问题在于将来：对外分发要公证（notarize），公证**强制要求**打开强化运行时。
+  那一刻如果这条不在，macOS 会**静默拒绝**麦克风——
+  不报错、不弹窗，表现成"自动跟读永远检测不到说话"。
+  这正是 M4 在 NSMicrophoneUsageDescription 上踩过的同一种坑：
+  两道闸，缺任何一道都是无声失败。
+
+  与其把它记成一条"打包前别忘了"的待办（那种待办没人会想起来），
+  不如现在就配好，让打开 hardenedRuntime 变成改一个布尔值的事。
+  `tests/packaged/packaging.spec.ts` 里有一条盯着这四个 key 都在。
+
+  ## 前三条是什么
+
+  照抄 electron-builder 的默认模板，一个都不能少：
+    · allow-jit / allow-unsigned-executable-memory —— V8 和 wasm 要可执行内存
+      （onnxruntime-web 编译 wasm 走的就是这条）
+    · disable-library-validation —— 加载 better-sqlite3 那个没被同一证书签过的
+      .node 需要它（electron-builder#3940）
+-->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <!-- v1 VAD：麦克风。配套 Info.plist 的 NSMicrophoneUsageDescription -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+  </dict>
+</plist>

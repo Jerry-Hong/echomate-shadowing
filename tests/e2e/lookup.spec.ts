@@ -1,0 +1,1205 @@
+import { _electron } from '@playwright/test'
+import { resolve } from 'node:path'
+import { PROMPT_VERSION } from '@shared/prompt-version'
+import {
+  CAPTIONS_FIXTURE,
+  PUNCTUATED_CAPTIONS_FIXTURE,
+  expect,
+  readDb,
+  selectFirstWord,
+  selectSentence,
+  selectText,
+  shoot,
+  test,
+  writeDb,
+} from './fixtures'
+
+/**
+ * M6 查词的离线端到端验证。
+ * LLM 和词典都用替身：默认 E2E 必须离线、确定性、不花钱。
+ * 真实供应商由 lookup-live.spec.ts 覆盖。
+ */
+
+const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
+/** 手动再起一个 Electron 实例时要用（验证"关掉应用再打开"这类场景） */
+const E2E_ROOT = resolve(import.meta.dirname, '../..')
+
+/**
+ * 点「查词」之后再点「AI 解词」，等讲解走到终态。
+ *
+ * ⚠️ **v2.1-M2-3 起这是两步。** 划词只查本地词典（离线、零成本），
+ * AI 解词要用户按需触发（§5.3c）。这一组用例大多在验讲解那一半，
+ * 所以都要先走完词典那一步。
+ *
+ * ⚠️ **v2.1-M3-4：按钮后面接的是流式那条路**（`lookup:ai:start`），
+ * 不再是 M2 那张一次性的 JSON 卡片。等的也不再是"卡片 ready"，
+ * 而是讲解块自己的终态——词典那一块在这期间一个字都不会动（见 ExplainBlock）。
+ */
+async function aiExplain(
+  page: import('@playwright/test').Page,
+  settle: 'done' | 'error' | 'cancelled' | 'none' = 'done',
+) {
+  await page.getByTestId('lookup-trigger').click()
+  // 词典那一步先到位，卡片才会显示出 AI 按钮
+  await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+  await page.getByTestId('lookup-ai').click()
+  if (settle !== 'none') {
+    await expect(page.getByTestId('explain')).toHaveAttribute('data-status', settle, {
+      timeout: 15_000,
+    })
+  }
+}
+
+interface ExplainRow {
+  key: string
+  kind: string
+  term: string
+  video_id: string | null
+  video_title: string | null
+  context: string | null
+  model: string
+  prompt_version: number
+  text: string
+}
+
+function explainRows(userDataDir: string): ExplainRow[] {
+  return readDb(userDataDir, (db) =>
+    db
+      .prepare(
+        'SELECT key, kind, term, video_id, video_title, context, model, prompt_version, text FROM ai_explains ORDER BY key, kind',
+      )
+      .all(),
+  ) as ExplainRow[]
+}
+
+/**
+ * ⚠️⚠️ **这一组每条流式用例都要有这一句**（Xixi 2026-11-06 定）：
+ * 断言的是「界面上的最终文本 === `ai_explains` 里存的 text」，
+ * 不是"屏幕上出现了一些文字"。
+ *
+ * 两者只差一层 `**` 粗体标记（渲染时被吃掉了），所以这里是**精确相等**，
+ * 一个字符的空白都不归一——**空白一归一，"漏了一片" / "少了一段" / "断在半句"
+ * 这几类缺陷就再也抓不到了**（记忆点：界面文案的缺陷断言抓不到）。
+ *
+ * 讲解正文本身来自 M3 的占位 prompt：内容是占位的，风格在 M4（§7.1）。
+ * 但"管道没把它弄坏"这件事和内容无关，现在就验得到。
+ */
+async function expectShownTextIsStored(
+  page: import('@playwright/test').Page,
+  userDataDir: string,
+  pick?: (r: ExplainRow) => boolean,
+) {
+  const rows = explainRows(userDataDir).filter(pick ?? (() => true))
+  expect(rows).toHaveLength(1)
+  const shown = await page.getByTestId('explain-text').textContent()
+  expect(shown).toBe(rows[0].text.replace(/\*\*/g, ''))
+  return rows[0]
+}
+
+/**
+ * 把库里那一行的正文换成一个标记串。
+ *
+ * **"第二次查命中了缓存"只有这样才证明得了**：离线替身是确定性的，重新生成
+ * 一次拿到的文本和库里那篇一模一样，于是"缓存根本没生效"会全绿（见 writeDb）。
+ */
+function stampStoredText(userDataDir: string, stamp: string): void {
+  const n = writeDb(userDataDir, (db) => db.prepare('UPDATE ai_explains SET text = ?').run(stamp))
+  // 阳性对照的对照：真的改到了行，不是改了 0 行还往下走
+  expect(n.changes).toBe(1)
+}
+
+/** 抓到字幕、全文视图出来为止 */
+async function loadTranscript(page: import('@playwright/test').Page) {
+  await page.getByTestId('url-input').fill(URL)
+  await page.getByTestId('load-button').click()
+  await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
+}
+
+test.describe('查词', () => {
+  test('划选单词 → 词典音标 + 流式讲解，界面文本和库里存的一字不差', async ({
+    window,
+    userDataDir,
+  }) => {
+    await loadTranscript(window)
+
+    const term = await selectFirstWord(window)
+    expect(term.length).toBeGreaterThan(0)
+
+    await aiExplain(window)
+
+    const card = window.getByTestId('lookup-card')
+    await expect(card).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('lookup-term')).toHaveText(term)
+    await expect(window.getByTestId('lookup-kind')).toHaveText('单词')
+
+    /*
+      音标：来自**本地词典**，并且界面上标出了来源。
+      ⚠️ M3-4 之前这一行读的是 AI 卡片里那份（`card.pronunciation`，来源 fixture）。
+      现在卡片上只有词典那一份了——音标本来就该只有一个来源（§5.4 的 B 保底）。
+    */
+    await expect(window.getByTestId('lookup-ipa')).not.toBeEmpty()
+    await expect(window.getByTestId('lookup-pron')).toHaveAttribute('data-source', 'ECDICT')
+
+    // LLM 内容必须标注「AI 生成」+ 哪个模型——这是产品硬要求
+    await expect(window.getByTestId('ai-generated')).toContainText('AI 生成')
+    await expect(window.getByTestId('ai-generated')).toContainText('fake-model')
+
+    /*
+      ⚠️ 核心那一句：界面上的最终文本 === 库里存的 text。
+      "出现了文字"这种断言抓不到漏片、少段、断句（Xixi 2026-11-06 定）。
+    */
+    const row = await expectShownTextIsStored(window, userDataDir)
+    expect(row.kind).toBe('word')
+    /*
+      ⚠️ 读常量，**不写死**。写死 1 的那一版在 v2.1-M4-2 把版本加到 2 时变红了，
+      而它红得有道理——它就是来提醒"骨架换了、版本要跟着加"的。
+      但提醒完就该跟着改成常量：下一次换骨架时，这条再红一次只是噪音
+      （真正盯"改了文案没加版本"的是 explain-service.test.ts 的哈希闸）。
+    */
+    expect(row.prompt_version).toBe(PROMPT_VERSION)
+    // 讲解入库时带上了视频和原句，M4 的「在这个视频里」要用
+    expect(row.video_id).toBe('UF8uR6Z6KLc')
+    expect(row.context).not.toBeNull()
+
+    // 同一个视频命中时不提示来源（Xixi 2026-11-06 定）——这次是刚生成的，更不该有
+    await expect(window.getByTestId('explain-origin')).toHaveCount(0)
+
+    await shoot(window, 'lookup-card')
+  })
+
+  /**
+   * ⚠️ **v2.1-M3-5：跑完的那篇讲解跟着收藏存进卡片**（`card.explain`），
+   * 按钮也回到普通的「收藏到生词本」。
+   *
+   * 词典内容仍然**不存**（A 方案：显示时重查），所以这一行里
+   * `senses` / `expressions` 是空的、`ai` 是 null——那不是漏了。
+   * （M3-4 期间讲解一个字都不存，按钮写着「收藏（仅词典部分）」；
+   * 那一版的文案是诚实的，现在还那么写就反过来骗人了。界面那一侧
+   * 在 explain-card.spec 的「随收藏存入」一组里钉着。）
+   */
+  test('收藏存下词典部分 + 跑完的那篇讲解，讲解也还在自己的缓存里', async ({
+    window,
+    userDataDir,
+  }) => {
+    await loadTranscript(window)
+    const term = await selectFirstWord(window)
+    await aiExplain(window)
+
+    const shown = await window.getByTestId('explain-text').textContent()
+    await window.getByTestId('lookup-save').click()
+    await expect(window.getByTestId('lookup-save')).toHaveAttribute('data-saved', 'true')
+
+    // 一个断言只回答一个问题：先证明生词本那一行是什么……
+    const rows = readDb(userDataDir, (db) =>
+      db.prepare('SELECT term, kind, card_json FROM vocab_items').all(),
+    ) as Array<{ term: string; kind: string; card_json: string }>
+    expect(rows).toHaveLength(1)
+    expect(rows[0].term).toBe(term)
+    expect(rows[0].kind).toBe('word')
+    const saved = JSON.parse(rows[0].card_json)
+    // 老的 JSON 骨架那一半仍然是空的（M4-1 整条摘掉）
+    expect(saved.ai).toBeNull()
+    expect(saved.senses).toEqual([])
+    // 讲解快照和**屏幕上那一篇**一字不差（去掉 `**` 粗体标记）
+    expect(saved.explain.text.replace(/\*\*/g, '')).toBe(shown)
+
+    // 收藏即进入复习队列
+    const reviews = readDb(userDataDir, (db) =>
+      db.prepare('SELECT COUNT(*) n FROM review_state').get(),
+    ) as { n: number }
+    expect(reviews.n).toBe(1)
+
+    // ……再单独证明讲解**确实生成过**（阳性对照：不然"没拷进去"是因为根本没有）
+    expect(explainRows(userDataDir)).toHaveLength(1)
+  })
+
+  /**
+   * 第二次查同一个词命中缓存，**一次模型都不调**。
+   *
+   * ⚠️ 判据不能是"文本一样"：离线替身是确定性的，重新生成一次拿到的
+   * 和库里那篇一模一样，于是"缓存根本没生效"会全绿（v2 §11a 的教训）。
+   * 所以先把库里那行的正文换成标记串——屏幕上出现标记串，才算真的从库里来。
+   */
+  test('再查同一个词：讲解来自库里那一行，不重新生成', async ({ window, userDataDir }) => {
+    await loadTranscript(window)
+    await selectFirstWord(window)
+    await aiExplain(window)
+    expect(explainRows(userDataDir)).toHaveLength(1)
+
+    stampStoredText(userDataDir, '【库里那一篇】这段文字只可能来自缓存。')
+
+    await window.getByTestId('lookup-close').click()
+    await selectFirstWord(window)
+    await aiExplain(window)
+
+    await expect(window.getByTestId('explain-text')).toHaveText(
+      '【库里那一篇】这段文字只可能来自缓存。',
+    )
+    // 命中不该多出一行，也不该把那一行覆盖回去
+    await expectShownTextIsStored(window, userDataDir)
+  })
+})
+
+/**
+ * 验收时漏掉的就是这一组：拖选和双击的落点差一个句号，查重键就对不上，
+ * 收藏过的卡片再查还是去问模型、也不显示「读自生词本」。
+ *
+ * 另外两份字幕替身是自动字幕，通篇没有一个句号，根本复现不出来——
+ * 所以这组用带标点的那份。
+ */
+test.describe('查词 · 选区差一点也要认得出来', () => {
+  test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
+
+  test('拖选多框了一个句号，双击再查命中的是同一条讲解', async ({ window, userDataDir }) => {
+    await loadTranscript(window)
+
+    // 拖选把句号也框进去了：查的是 "college."
+    const saved = await selectText(window, 'college.')
+    expect(saved).toBe('college.')
+    await aiExplain(window)
+    // 归一化之后入库的键是 "college"，不带句号（lookupKey 的本职）
+    expect(explainRows(userDataDir)[0].key).toBe('college')
+
+    stampStoredText(userDataDir, '【同一条】多框一个句号也该命中我。')
+    await window.getByTestId('lookup-close').click()
+
+    // 这次双击选词，只选到 "college"——必须还是同一条
+    const again = await selectText(window, 'college')
+    expect(again).toBe('college')
+    await aiExplain(window)
+
+    await expect(window.getByTestId('explain-text')).toHaveText('【同一条】多框一个句号也该命中我。')
+    expect(explainRows(userDataDir)).toHaveLength(1)
+  })
+
+  /**
+   * ⚠️ **M3 起句子和词组是两条讲解**（缓存主键是 `(key, kind)`，§6.4）。
+   *
+   * M2 那套按文本查重、不看 kind，于是"少框一个句号"会把句子的提问
+   * 塞回词组那张卡——那正是当初得加一个「重新查」按钮的原因。
+   * 现在两种类型各存各的：少框句号 = 另一种东西，重新生成一篇，
+   * **而且不会覆盖掉原来那篇**。
+   */
+  test('整句和词组各存各的：少框一个句号不会串到另一条上', async ({ window, userDataDir }) => {
+    await loadTranscript(window)
+
+    const full = 'I never graduated from college.'
+    expect(await selectText(window, full)).toBe(full)
+    await expect(window.getByTestId('lookup-trigger')).toHaveAttribute('data-kind', 'sentence')
+    await aiExplain(window)
+    await expect(window.getByTestId('lookup-kind')).toHaveText('句子')
+    await expectShownTextIsStored(window, userDataDir)
+
+    stampStoredText(userDataDir, '【句子那一篇】不许被词组覆盖。')
+    await window.getByTestId('lookup-close').click()
+
+    // 这次少框了句号 → 判成词组，是另一条
+    await selectText(window, 'I never graduated from college')
+    await expect(window.getByTestId('lookup-trigger')).toHaveAttribute('data-kind', 'phrase')
+    await aiExplain(window)
+    await expect(window.getByTestId('lookup-kind')).toHaveText('词组')
+
+    const rows = explainRows(userDataDir)
+    expect(rows.map((r) => r.kind).sort()).toEqual(['phrase', 'sentence'])
+    // 句子那一篇原样还在（没被词组这次生成覆盖）
+    expect(rows.find((r) => r.kind === 'sentence')?.text).toBe('【句子那一篇】不许被词组覆盖。')
+    // 屏幕上现在是词组那一篇
+    await expectShownTextIsStored(window, userDataDir, (r) => r.kind === 'phrase')
+  })
+
+  /**
+   * 「重新解词」：绕开缓存重新生成，并**覆盖原行**（§6.5）。
+   *
+   * ⚠️ 判据同样不能是"文本一样"（替身是确定性的）。先把库里那行盖成标记串，
+   * 重新解词之后标记串消失 = 真的重新生成并覆盖了；行数仍是 1 = 没多出一条。
+   */
+  test('重新解词覆盖原行：库里仍是一行，内容是新的', async ({ window, userDataDir }) => {
+    await loadTranscript(window)
+    await selectText(window, 'college')
+    await aiExplain(window)
+    const fresh = explainRows(userDataDir)[0].text
+
+    stampStoredText(userDataDir, '【旧的那一篇】重新解词之后我应该消失。')
+    await window.getByTestId('lookup-close').click()
+
+    // 再查一次：先命中到标记串（证明缓存这条路确实走了）
+    await selectText(window, 'college')
+    await aiExplain(window)
+    await expect(window.getByTestId('explain-text')).toHaveText('【旧的那一篇】重新解词之后我应该消失。')
+
+    // 点「重新解词」
+    await window.getByTestId('explain-regenerate').click()
+    await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
+      timeout: 15_000,
+    })
+
+    const rows = explainRows(userDataDir)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text).toBe(fresh)
+    await expectShownTextIsStored(window, userDataDir)
+  })
+})
+
+test.describe('查词 · 句子', () => {
+  // 句子解析的内容用带标点的字幕验才有意义
+  test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
+
+  /**
+   * ⚠️ 这里**不再断言「原句/翻译/解析/要点」四块结构**：M3 的讲解是一段自由文本
+   * （占位 prompt，§7.1 的真骨架是 M4-1 的事），没有 JSON 字段可验。
+   * 现在能验、而且更该验的是：整句这条路照样走得通，入库的 kind 是 sentence，
+   * 界面上的文本和库里那段一字不差，**而音标那条红线仍然成立**。
+   */
+  test('划选整句 → 整句讲解照常生成，句子卡片里一个音标都不出现', async ({
+    window,
+    userDataDir,
+  }) => {
+    await loadTranscript(window)
+
+    await selectSentence(window, 1)
+    await aiExplain(window)
+
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('lookup-kind')).toHaveText('句子')
+
+    const row = await expectShownTextIsStored(window, userDataDir)
+    expect(row.kind).toBe('sentence')
+
+    // 整句不查词典（§5.3），所以不会有词典那一块
+    await expect(window.getByTestId('dict-block')).toHaveCount(0)
+    // 音标这条红线不变：句子卡片里任何地方都不会出现音标
+    await expect(window.getByTestId('lookup-ipa')).toHaveCount(0)
+
+    await expect(window.getByTestId('ai-generated')).toContainText('AI 生成')
+    await shoot(window, 'lookup-sentence')
+  })
+})
+
+test.describe('查词 · 与播放的关系', () => {
+  test('划词时不触发回切——选中一个词，视频不能自己跳走', async ({ window }) => {
+    await loadTranscript(window)
+    // 先关掉跟随播放：自动滚动会让文字一直在动，双击选不稳。
+    // 这测的是"划词不回切"，不是滚动，所以把滚动这个变量去掉。
+    await window.getByTestId('follow-toggle').click()
+    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'false')
+
+    await window.getByTestId('play-toggle').click()
+    await window.waitForTimeout(400)
+
+    const before = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
+    await selectFirstWord(window, 3)
+    const after = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
+
+    // 第 3 句起点在 10 秒开外，真回切了这里会是个很大的负跳变
+    expect(after).toBeGreaterThanOrEqual(before - 500)
+  })
+})
+
+test.describe('查词 · 第一片之前断了一次', () => {
+  /*
+    流式替身的 `flaky` = **第一次一片都不发就抛 LLM_NETWORK，第二次正常**。
+    验的是 #28 那条：短重试只在**首片之前**发生（§6.6）。
+    出过字之后再断是另一回事（不重试，半截留在屏幕上），那条在单测里。
+  */
+  test.use({ fakeLlm: 'flaky' })
+
+  test('首片之前断了一次 → 自动重试一次，用户只看到讲解正常出来', async ({
+    window,
+    userDataDir,
+  }) => {
+    await loadTranscript(window)
+    await selectFirstWord(window)
+    await aiExplain(window)
+
+    // 用户这一侧**什么都不用做**：没有错误块，讲解照常到齐
+    await expect(window.getByTestId('lookup-error')).toHaveCount(0)
+    await expectShownTextIsStored(window, userDataDir)
+  })
+})
+
+test.describe('查词 · 模型一个字都没产出', () => {
+  // 流式替身的 `bad` = 一片都不发，然后正常结束（§6.2 的第一条约定）
+  test.use({ fakeLlm: 'bad' })
+
+  test('一个字都没有 → 报错而不是一块空白讲解，而且不许入库', async ({
+    window,
+    userDataDir,
+  }) => {
+    await loadTranscript(window)
+    await selectFirstWord(window)
+    await aiExplain(window, 'error')
+
+    // ⚠️ 卡片本身**不是**错误态：词典那一块照常在（§5.5 / §5.3e ⑤）
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('dict-block')).toBeVisible()
+
+    // 错误码留在 data-code 上，屏幕上不印给用户看
+    await expect(window.getByTestId('lookup-error')).toHaveAttribute('data-code', 'LLM_BAD_OUTPUT')
+    await expect(window.getByTestId('explain-text')).toHaveCount(0)
+    // 这一类**值得重试**（下一次模型可能就正常了），所以给「重试」
+    await expect(window.getByTestId('lookup-retry')).toBeVisible()
+
+    /*
+      ⚠️ 空讲解一旦进了缓存就会一直命中，表现是"这个词的讲解永远是空白"，
+      再点也没用、而且不报错（§6.5）。所以这里要正面验"一行都没写"。
+    */
+    expect(explainRows(userDataDir)).toHaveLength(0)
+  })
+})
+
+test.describe('查词 · key 不对', () => {
+  test.use({ fakeLlm: 'auth' })
+
+  test('key 被拒绝时提示去设置页，而不是笼统的"出错了"', async ({ window, userDataDir }) => {
+    await loadTranscript(window)
+    await selectFirstWord(window)
+    await aiExplain(window, 'error')
+
+    await expect(window.getByTestId('lookup-error')).toHaveAttribute('data-code', 'LLM_AUTH')
+    await expect(window.getByTestId('lookup-error')).toContainText('设置')
+    /*
+      真正的错误仍然是红的（v2.1-M4-3，截断改成浅黄提醒之后的阳性对照）：
+      把"提醒"判据写宽了、所有错误都变黄的话，这条会红。--bad-soft = #fbe9e7。
+    */
+    await expect(window.getByTestId('lookup-error')).toHaveAttribute('data-tone', 'error')
+    await expect(window.getByTestId('lookup-error')).toHaveCSS('background-color', 'rgb(251, 233, 231)')
+    /*
+      key 被拒是**配置**问题，不是偶发：同一把 key 再试还是会被拒。
+      所以给「打开设置」而不是「重试」—— 给重试等于让人白点。
+    */
+    await expect(window.getByTestId('lookup-open-settings')).toBeVisible()
+    await expect(window.getByTestId('lookup-retry')).toHaveCount(0)
+    // 词典那一块仍在（§5.5），失败的只是讲解
+    await expect(window.getByTestId('dict-block')).toBeVisible()
+    expect(explainRows(userDataDir)).toHaveLength(0)
+  })
+})
+
+test.describe('查词 · 词典不可达', () => {
+  /*
+    ⚠️ 这里改用 `dictPath` 指向一个不存在的文件（v2.1-M3-4）。
+    原来用的是 `fakeDict: 'none'`，而那个开关管的是 `createDictionarySource`
+    ——**M2-3 之后它只喂 AI 卡片那份音标和在线音频，喂不到词典块**。
+    AI 卡片没了之后，`fakeDict: 'none'` 在这张卡片上什么都不改：
+    词典块照样从真 `dict.db` 查出内容来，这条用例就不再是"词典不可达"了。
+  */
+  test.use({ dictPath: '/nowhere-at-all/dict.db' })
+
+  /**
+   * ⚠️ 这条用例的断言在 M3-4 变了，原因值得写下来：
+   * 原来验的是「词典未收录音标」那一行（`lookup-no-ipa`），而那一行当时是
+   * **AI 卡片**画出来的（`CardBody` 的 PronLine 读 `card.pronunciation`）。
+   * 现在卡片上只有词典那一份，词典整个不可达时连那一行都不该有——
+   * 该出现的是「可以让 AI 解释一下」这个**正常的下一步**（§5.3a）。
+   * （`lookup-no-ipa` 本身还活着：真词典里有词条但没音标时照样显示，
+   * 见 DictOnlyBody → PronLine；`lookup-live.spec.ts` 里有一条跑在真词典上。）
+   */
+  test('词典整个不可达时：给引导不给错误，讲解照常给出', async ({ window, userDataDir }) => {
+    await loadTranscript(window)
+    await selectFirstWord(window)
+    await aiExplain(window)
+
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('dict-miss')).toContainText('可以让 AI 解释一下')
+    await expect(window.getByTestId('lookup-ipa')).toHaveCount(0)
+    // 查不到的词照样能听发音——朗读不依赖词典（§5.4）
+    await expect(window.getByTestId('speak')).toBeVisible()
+    await expectShownTextIsStored(window, userDataDir)
+  })
+})
+
+/**
+ * 讲解缓存是本地数据，读它不该依赖任何外部服务。
+ * 之前 IPC 里先建 provider 再查库，于是 key 过期或换了台机器的人，
+ * 连自己已经生成过的讲解都打不开，报的还是 NO_LLM_KEY
+ * （`ExplainDeps.createProvider` 传工厂而不是实例，就是为了这件事）。
+ *
+ * 用两次启动来验：第一次配好供应商生成一篇，第二次把供应商整个拿掉再打开。
+ */
+test.describe('查词 · 没配供应商时', () => {
+  test('已经生成过的讲解照样打得开，没生成过的才提示去配 key', async ({
+    window,
+    userDataDir,
+  }) => {
+    await loadTranscript(window)
+    const term = await selectFirstWord(window)
+    await aiExplain(window)
+    expect(explainRows(userDataDir)).toHaveLength(1)
+
+    // 阳性对照的那一半：屏幕上这一篇只可能来自库里（见 stampStoredText）
+    stampStoredText(userDataDir, '【库里那一篇】没有 key 也该看得到我。')
+
+    // 第二个实例：同一个 userData，但供应商全部拿掉
+    const env: Record<string, string> = Object.fromEntries(
+      Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined),
+    )
+    for (const k of [
+      'SHADOW_FAKE_LLM',
+      'SHADOW_LLM_PROVIDER',
+      'SHADOW_LLM_BASE_URL',
+      'SHADOW_LLM_MODEL',
+      'SHADOW_LLM_API_KEY',
+      'ANTHROPIC_API_KEY',
+      'OPENAI_API_KEY',
+    ]) {
+      delete env[k]
+    }
+    Object.assign(env, {
+      SHADOW_USER_DATA: userDataDir,
+      SHADOW_FAKE_PLAYER: '1',
+      SHADOW_FAKE_DICT: '1',
+      SHADOW_FIXTURE_CAPTIONS: CAPTIONS_FIXTURE,
+      NODE_ENV: 'test',
+    })
+
+    const app2 = await _electron.launch({ args: [E2E_ROOT], cwd: E2E_ROOT, env })
+    try {
+      const w2 = await app2.firstWindow()
+      await w2.waitForLoadState('domcontentloaded')
+      await loadTranscript(w2)
+
+      // 已经生成过的：照常显示库里那一篇，一次都不碰供应商
+      const t2 = await selectFirstWord(w2)
+      expect(t2).toBe(term)
+      await aiExplain(w2)
+      await expect(w2.getByTestId('explain-text')).toHaveText('【库里那一篇】没有 key 也该看得到我。')
+      await expect(w2.getByTestId('lookup-error')).toHaveCount(0)
+
+      // 没生成过的：这时候才该提示去配 key
+      await w2.getByTestId('lookup-close').click()
+      await selectFirstWord(w2, 5)
+      await aiExplain(w2, 'error')
+      await expect(w2.getByTestId('lookup-error')).toHaveAttribute('data-code', 'NO_LLM_KEY')
+    } finally {
+      await app2.close()
+    }
+  })
+})
+
+/**
+ * 词典优先（v2.1-M2-3，TDD §5.3 / §5.5）。
+ *
+ * 这一组和上面所有组的区别：**它们验 AI 那一半，这一组验词典那一半。**
+ * 词典这条路**不碰 LLM、不碰网络、不要 key**，所以它必须在"什么都没配"的
+ * 情况下照样完整可用——§5.5 把这件事写成了硬要求。
+ *
+ * ⚠️ 这一组**不设 SHADOW_FAKE_DICT**，走的是仓库里那份真 `dict.db`。
+ * 替身给的是固定音标、没有释义，验不到"词典真的查得出中文释义"这件事。
+ */
+test.describe('查词 · 词典优先', () => {
+  test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE, fakeDict: null })
+
+  test('划词立刻出词典释义，不需要点任何 AI 按钮', async ({ window }) => {
+    await loadTranscript(window)
+
+    await selectText(window, 'college')
+    await window.getByTestId('lookup-trigger').click()
+
+    const card = window.getByTestId('lookup-card')
+    await expect(card).toHaveAttribute('data-status', 'ready')
+    // 标题和类型在还没有 AI 卡片时也要有
+    await expect(window.getByTestId('lookup-term')).toHaveText('college')
+    await expect(window.getByTestId('lookup-kind')).toHaveText('单词')
+
+    // 词典那一块：真的中文释义，来自真 dict.db
+    await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'exact')
+    await expect(window.getByTestId('dict-translation').first()).toContainText('学院')
+    // 原样命中时不再印一遍词头：它和卡片标题一模一样
+    await expect(window.getByTestId('dict-word')).toHaveCount(0)
+
+    // 音标也来自本地词典
+    await expect(window.getByTestId('lookup-pron')).toHaveAttribute('data-source', 'ECDICT')
+    // ⚠️ 这时候**不该**出现「AI 生成」那句话 —— 这张卡还没有 AI 讲解
+    await expect(window.getByTestId('ai-generated')).toHaveCount(0)
+
+    await shoot(window, 'dict-first-card')
+  })
+
+  /** 词形还原那一步在真机上也要通：语料里是变形，库里只有原型 */
+  test('变形的词靠词形还原查到原型', async ({ window }) => {
+    await loadTranscript(window)
+    await selectText(window, 'stories')
+    await window.getByTestId('lookup-trigger').click()
+
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    /*
+      ⚠️ 词形还原命中时**整行音标都不显示**，连"词典未收录音标"都不印。
+      那句话会说谎：不是词典没有 stories 的音标，是我们**故意不给 story 的**
+      （给了就会被照着读出来）。M2-5 的离线朗读会把它补上。
+    */
+    await expect(window.getByTestId('lookup-pron')).toHaveCount(0)
+    await expect(window.getByTestId('lookup-no-ipa')).toHaveCount(0)
+
+    // stories 本身不是词条，靠还原到 story。
+    // ⚠️ 词头要说清"你查的是 stories，这是 story 的释义"，否则用户以为自己选错了字
+    await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'lemma')
+    await expect(window.getByTestId('dict-word').first()).toHaveText('stories → story')
+  })
+
+  /** 句首大写那一级：语料里是 Today，库里存的是 today */
+  test('句首大写的词靠四种大小写查到', async ({ window }) => {
+    await loadTranscript(window)
+    await selectText(window, 'Today')
+    await window.getByTestId('lookup-trigger').click()
+
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'case')
+    await expect(window.getByTestId('dict-translation').first()).toContainText('今天')
+    // 阳性对照：大小写命中时音标**照常显示**（命中的还是你查的那个词）
+    await expect(window.getByTestId('lookup-ipa')).toBeVisible()
+    await expect(window.getByTestId('lookup-pron')).toHaveAttribute('data-source', 'ECDICT')
+    // 只差一个首字母，不印词头（在标题「Today」下面再写一行「today」什么也没说明）
+    await expect(window.getByTestId('dict-word')).toHaveCount(0)
+  })
+
+  /**
+   * ⚠️⚠️ **界面上不许出现字面的 `\n`**（Xixi 2026-11-04 点名要的）。
+   *
+   * ECDICT 的释义用**字面的反斜杠 + n 两个字符**分行，不是换行符
+   * （§5.1a 早就记过，但只记在 CSV 解析那一层）。界面原样打印的话，
+   * `trust` 会显示成一整行、中间带着看得见的 `\n`。
+   * 2026-11-04 实测 **19,882 / 60,916 条释义含它（32.6%），最多 7 行**
+   * ——三成多的词都长这样，不是个别词的问题。
+   */
+  test('多行释义按行显示，界面上一个字面 \\n 都没有', async ({ window }) => {
+    await loadTranscript(window)
+    await selectText(window, 'trust')
+    await window.getByTestId('lookup-trigger').click()
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+
+    // trust 有 5 行释义（n. / a. / vt. / vi. / [计]）
+    await expect(window.getByTestId('dict-translation-line')).toHaveCount(5)
+
+    // 整张卡片的文字里不许有字面的反斜杠 n
+    const text = (await window.getByTestId('lookup-card').textContent()) ?? ''
+    expect(text.length).toBeGreaterThan(0)
+    expect(text, '界面上出现了字面的 \\n，释义没有按行切开').not.toContain(String.raw`\n`)
+
+    await shoot(window, 'dict-multiline')
+  })
+
+  /**
+   * ⚠️⚠️ 「它也可能是某个词的变形」（§5.3e）。
+   *
+   * `saw` 本身是词条（锯子），第 ① 步原样就命中并返回了，**词形还原那一步
+   * 根本走不到**——于是"它是 see 的过去式"整个丢掉。实测这类高频词形
+   * 有 6,421 个：saw / left / found / rose / means / lay / fell / wound / bore。
+   *
+   * ECDICT 自己的末行会说"see的过去式"，但**不说 see 是什么意思**，
+   * 而那正是学习者要的那一句——所以这一块给的是 **see 自己的释义**。
+   */
+  test('saw：主释义给锯子，下面给出「也可能是 see 的过去式」+ see 的释义', async ({ window }) => {
+    await loadTranscript(window)
+    // 字幕里没有 saw，用搜索框查 —— 这也顺带验了搜索框走的是同一条路
+    await window.getByTestId('dict-search-input').fill('saw')
+    await window.getByTestId('dict-search-go').click()
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+
+    // 主答案还是用户查的那个词（词头和标题一样，所以不重复印）
+    await expect(window.getByTestId('lookup-term')).toHaveText('saw')
+    await expect(window.getByTestId('dict-translation').first()).toContainText('锯')
+
+    const also = window.getByTestId('dict-also')
+    await expect(also).toBeVisible()
+    // 类型是中文名，绝不能把 ECDICT 的原始键（p）打到界面上
+    await expect(window.getByTestId('dict-also-head')).toHaveText('也可能是 see 的过去式')
+    // 这一块的价值：see 自己的释义
+    await expect(window.getByTestId('dict-also-line').first()).toContainText('看见')
+
+    await shoot(window, 'dict-saw')
+  })
+
+  /**
+   * ⚠️ 弯撇号（U+2019）的词，音标也要正常显示。
+   *
+   * 库里存的是直撇号 `it's`，而补标点那一步是 LLM 生成的文本、用哪种撇号
+   * 由它决定。两边字符串不归一的话，"命中的是不是你查的那个词"会判成**不是**，
+   * 于是音标被当成"别人的音标"藏掉——查得到词却没有音标，而且看不出为什么。
+   */
+  test('弯撇号的词：查得到，音标也照常显示', async ({ window }) => {
+    await loadTranscript(window)
+    await window.getByTestId('dict-search-input').fill('it’s')
+    await window.getByTestId('dict-search-go').click()
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+
+    await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'exact')
+    await expect(window.getByTestId('lookup-ipa')).toBeVisible()
+    await expect(window.getByTestId('lookup-pron')).toHaveAttribute('data-source', 'ECDICT')
+  })
+
+  /** 词形还原自己命中时不许再给 also —— entries 里已经是原型的词条了，重复 */
+  test('词形还原命中时不出现「也可能是」那一块', async ({ window }) => {
+    await loadTranscript(window)
+    await selectText(window, 'stories')
+    await window.getByTestId('lookup-trigger').click()
+    await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'lemma')
+    await expect(window.getByTestId('dict-also')).toHaveCount(0)
+  })
+
+  test('搜索框：字幕里没有的词也能查，结果就在同一张卡片里', async ({ window }) => {
+    await loadTranscript(window)
+    // 空输入时按钮是禁用的
+    await expect(window.getByTestId('dict-search-go')).toBeDisabled()
+
+    await window.getByTestId('dict-search-input').fill('serendipity')
+    await expect(window.getByTestId('dict-search-go')).toBeEnabled()
+    await window.getByTestId('dict-search-go').click()
+
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('lookup-term')).toHaveText('serendipity')
+    await expect(window.getByTestId('dict-translation').first()).not.toBeEmpty()
+    // 搜索框里的词不来自任何一句字幕，所以不该显示「原句」
+    await expect(window.getByTestId('lookup-context')).toHaveCount(0)
+  })
+
+  /**
+   * 朗读（v2.1-M2-5，§5.4）。
+   *
+   * ⚠️ **验的是"调用发生了、文本对不对"，不是好不好听**（§2.4：听感断言验不到）。
+   * `speechSynthesis` 在这里被换成一个记录调用的替身——既不真出声，
+   * 也不依赖 CI 机器上装了哪些语音。
+   */
+  test.describe('朗读', () => {
+    test.beforeEach(async ({ window }) => {
+      await window.addInitScript(() => {
+        const spoken: Array<{ text: string }> = []
+        ;(globalThis as unknown as { __spoken: typeof spoken }).__spoken = spoken
+        const fake = {
+          getVoices: () => [{ lang: 'en-US', name: 'Fake US' }],
+          speak: (u: { text: string; onend?: () => void }) => {
+            spoken.push({ text: u.text })
+            // 立刻结束，免得兜底定时器把这次算成"卡住了"
+            setTimeout(() => u.onend?.(), 0)
+          },
+          cancel: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }
+        Object.defineProperty(globalThis, 'speechSynthesis', { value: fake, configurable: true })
+        // 连 utterance 构造函数一起换掉：真的那个不接受假的 voice 对象
+        class FakeUtterance {
+          text: string
+          lang = ''
+          voice: unknown = null
+          onend: (() => void) | null = null
+          onerror: (() => void) | null = null
+          constructor(text: string) {
+            this.text = text
+          }
+        }
+        Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', {
+          value: FakeUtterance,
+          configurable: true,
+        })
+      })
+      await window.reload()
+      await expect(window.locator('[data-ready="true"]')).toHaveCount(1)
+    })
+
+    const spoken = (page: import('@playwright/test').Page) =>
+      page.evaluate(() => (globalThis as unknown as { __spoken: Array<{ text: string }> }).__spoken)
+
+    /** ⚠️ 读的是**你选中的那个词**，不是词典命中的那个 */
+    test('词形还原命中时读的是 stories，不是 story', async ({ window }) => {
+      await loadTranscript(window)
+      await selectText(window, 'stories')
+      await window.getByTestId('lookup-trigger').click()
+      await window.getByTestId('speak').click()
+
+      expect((await spoken(window)).map((s) => s.text)).toEqual(['stories'])
+    })
+
+    test('缩写读原样 gonna，不读展开式', async ({ window }) => {
+      await loadTranscript(window)
+      await window.getByTestId('dict-search-input').fill('gonna')
+      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('speak').click()
+
+      expect((await spoken(window)).map((s) => s.text)).toEqual(['gonna'])
+    })
+
+    /** 朗读不依赖词典，所以查不到的词照样能听 */
+    test('词典里查不到的词也能朗读', async ({ window }) => {
+      await loadTranscript(window)
+      await selectText(window, "else's")
+      await window.getByTestId('lookup-trigger').click()
+      await expect(window.getByTestId('dict-miss')).toBeVisible()
+      await window.getByTestId('speak').click()
+
+      expect((await spoken(window)).map((s) => s.text)).toEqual(["else's"])
+    })
+
+    test('整句也能朗读', async ({ window }) => {
+      await loadTranscript(window)
+      await selectText(window, 'I never graduated from college.')
+      await window.getByTestId('lookup-trigger').click()
+      await window.getByTestId('speak').click()
+
+      expect((await spoken(window)).map((s) => s.text)).toEqual(['I never graduated from college.'])
+    })
+
+    /**
+     * 单词这条路上的弯撇号**在 dict-service 里就归一了**（M2-4 那次修的），
+     * 所以这条验的是端到端的结果，不是 `speechText` 本身。
+     * `speechText` 真正兜住的是下面那条（走不到 dict-service 归一的路径）。
+     */
+    test('弯撇号的词读出来是直撇号形式', async ({ window }) => {
+      await loadTranscript(window)
+      await window.getByTestId('dict-search-input').fill('it’s')
+      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('speak').click()
+
+      expect((await spoken(window)).map((s) => s.text)).toEqual(["it's"])
+    })
+
+    /**
+     * ⚠️ 这条才是 `speechText` 的归一真正起作用的地方。
+     *
+     * 词组 / 整句的朗读读的是 `pending.term`——**用户选中的原样文本**，
+     * 它没经过 dict-service 的归一。不在朗读这一层再归一一次的话，
+     * 合成器会把 U+2019 读成 "right single quotation mark"。
+     * （破坏验证 ⑦ 发现的：去掉 speechText 的归一之后，上面那条照样绿。）
+     */
+    test('词组里的弯撇号也要归一（这条路不经过 dict-service）', async ({ window }) => {
+      await loadTranscript(window)
+      await window.getByTestId('dict-search-input').fill('it’s fine')
+      await window.getByTestId('dict-search-go').click()
+      await expect(window.getByTestId('dict-miss')).toBeVisible()
+      await window.getByTestId('speak').click()
+
+      expect((await spoken(window)).map((s) => s.text)).toEqual(["it's fine"])
+    })
+
+    /**
+     * ① 设置页**没有**在线真人发音开关（v2.1-M7-5e，ADR-8）。
+     *
+     * M2-5 ~ M7-5d 这里有一个「开启在线真人发音」开关，而它**一条 e2e 都没有**——
+     * 删掉之后要有人盯着它别被加回来。连 preload 一起看：界面上没有按钮、
+     * 但 `window.api` 上还留着那三个口子，等于把那条路虚掩着。
+     */
+    test('设置页没有在线真人发音开关，preload 上也没有那三个口子', async ({ window }) => {
+      await window.getByTestId('settings-open').click()
+      const audio = window.getByTestId('audio-settings')
+      await expect(audio).toBeVisible()
+      // 阳性对照：「发音」这一节还在，说的是系统朗读
+      await expect(audio).toContainText('系统朗读')
+
+      await expect(window.getByTestId('online-audio-enabled')).toHaveCount(0)
+      await expect(window.getByTestId('settings-panel')).not.toContainText('在线真人发音')
+      await expect(window.getByTestId('settings-panel')).not.toContainText('真人发音')
+
+      const leftovers = await window.evaluate(() => {
+        const api = (globalThis as unknown as { api: Record<string, unknown> }).api
+        // 阳性对照：api 本身拿得到（不然下面那个"一个都没有"是空验）
+        if (typeof api?.dictLookup !== 'function') return ['（window.api.dictLookup 都没有）']
+        return ['dictAudio', 'getOnlineAudio', 'setOnlineAudio'].filter((k) => k in api)
+      })
+      expect(leftovers).toEqual([])
+    })
+
+    /**
+     * ② 查词点 🔊 走系统朗读，**主进程一次都不请求 dictionaryapi.dev**（v2.1-M7-5e）。
+     *
+     * ## 怎么数，而且一个字节都不出境（协作规则 2）
+     *
+     * 在主进程里把 `globalThis.fetch` 换成替身：发往 `dictionaryapi.dev` 的**只记一笔、
+     * 当场回一个假 404**，根本不往外发；别的地址照常放行。主进程的代码写的是裸 `fetch(...)`，
+     * 调用时才去找全局的那个，所以换掉之后它们拿到的就是替身。
+     *
+     * ⚠️ **哨兵在前**：先在主进程里自己调一次 `fetch('https://api.dictionaryapi.dev/__sentinel__')`，
+     * 计数必须变成 1——证明替身真的接管了主进程用的那个 fetch。哨兵不过，用例在这里就停，
+     * 走不到查词（破坏验证 K4 证的就是这一点）。
+     *
+     * 渲染进程那边另外数一遍请求（Playwright 的 request 事件），也带哨兵：
+     * 去连 `http://localhost:1/`（CSP 的 connect-src 放行 localhost，端口 1 没人听，连不上、不出本机）。
+     */
+    test('点 🔊 走系统朗读，主进程和渲染进程都不请求 dictionaryapi.dev', async ({ app, window }) => {
+      await app.evaluate(() => {
+        const g = globalThis as unknown as {
+          fetch: typeof fetch
+          __dictHits?: string[]
+          __realFetch?: typeof fetch
+        }
+        g.__dictHits = []
+        g.__realFetch = g.fetch
+        g.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          // Request 有 .url；URL 对象转字符串就是 href（这个文件里 `URL` 被视频地址常量占了，不用 instanceof）
+          const url =
+            typeof input === 'string' ? input : ((input as { url?: string }).url ?? String(input))
+          if (url.includes('dictionaryapi.dev')) {
+            g.__dictHits!.push(url)
+            return new Response('not found', { status: 404 })
+          }
+          return g.__realFetch!(input, init)
+        }) as typeof fetch
+      })
+      const mainHits = () =>
+        app.evaluate(() => (globalThis as unknown as { __dictHits: string[] }).__dictHits)
+
+      // 主进程哨兵：替身接管了主进程的 fetch（这一下被替身拦下，不出境）
+      await app.evaluate(async () => {
+        await fetch('https://api.dictionaryapi.dev/__sentinel__')
+      })
+      expect(await mainHits(), '哨兵：主进程 fetch 替身没装上').toEqual([
+        'https://api.dictionaryapi.dev/__sentinel__',
+      ])
+
+      // 渲染进程：数所有请求
+      const rendererRequests: string[] = []
+      window.on('request', (r) => rendererRequests.push(r.url()))
+      await window.evaluate(() => fetch('http://localhost:1/__sentinel__').catch(() => {}))
+      await expect
+        .poll(() => rendererRequests.some((u) => u.startsWith('http://localhost:1/')), {
+          message: '哨兵：渲染进程的 request 事件没接上',
+        })
+        .toBe(true)
+
+      await loadTranscript(window)
+      await selectText(window, 'college')
+      await window.getByTestId('lookup-trigger').click()
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+      const speak = window.getByTestId('speak')
+      await expect(speak).not.toContainText('真人发音')
+      await speak.click()
+
+      expect((await spoken(window)).map((s) => s.text)).toEqual(['college'])
+      // 给可能的后台请求一点时间（原来的预取就是点之前、查词时发的）
+      await window.waitForTimeout(300)
+      expect(await mainHits(), '主进程请求了 dictionaryapi.dev').toEqual([
+        'https://api.dictionaryapi.dev/__sentinel__',
+      ])
+      expect(rendererRequests.filter((u) => u.includes('dictionaryapi.dev'))).toEqual([])
+    })
+  })
+
+  /**
+   * §5.3a：查不到要做成**正常的下一步**，不是报错样式。
+   *
+   * 用 `else's` 不是随便挑的：它正是 §5.3d 量出来的那个已知缺口
+   * （所有格，占 0.17 个点，BACKLOG #58 记着没做）。拿一个**真实存在的**
+   * 缺口来验引导文案，比编一个 `zzzzqq` 更贴近用户真会碰到的情形。
+   */
+  test('查不到时给的是引导，不是错误态', async ({ window }) => {
+    await loadTranscript(window)
+    await selectText(window, "else's")
+    await window.getByTestId('lookup-trigger').click()
+
+    const card = window.getByTestId('lookup-card')
+    // 不是 error：查不到是正常的下一步
+    await expect(card).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('lookup-error')).toHaveCount(0)
+
+    const miss = window.getByTestId('dict-miss')
+    await expect(miss).toBeVisible()
+    await expect(miss).toContainText('可以让 AI 解释一下')
+    // 报错那一套词一个都不许出现
+    for (const bad of ['失败', '出错', '错误', '⚠', '✗']) {
+      await expect(miss).not.toContainText(bad)
+    }
+    // AI 入口就在旁边，一次点击就能继续
+    await expect(window.getByTestId('lookup-ai')).toBeVisible()
+  })
+
+  /**
+   * ⚠️⚠️ **§5.5 的那条硬要求：没配 key 时查词完整可用。**
+   *
+   * 第二半是**阳性对照**：同一次启动里点「AI 解词」必须报 NO_LLM_KEY。
+   * 少了对照，这条用例在"provider 根本没接上"时同样是绿的
+   * （§6.7 记的 v2 §11a 的教训）。
+   */
+  test.describe('没配 key 时', () => {
+    test.use({ llmConfigured: false })
+
+    test('词典照常完整可用；阳性对照 —— 点 AI 解词才提示去设置页', async ({ window }) => {
+      await loadTranscript(window)
+      await selectText(window, 'college')
+      await window.getByTestId('lookup-trigger').click()
+
+      // 没 key 也有完整的词典内容
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+      await expect(window.getByTestId('dict-translation').first()).toContainText('学院')
+      await expect(window.getByTestId('lookup-error')).toHaveCount(0)
+
+      // 阳性对照：这时候点 AI 解词，才该提示去配 key
+      await window.getByTestId('lookup-ai').click()
+      /*
+        ⚠️ 断言**用户看得到的东西**：说清缺什么 + 一个能直接去办的按钮。
+        错误码只留在 data-code 上（屏幕上不印给用户看）。
+      */
+      const err = window.getByTestId('lookup-error')
+      await expect(err).toHaveAttribute('data-code', 'NO_LLM_KEY')
+      await expect(err).toContainText('AI 解词还没配好')
+      await expect(err).toContainText('API key')
+      // 配置类错误给「打开设置」，不给「重试」—— 再试一百遍也还是没配
+      await expect(window.getByTestId('lookup-open-settings')).toBeVisible()
+      await expect(window.getByTestId('lookup-retry')).toHaveCount(0)
+      // 原始错误码不许出现在屏幕上
+      await expect(err).not.toContainText('NO_LLM_KEY')
+
+      /*
+        ⚠️⚠️ **而且词典内容必须还在。**
+        第一版把 error 做成整张卡片的状态，AI 一报错词典那一块就整个消失，
+        卡片变成一个纯错误框——和 §5.5「没配 key 时查词完整可用」正好相反。
+        上面那两条断言当时是绿的（文案确实出现了），**布局塌了它们看不见**。
+      */
+      await expect(window.getByTestId('dict-translation').first()).toContainText('学院')
+    })
+  })
+
+  test('纯词典结果也能收藏，复习时显示词典内容（PRD §9.3）', async ({ window, userDataDir }) => {
+    await loadTranscript(window)
+    await selectText(window, 'college')
+    await window.getByTestId('lookup-trigger').click()
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+
+    await window.getByTestId('lookup-save').click()
+    await expect(window.getByTestId('lookup-save')).toHaveAttribute('data-saved', 'true')
+
+    // 落库的是一张 ai 为 null 的卡，而且**不含词典内容**（A 方案：显示时重查）
+    const rows = readDb(userDataDir, (db) =>
+      db.prepare('SELECT term, card_json FROM vocab_items').all(),
+    ) as Array<{ term: string; card_json: string }>
+    expect(rows).toHaveLength(1)
+    const saved = JSON.parse(rows[0].card_json)
+    expect(saved.ai).toBeNull()
+    expect(saved.senses).toEqual([])
+
+    // 收藏即进入复习队列
+    const reviews = readDb(userDataDir, (db) =>
+      db.prepare('SELECT COUNT(*) n FROM review_state').get(),
+    ) as { n: number }
+    expect(reviews.n).toBe(1)
+
+    // 复习页：没有讲解 → 显示重查到的词典内容
+    await window.getByTestId('lookup-close').click()
+    await window.getByTestId('tab-review').click()
+    await window.getByTestId('review-reveal').click()
+    const answer = window.getByTestId('review-answer')
+    await expect(answer.getByTestId('dict-translation').first()).toContainText('学院')
+    await expect(answer.getByTestId('ai-generated')).toHaveCount(0)
+  })
+
+  /** 句子没有 AI 讲解时不给收藏（Xixi 2026-11-03 定）：复习时它什么都显示不出来 */
+  /** 缩写展开：给展开式 + 那一句手写说明，**不列逐词释义**（会误导） */
+  test('gonna：给展开式和一句说明，不列 going / to 的释义', async ({ window }) => {
+    await loadTranscript(window)
+    await window.getByTestId('dict-search-input').fill('gonna')
+    await window.getByTestId('dict-search-go').click()
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+
+    await expect(window.getByTestId('dict-expanded')).toContainText('gonna = going to')
+    await expect(window.getByTestId('dict-expanded-note')).toHaveText('将要、打算做某事')
+
+    // ⚠️ going（去、离去）和 to（到、向）都不是 gonna 的意思，不许印出来
+    await expect(window.getByTestId('dict-entry')).toHaveCount(0)
+    await expect(window.getByTestId('dict-block')).not.toContainText('离去')
+
+    // 展开命中时也不显示音标那一行（印出来的会是 going 的音标）
+    await expect(window.getByTestId('lookup-pron')).toHaveCount(0)
+  })
+
+  test('整句：不查词典，而且没有 AI 讲解时不给收藏', async ({ window }) => {
+    await loadTranscript(window)
+    await selectText(window, 'I never graduated from college.')
+    await window.getByTestId('lookup-trigger').click()
+
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('dict-block')).toHaveCount(0)
+    await expect(window.getByTestId('dict-miss')).toContainText('整句交给 AI')
+
+    // 收藏按钮整个不出现，取而代之是一句就近的提示 + AI 入口
+    await expect(window.getByTestId('lookup-save')).toHaveCount(0)
+    await expect(window.getByTestId('lookup-save-blocked')).toContainText('先让 AI 解析')
+    await expect(window.getByTestId('lookup-ai')).toBeVisible()
+  })
+
+  /**
+   * ⚠️ **词典不在时整条查词链路不许挂掉。**
+   * `openLocalDict` 本来就是"找不到返回 null 不抛"，但在 M2-3 之前没人正面验过，
+   * 而"查词卡片整个打不开"是最坏的那种失败。
+   */
+  test.describe('词典文件不在时', () => {
+    test.use({ dictPath: '/nowhere-at-all/dict.db' })
+
+    test('卡片照常打开、AI 入口照常可用', async ({ window }) => {
+      await loadTranscript(window)
+      await selectText(window, 'college')
+      await window.getByTestId('lookup-trigger').click()
+
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+      await expect(window.getByTestId('dict-miss')).toBeVisible()
+      await expect(window.getByTestId('lookup-ai')).toBeVisible()
+    })
+  })
+})
+
+test.describe('设置页', () => {
+  test('能选供应商、填地址和模型，key 只进不出', async ({ window, userDataDir }) => {
+    await window.getByTestId('settings-open').click()
+    const panel = window.getByTestId('settings-panel')
+    await expect(panel).toBeVisible()
+
+    /*
+      v2.1-M4-7：OpenAI 的推荐模型定为 gpt-5.6-terra（Xixi 2026-11-27，TDD §7.7）。
+      预设和占位提示共用 RECOMMENDED_OPENAI_MODEL——这里用**字面量**断言，改了那个常量这条会红，
+      逼着回头看 M4-7 的对比结论（常量断言常量的话，改成什么都是绿的）。
+    */
+    await expect(window.getByTestId('model-input')).toHaveAttribute('placeholder', 'gpt-5.6-terra')
+    await window.getByTestId('preset-OpenAI').click()
+    await expect(window.getByTestId('base-url-input')).toHaveValue('https://api.openai.com/v1')
+    await expect(window.getByTestId('model-input')).toHaveValue('gpt-5.6-terra')
+
+    // 预设一键填入接口地址
+    await window.getByTestId('preset-DeepSeek').click()
+    await expect(window.getByTestId('base-url-input')).toHaveValue('https://api.deepseek.com/v1')
+    await expect(window.getByTestId('model-input')).toHaveValue('deepseek-chat')
+
+    await window.getByTestId('api-key-input').fill('sk-e2e-secret-value')
+    await window.getByTestId('settings-save').click()
+    await expect(window.getByTestId('settings-message')).toHaveAttribute('data-ok', 'true')
+
+    // key 输入框保存后立刻清空，界面上只说"配过了"
+    await expect(window.getByTestId('api-key-input')).toHaveValue('')
+    await expect(window.getByTestId('key-status')).toHaveAttribute('data-source', 'stored')
+
+    // 安全红线：数据库里不能有 key 的任何影子
+    const settings = readDb(userDataDir, (db) =>
+      db.prepare('SELECT key, value FROM settings').all(),
+    ) as Array<{ key: string; value: string }>
+    /*
+      v2.1-M5-1：每个库第一次被 2.1 打开时都会写上升级清库的标记（TDD §8.3），
+      所以列表里多一个 `migration.v21.purged`。仍然是**整张表严格相等**、不放宽成"包含"：
+      这条要证的是 settings 里除了这几个键什么都没有，key 不可能混进来。
+    */
+    expect(settings.map((r) => r.key).sort()).toEqual([
+      'llm.baseUrl',
+      'llm.model',
+      'llm.provider',
+      'migration.v21.purged',
+    ])
+    expect(JSON.stringify(settings)).not.toContain('sk-e2e-secret-value')
+
+    await shoot(window, 'settings-panel')
+  })
+
+  test('切到 Anthropic 原生模式并保存，配置能留下来', async ({ window, userDataDir }) => {
+    await window.getByTestId('settings-open').click()
+    await window.getByTestId('provider-anthropic').check()
+    await expect(window.getByTestId('settings-panel')).toHaveAttribute('data-provider', 'anthropic')
+
+    // Anthropic 模式不需要填地址，模型名自动给一个默认值
+    await expect(window.getByTestId('base-url-input')).toHaveCount(0)
+    await expect(window.getByTestId('model-input')).toHaveValue('claude-opus-5')
+
+    await window.getByTestId('settings-save').click()
+    await expect(window.getByTestId('settings-message')).toHaveAttribute('data-ok', 'true')
+
+    const rows = readDb(userDataDir, (db) =>
+      db.prepare("SELECT key, value FROM settings WHERE key IN ('llm.provider','llm.model')").all(),
+    ) as Array<{ key: string; value: string }>
+    expect(Object.fromEntries(rows.map((r) => [r.key, r.value]))).toEqual({
+      'llm.provider': 'anthropic',
+      'llm.model': 'claude-opus-5',
+    })
+  })
+})
