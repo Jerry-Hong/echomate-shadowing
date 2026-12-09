@@ -308,6 +308,11 @@ test.describe('最小窗口', () => {
     await resize(window, app, declaredW, declaredH)
     await openVideo(window)
     await expectFitsAtMinimum(window, '刚打开')
+    // 跟读那一排按钮在最窄处也排在一行里（「下一句」不掉到第二行）
+    const tops = await window
+      .locator('.ep-shadow-actions > *')
+      .evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))])
+    expect(tops, '跟读按钮折成了两行').toHaveLength(1)
 
     await installFakeMic(window)
     await playToEndOf(window, 1)
