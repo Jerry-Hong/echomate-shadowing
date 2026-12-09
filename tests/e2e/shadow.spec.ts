@@ -54,7 +54,8 @@ test.describe('字幕就绪就是跟读', () => {
 
     await expect(window.getByTestId('shadow-toggle')).toHaveCount(0)
     await expect(window.getByTestId('auto-shadow-toggle')).toHaveCount(0)
-    await expect(window.getByTestId('play-page')).toContainText('每句播完都会停下等你')
+    // 逐句暂停是默认的：下面那行播放选项里「每句播完停下」开着
+    await expect(window.getByTestId('opt-pause')).toHaveAttribute('aria-checked', 'true')
     await expect(window.getByTestId('play-page')).not.toContainText('自动跟读')
 
     await expect(bar(window)).toBeVisible()
@@ -97,9 +98,9 @@ test.describe('字幕就绪就是跟读', () => {
       await expect(window.getByTestId(id)).not.toHaveAttribute('title', /.+/)
     }
 
-    await expect(window.getByTestId('shadow-note')).toHaveText(
-      '每句播完都会停下等你。什么时候开始录、什么时候结束，都由你按回车决定。录音只存在这台电脑上。',
-    )
+    // 按钮下面原来那段说明换成了一行播放选项（细节在 play-options.spec.ts）
+    await expect(window.getByTestId('shadow-note')).toHaveCount(0)
+    await expect(window.getByTestId('play-options')).toBeVisible()
   })
 
   test('刚加载完视频停着：状态说等你开始，按空格从第 1 句播起', async ({ window }) => {

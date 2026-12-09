@@ -77,6 +77,21 @@ export interface ShadowSettings extends ShadowConfig {
   mask: MaskConfig
   /** v2-M4 跟读录音（§6）。同样不新开 channel，挂在这条通道上 */
   record: RecordConfig
+  /** 播放选项（跟读控制下面那一行）。同样不新开 channel */
+  play: PlayOptions
+}
+
+/**
+ * 播放选项：单句循环、每句播完停下、速度。
+ * 默认值、清洗、两个开关怎么组合都在 shared/play-options.ts，主/渲染共用。
+ */
+export interface PlayOptions {
+  /** 单句循环：这一句之后接的还是这一句 */
+  loop: boolean
+  /** 每句播完停下等用户 */
+  pauseAtEnd: boolean
+  /** 播放速度，0.75 / 1 / 1.25 三档之一 */
+  rate: number
 }
 
 /**
@@ -107,6 +122,7 @@ export interface ShadowSettingsPatch {
   pauseMs?: number
   mask?: Partial<MaskConfig>
   record?: Partial<RecordConfig>
+  play?: Partial<PlayOptions>
 }
 
 /**

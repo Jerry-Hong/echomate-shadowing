@@ -66,6 +66,8 @@ function describeError(code: number): string {
 export class YouTubeAdapter implements PlayerAdapter {
   private player: YT.Player | null = null
   private destroyed = false
+  /** 就绪之前要的速度先记着，就绪后补上 */
+  private wantedRate: number | null = null
 
   constructor(private readonly opts: PlayerAdapterOptions) {}
 
@@ -103,10 +105,13 @@ export class YouTubeAdapter implements PlayerAdapter {
         },
         events: {
           onReady: () => {
+            if (this.wantedRate !== null) this.player?.setPlaybackRate(this.wantedRate)
             this.opts.onStatus('ready')
             resolve()
           },
           onStateChange: (e) => this.opts.onStatus(mapState(e.data)),
+          // 我们自己设的、用户在原生齿轮里选的，都从这里报上来
+          onPlaybackRateChange: (e) => this.opts.onRate(e.data),
           onError: (e) => {
             const message = describeError(e.data)
             this.opts.onStatus('error')
@@ -138,6 +143,12 @@ export class YouTubeAdapter implements PlayerAdapter {
   durationMs(): number {
     const s = this.player?.getDuration?.() ?? 0
     return Number.isFinite(s) ? Math.round(s * 1000) : 0
+  }
+
+  setRate(rate: number): void {
+    this.wantedRate = rate
+    // 就绪之前 player 对象已经在了，但方法还没挂上
+    this.player?.setPlaybackRate?.(rate)
   }
 
   destroy(): void {

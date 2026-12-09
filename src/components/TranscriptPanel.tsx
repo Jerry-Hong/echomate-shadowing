@@ -712,19 +712,37 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
       data-mask-ratio={maskRatio}
     >
       {/*
-        字幕栏的头（v2.2，设计稿 Shadow）：小标签、视频标题、句数和字幕类型、两个文字按钮。
+        字幕栏的头（v2.2，设计稿 Shadow）：小标签和「换一个视频」一行、视频标题、
+        句数和字幕类型、「遮盖选项」。
         「换一个视频」回首屏——播放视图里没有链接输入框，这是换视频的唯一入口。
+        它原先是标题下面的一个文字链接，要用的时候不好找；现在固定在这一栏的右上角，
+        是个小号描边按钮：一眼找得到，又不和「继续」抢（不是墨色实底）。
       */}
       <header className="ep-transcript-title" data-testid="transcript-head">
-        <span className="ep-label">字幕</span>
+        <div className="ep-transcript-top">
+          <span className="ep-label">字幕</span>
+          <button type="button" className="ep-btn ep-btn-small" data-testid="change-video" onClick={onChangeVideo}>
+            <svg
+              aria-hidden="true"
+              width="13"
+              height="13"
+              viewBox="0 0 14 14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M2 4.5h9M8.5 2l2.5 2.5L8.5 7M12 9.5H3M5.5 7 3 9.5 5.5 12" />
+            </svg>
+            换一个视频
+          </button>
+        </div>
         <h1 data-testid="transcript-title">{title}</h1>
         <span className="ep-transcript-summary" data-testid="transcript-summary" data-source={source ?? ''}>
           {units.length} 句 · {source === 'auto' ? '自动字幕，断句可能不准' : sourceLabel}
         </span>
         <div className="ep-head-links">
-          <button type="button" className="ep-link" data-testid="change-video" onClick={onChangeVideo}>
-            换一个视频
-          </button>
           <button
             type="button"
             className="ep-link"

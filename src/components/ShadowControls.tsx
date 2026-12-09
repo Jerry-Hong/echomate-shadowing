@@ -10,6 +10,7 @@ import { useLookupStore } from '../store/lookup'
 import { micLevel, usePlayerStore } from '../store/player'
 import { useRecordingStore } from '../store/recording'
 import { useUiStore } from '../store/ui'
+import { PlayOptions } from './PlayOptions'
 import { StatusNote } from './StatusNote'
 import { Tip } from './Tip'
 
@@ -140,6 +141,9 @@ export function ShadowControls() {
   const shadowRepeat = usePlayerStore((s) => s.shadowRepeat)
   const shadowPrev = usePlayerStore((s) => s.shadowPrev)
   const shadowNext = usePlayerStore((s) => s.shadowNext)
+  // 播放选项的两个开关：状态行和提示要照它们说（会不会停、空格接的是哪一句）
+  const loop = usePlayerStore((s) => s.playOptions.loop)
+  const pauseAtEnd = usePlayerStore((s) => s.playOptions.pauseAtEnd)
 
   const review = usePlayerStore((s) => s.review)
   const notice = usePlayerStore((s) => s.notice)
@@ -199,7 +203,8 @@ export function ShadowControls() {
   const yourTurn = phase === 'turn' || phase === 'recording' || phase === 'done'
   /**
    * 「继续」是不是此刻该按的那个键。轮到用户时是；视频停着等用户开始时也是
-   * （刚加载完，整屏只有它能让事情往下走）。播放中不是。
+   * （刚加载完，整屏只有它能让事情往下走）。播放中不是——
+   * 连续播放、单句循环一直在播，所以那两种玩法里它一直是次要样式。
    */
   const continueWanted = yourTurn || phase === 'waiting'
   const n = shadowIndex + 1
@@ -234,6 +239,16 @@ export function ShadowControls() {
         : phase === 'playing'
           ? `第 ${n} 句 · 正在播原声`
           : `第 ${n} 句 · 轮到你了`
+  /**
+   * 循环开着时空格接的是这一句，→ 才去下一句（最后一句没有下一句，就不提 →）。
+   * 提示里说"按空格……"的那半句跟着换。
+   */
+  const hasNext = shadowIndex >= 0 && shadowIndex < units.length - 1
+  const spaceDoes = !loop
+    ? '按空格继续下一句'
+    : hasNext
+      ? '按空格再听一遍，按 → 去下一句'
+      : '按空格再听一遍'
   const statusSub =
     phase === 'ended'
       ? '按 ← 回到最后一句'
@@ -242,7 +257,11 @@ export function ShadowControls() {
           ? '先听一遍原声'
           : '按空格播这一句'
         : phase === 'playing'
-        ? '播完会停下等你'
+        ? pauseAtEnd
+          ? '播完会停下等你'
+          : loop
+            ? '单句循环中'
+            : '连续播放中'
         : phase === 'recording'
           ? '读完按回车结束'
           : lookingUp
@@ -256,14 +275,28 @@ export function ShadowControls() {
     phase === 'ended'
       ? '整个视频都读完了。想再练哪一句，在右边那一句的句尾点重播。'
       : phase === 'waiting'
-        ? '按空格开始。这一句播完会自动停下，等你跟读。'
+        ? pauseAtEnd
+          ? '按空格开始。这一句播完会自动停下，等你跟读。'
+          : loop
+            ? '按空格开始。这一句会一直重复。'
+            : '按空格开始。会连续播下去，不会停。'
         : phase === 'playing'
-        ? '这一句播完会自动停下。'
+        ? pauseAtEnd
+          ? '这一句播完会自动停下。'
+          : loop
+            ? hasNext
+              ? '这一句会一直重复。按 → 去下一句。'
+              : '这一句会一直重复。'
+            : '连续播放，不会停。想跟读，打开下面的「每句播完停下」。'
         : phase === 'recording'
           ? '麦克风开着。读完按回车结束录音，不会自动停。'
           : phase === 'done'
-            ? '满意就按空格继续下一句，不满意按回车重录。'
-            : '想录下来和原声对比，按回车开始录音。不录也可以，读完按空格继续。'
+            ? loop
+              ? `${spaceDoes}。不满意按回车重录。`
+              : `满意就${spaceDoes}，不满意按回车重录。`
+            : loop
+              ? `想录下来和原声对比，按回车开始录音。不录也可以，读完${spaceDoes}。`
+              : '想录下来和原声对比，按回车开始录音。不录也可以，读完按空格继续。'
 
   return (
     <>
@@ -554,12 +587,8 @@ export function ShadowControls() {
         />
       </section>
 
-      {/* 引导里这几句话已经在介绍那两屏说过了，这里不再重复 */}
-      {!guide && (
-        <p className="ep-shadow-note" data-testid="shadow-note">
-          每句播完都会停下等你。什么时候开始录、什么时候结束，都由你按回车决定。录音只存在这台电脑上。
-        </p>
-      )}
+      {/* 引导教的是默认的玩法（每句停下、一句一句往下走），这一行等引导走完再出现 */}
+      {!guide && <PlayOptions />}
     </>
   )
 }

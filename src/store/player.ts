@@ -3,12 +3,19 @@ import {
   initialShadowIndex,
   nextUnitIndex,
   reachedUnitEnd,
-  shouldPauseForUnit,
 } from '@shared/shadow'
+import {
+  continueTarget,
+  DEFAULT_PLAY_OPTIONS,
+  isPlayRate,
+  jumpSettled,
+  sanitizePlayOptions,
+  unitEndAction,
+} from '@shared/play-options'
 import { MIC_LOST_MESSAGE, type MicFailureKind } from '@shared/mic'
 import { DEFAULT_RECORD_CONFIG, isRecordFull, sanitizeRecordConfig } from '@shared/record-config'
 import { DEFAULT_SHADOW_CONFIG, shadowSignature } from '@shared/shadow-config'
-import type { RecordConfig, ShadowUnit } from '@shared/types'
+import type { PlayOptions, RecordConfig, ShadowUnit } from '@shared/types'
 import { parseStartMs, parseVideoId } from '@shared/youtube'
 import { useMaskStore } from './mask'
 import { useRecordingStore } from './recording'
@@ -44,6 +51,8 @@ const SELF_PAUSE_GRACE_MS = 500
  *
  * 现在**有字幕 = 逐句暂停**：`units` 非空时每句播到句末都停下等用户，
  * 「继续」/ 空格才往下走。字幕还没好时是普通播放（「先看一遍」）。
+ * （句末停不停、之后接哪一句，可以用跟读控制下面的「播放选项」改：
+ * 两个开关的四种组合见 shared/play-options.ts，这里只照它说的做。）
  * 自动跟读（VAD 判停、自动续播、超时退回手动）整个删掉了——
  * 什么时候往下走、什么时候录音，都由用户按键决定。
  *
@@ -157,8 +166,22 @@ interface PlayerState {
    */
   segSig: string
 
-  /** 启动时把存好的跟读配置读回来（录音上限 + 断句指纹）。**不碰麦克风** */
+  /**
+   * 播放选项里**存下来的**那一份（单句循环、每句播完停下、上次选的速度）。
+   * 句末做什么、「继续」去哪儿都问它（经 shared/play-options.ts 的两个纯函数）。
+   */
+  playOptions: PlayOptions
+  /**
+   * 播放器**此刻真正的**速度。平时等于 `playOptions.rate`；
+   * 用户在原生齿轮里选了三档之外的值（比如 1.5×）时两者不同——
+   * 那时分段选择一项都不选中，存着的那一档不动。
+   */
+  rate: number
+
+  /** 启动时把存好的跟读配置读回来（录音上限 + 断句指纹 + 播放选项）。**不碰麦克风** */
   loadShadowConfig(): Promise<void>
+  /** 改播放选项里的一项并记住。速度会立刻设到播放器上 */
+  setPlayOption(patch: Partial<PlayOptions>): Promise<void>
   /** 录音空间上限（设置页的四个档位，§6.7）。0 = 不限 */
   setRecordMaxBytes(maxBytes: number): Promise<void>
 
@@ -197,7 +220,7 @@ interface PlayerState {
   setUnits(units: ShadowUnit[]): void
   /** 从第 index 句开头播放（句尾的重播按钮、「回到原句」都走它） */
   playUnit(index: number): void
-  /** 「继续」：播下一个单元 */
+  /** 「继续」：播下一个单元；单句循环开着时是这一句再来一遍 */
   shadowContinue(): void
   /** 「重复本句」：回到当前单元起点重播 */
   shadowRepeat(): void
@@ -234,6 +257,22 @@ let selfPausePending = false
  */
 let selfSeek: { ms: number; from: number; at: number } | null = null
 const SELF_SEEK_GRACE_MS = 3000
+/**
+ * 我们刚跳到了哪一句的句首、位置**还没回到那一句里面**。
+ *
+ * 重播同一句时（单句循环、「重复本句」），跳转落定之前读到的还是句末的旧位置。
+ * 不等它落定就判句末，会在每一跳里再停一次 / 再跳一次——循环会变成原地反复 seek。
+ * 所以在这次跳转落定之前不判这一句的句末。怎么算落定见 `jumpSettled`
+ * （短句不能只认"位置回到句内"）；SELF_SEEK_GRACE_MS 只是兜底。
+ */
+let landing: { index: number; at: number } | null = null
+/**
+ * 存好的速度已经设到这个播放器上了没有。之前播放器报上来的速度变化不往库里记——
+ * 那不是用户选的，是新建的播放器自己的初始值。
+ */
+let rateApplied = false
+/** 存好的播放选项读回来过没有（只在第一次读回来时把速度设到播放器上，见 loadShadowConfig） */
+let playOptionsLoaded = false
 /**
  * 回听用的 `<audio>` 元素与它当前那个 `blob:` URL（v2-M4 §6.3）。
  *
@@ -456,6 +495,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
        * `shadowIndex` 变成 -1 之后下面那道 `>= 0` 的闸就把这支关死了。
        */
       const unit = s.units[s.shadowIndex]
+      // 刚跳到这一句句首的那次跳转落定了没有（见 landing 的注释）
+      if (
+        landing &&
+        (landing.index !== s.shadowIndex ||
+          !unit ||
+          now - landing.at >= SELF_SEEK_GRACE_MS ||
+          (s.status !== 'ended' && jumpSettled(unit, currentMs, now - landing.at, s.rate)))
+      ) {
+        landing = null
+      }
       const endedBeyondReach =
         s.status === 'ended' &&
         ((durationMs > 0 && (unit?.endMs ?? 0) >= durationMs) ||
@@ -463,22 +512,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       if (
         !s.pausedForShadow &&
+        !landing &&
         // 没字幕时 shadowIndex 恒为 -1：这一支整个不走，就是普通播放（「先看一遍」）
         s.shadowIndex >= 0 &&
         ((s.status === 'playing' && reachedUnitEnd(s.units, s.shadowIndex, currentMs)) ||
           endedBeyondReach)
       ) {
         /**
-         * 停不停由 `shouldPauseForUnit` 说了算。
-         * 不停的那几种（非语音、换人开头的两字附和）直接推进到下一句、继续播，
-         * 不暂停也不要求用户按任何键。
+         * 句末做什么由 `unitEndAction` 说了算（播放选项的两个开关 + `shouldPauseForUnit`）：
+         * 停下等用户、从句首重播（单句循环）、或者不停接着播下一句
+         * （「每句播完停下」关着，或者是非语音、换人开头的两字附和）。
          *
-         * ⚠️ 不推进 `shadowIndex` 的话这个分支每 200ms 触发一次，播放器会卡在原地。
+         * ⚠️ 不停的两支都必须让这个分支下一跳不再成立，否则每 200ms 触发一次、
+         * 播放器卡在原地：推进的那支靠 `shadowIndex` 变了，重播的那支靠 `landing`。
          */
-        if (shouldPauseForUnit(s.units[s.shadowIndex], s.shadowIndex === s.stickyUnit)) {
+        const action = unitEndAction(s.playOptions, unit, s.shadowIndex === s.stickyUnit)
+        if (action === 'pause') {
           markSelfPause()
           adapter.pause()
           set({ pausedForShadow: true })
+        } else if (action === 'replay') {
+          // 听完一遍了，揭开它（和下面"直接播过去"同一个理由），再从句首来
+          useMaskStore.getState().revealUnit(s.shadowIndex)
+          goToUnit(s.shadowIndex, true)
         } else {
           // 不停的单元直接播过去了 = 这一句听完了，揭开它（§4B.3）
           useMaskStore.getState().revealUnit(s.shadowIndex)
@@ -603,8 +659,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     reconcileReview()
     // 这是我们自己的跳转，不是用户拖的
     markSelfSeek(unit.startMs)
+    landing = { index, at: Date.now() }
     adapter.seekTo(unit.startMs)
     adapter.play()
+  }
+
+  /**
+   * 播放器报上来的速度（我们设的、用户在原生齿轮里选的都走这里）。
+   * 原生选的如果正好是三档之一，就当成用户在这边选的，一起记住；
+   * 三档之外的（1.5× 之类）只跟着显示，不记——下次打开还是上次在这边选的那一档。
+   */
+  const onRate = (rate: number) => {
+    set({ rate })
+    if (rateApplied && isPlayRate(rate) && rate !== get().playOptions.rate) {
+      void get().setPlayOption({ rate })
+    }
   }
 
   return {
@@ -619,6 +688,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     stickyUnit: null,
 
     record: DEFAULT_RECORD_CONFIG,
+    playOptions: DEFAULT_PLAY_OPTIONS,
+    rate: DEFAULT_PLAY_OPTIONS.rate,
     segSig: shadowSignature(DEFAULT_SHADOW_CONFIG),
     review: null,
     notice: null,
@@ -627,11 +698,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     async loadShadowConfig() {
       const saved = await window.api.getShadowConfig()
+      const playOptions = sanitizePlayOptions(saved.play ?? {})
       set({
+        playOptions,
         record: sanitizeRecordConfig(saved.record),
         // 指纹按**主进程清洗后**的参数算，和它落库时用的是同一个函数
         segSig: shadowSignature(saved),
       })
+      /**
+       * 存好的速度只在**第一次**读回来时设到播放器上。
+       * 这个函数设置页每次打开也会调：那时再设一遍，会把用户刚在原生齿轮里选的 1.5× 冲掉。
+       * 之后每次加载视频由 `load()` 负责设。
+       */
+      if (!playOptionsLoaded) {
+        playOptionsLoaded = true
+        set({ rate: playOptions.rate })
+        adapter?.setRate(playOptions.rate)
+      }
       // 占用是全局的（不分视频），启动时读一次：§6.7 要求启动时也判一次
       // "是不是已经超出上限"，而那个判断只需要占用和上限两个数
       await useRecordingStore.getState().loadUsage()
@@ -642,6 +725,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ record: sanitizeRecordConfig(saved.record) })
       // 上限变了，"是不是已经超出"跟着变（§6.7：改小上限要立刻生效）
       await useRecordingStore.getState().loadUsage()
+    },
+
+    async setPlayOption(patch) {
+      // 先改界面和播放器，再落库：开关拨下去要立刻有反应，不等一次 IPC
+      const next = sanitizePlayOptions({ ...get().playOptions, ...patch })
+      set({ playOptions: next })
+      if (patch.rate !== undefined) {
+        set({ rate: next.rate })
+        adapter?.setRate(next.rate)
+      }
+      await window.api.setShadowConfig({ play: patch })
     },
 
     attachReviewAudio(el) {
@@ -796,6 +890,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       stopTicker()
       lastTickMs = -1
       selfSeek = null
+      landing = null
+      rateApplied = false
       selfPausePending = false
       // 重新加载同一个视频时 videoId 不变，reconcileReview 那条推导抓不到它，
       // 所以这里显式停一下：换的是哪个视频都一样，回听不该跨过"重新加载"
@@ -820,11 +916,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         container,
         onStatus,
         onError: (message) => set({ error: message, status: 'error' }),
+        onRate,
       })
 
       try {
         await adapter.load(videoId, parseStartMs(url))
-        set({ durationMs: adapter.durationMs() })
+        // 新建的播放器是 1×：把上次选的速度设上去，界面跟着它报回来的值走
+        adapter.setRate(get().playOptions.rate)
+        rateApplied = true
+        set({ durationMs: adapter.durationMs(), rate: get().playOptions.rate })
         startTicker()
       } catch (e: unknown) {
         set({
@@ -919,6 +1019,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
        */
       useMaskStore.getState().revealUnit(s.shadowIndex)
 
+      // 单句循环开着：「继续」是这一句再来一遍，去下一句用「下一句」/ →
+      if (continueTarget(s.playOptions) === 'same' && s.shadowIndex >= 0) {
+        goToUnit(s.shadowIndex, true)
+        return
+      }
+
       const next = nextUnitIndex(s.units, s.shadowIndex)
       if (next < 0) {
         // 已经是最后一句：不再拦截，让它正常播到结尾
@@ -968,6 +1074,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     teardown() {
       lastTickMs = -1
       selfSeek = null
+      landing = null
+      rateApplied = false
       selfPausePending = false
       // 麦克风不能跟着页面一起漏掉：不关的话系统状态栏的"正在使用麦克风"会一直亮着。
       // 正在录的那一句照常存下来（要在清 videoId 之前）

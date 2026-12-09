@@ -21,6 +21,11 @@ export interface PlayerAdapterOptions {
   container: HTMLElement
   onStatus(status: PlayerStatus): void
   onError(message: string): void
+  /**
+   * 播放速度变了。我们自己 `setRate` 之后会报，**用户在原生齿轮里改了也会报**——
+   * 跟读控制下面的「速度」要跟着变，所以不能只记我们自己设过的值。
+   */
+  onRate(rate: number): void
 }
 
 export interface PlayerAdapter {
@@ -34,5 +39,7 @@ export interface PlayerAdapter {
   currentMs(): number
   /** 总时长（毫秒）；未知时返回 0 */
   durationMs(): number
+  /** 设播放速度（1 = 原速）。播放器还没就绪时也可以调，就绪后生效 */
+  setRate(rate: number): void
   destroy(): void
 }

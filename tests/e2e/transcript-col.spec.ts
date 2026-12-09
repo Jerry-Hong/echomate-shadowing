@@ -8,6 +8,7 @@ import {
   playToEndOf,
   shoot,
   test,
+  unhover,
 } from './fixtures'
 
 /**
@@ -18,7 +19,7 @@ import {
  *
  * | 要验的 | 坏掉时用户看到的 | 怎么验 |
  * |---|---|---|
- * | 头部只有标题、一行信息、两个文字按钮 | 常驻控件又把全文挤下去 | 逐个验在不在、可不可见 |
+ * | 头部只有标题、一行信息、「换一个视频」和「遮盖选项」 | 常驻控件又把全文挤下去 | 逐个验在不在、可不可见 |
  * | 遮盖 / 跟随播放 / 字幕信息都在浮层里 | 搬家时漏掉一项，没人发现 | 点开逐项验 |
  * | 当前句是墨色 + 左边 2px 竖线 | 看不出读到哪了 | 量计算样式 |
  * | 自动字幕时把后果说出来 | 以为句子本来就该这么切 | 验文案和两个出路 |
@@ -60,7 +61,7 @@ function toneWav(ms = 3000): number[] {
 }
 
 test.describe('头部', () => {
-  test('小标签、视频标题、句数和字幕类型、两个文字按钮', async ({ window }) => {
+  test('小标签和「换一个视频」一行、视频标题、句数和字幕类型、「遮盖选项」', async ({ window }) => {
     await openVideo(window)
     const head = window.getByTestId('transcript-head')
 
@@ -76,21 +77,73 @@ test.describe('头部', () => {
 
     await expect(window.getByTestId('transcript-summary')).toHaveText('27 句 · 自动字幕，断句可能不准')
 
-    // 两个都是真的按钮，画成带下划线的文字，悬停会变
-    for (const [id, text] of [
-      ['change-video', '换一个视频'],
-      ['mask-options', '遮盖选项'],
-    ] as const) {
-      const btn = head.getByTestId(id)
-      await expect(btn).toHaveText(text)
-      const look = await btn.evaluate((el) => {
-        const cs = getComputedStyle(el)
-        return { tag: el.tagName, deco: cs.textDecorationLine, border: cs.borderTopStyle }
-      })
-      expect(look).toEqual({ tag: 'BUTTON', deco: 'underline', border: 'none' })
-    }
+    /*
+      「换一个视频」：小标「字幕」的同一行、靠右，一个小号描边按钮（高 28、1px 墨色边、白底、
+      左边一个来回箭头）。要找得到，但不是主要按钮——不是墨色实底。
+    */
+    const change = head.getByTestId('change-video')
+    await expect(change).toHaveText('换一个视频')
+    await expect(change.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+    await unhover(window)
+    const look = await change.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return {
+        tag: el.tagName,
+        height: cs.height,
+        border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
+        bg: cs.backgroundColor,
+        color: cs.color,
+        font: `${cs.fontSize} ${cs.fontWeight}`,
+        deco: cs.textDecorationLine,
+      }
+    })
+    expect(look).toEqual({
+      tag: 'BUTTON',
+      height: '28px',
+      border: '1px solid rgb(18, 18, 18)',
+      bg: 'rgb(255, 255, 255)',
+      color: 'rgb(18, 18, 18)',
+      font: '13px 600',
+      deco: 'none',
+    })
+    const icon = (await change.locator('svg').boundingBox())!
+    expect([Math.round(icon.width), Math.round(icon.height)]).toEqual([13, 13])
+
+    const headBox = (await head.boundingBox())!
+    const labelBox = (await head.locator('.ep-label').boundingBox())!
+    const changeBox = (await change.boundingBox())!
+    const titleBox = (await title.boundingBox())!
+    // 和小标同一行（垂直居中对齐），在标题上面
+    expect(Math.abs(labelBox.y + labelBox.height / 2 - (changeBox.y + changeBox.height / 2))).toBeLessThanOrEqual(1)
+    expect(changeBox.y + changeBox.height).toBeLessThanOrEqual(titleBox.y)
+    // 小标靠左、按钮靠右
+    expect(Math.round(labelBox.x)).toBe(Math.round(headBox.x))
+    expect(Math.abs(changeBox.x + changeBox.width - (headBox.x + headBox.width))).toBeLessThanOrEqual(1)
+
+    // 悬停会变
+    await change.hover()
+    await expect
+      .poll(() => change.evaluate((el) => getComputedStyle(el).backgroundColor))
+      .not.toBe('rgb(255, 255, 255)')
+    await unhover(window)
+
+    // 标题下面那一行只剩「遮盖选项」：一个真的按钮，画成带下划线的文字
+    await expect(head.locator('.ep-head-links button')).toHaveText(['遮盖选项'])
+    const mask = await head.getByTestId('mask-options').evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return { tag: el.tagName, deco: cs.textDecorationLine, border: cs.borderTopStyle }
+    })
+    expect(mask).toEqual({ tag: 'BUTTON', deco: 'underline', border: 'none' })
 
     await shoot(window, 'col-1-head')
+  })
+
+  test('「换一个视频」点得动：回到首屏', async ({ window }) => {
+    await openVideo(window)
+    await window.getByTestId('transcript-head').getByTestId('change-video').click()
+    await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
+    await expect(window.getByTestId('url-input')).toBeVisible()
+    await expect(window.getByTestId('sentence')).toHaveCount(0)
   })
 
   test.describe('人工字幕', () => {
