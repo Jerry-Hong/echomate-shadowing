@@ -505,6 +505,19 @@ test.describe('切换设置不动滚动位置和播放位置', () => {
       currentMs: Number(await window.getByTestId('shadow-bar').getAttribute('data-current-ms')),
     })
 
+    /*
+      停下的那一跳写回的位置是"发暂停指令之前读到的"，播放器真正停住的位置会晚几毫秒，
+      下一跳（200ms 后）才写回来。机器忙时快照正好落在这两跳之间，差 1ms。
+      所以先等位置在一整个轮询周期里不再变，再拿它当基准。
+    */
+    await expect
+      .poll(async () => {
+        const a = (await snapshot()).currentMs
+        await window.waitForTimeout(300)
+        return (await snapshot()).currentMs === a
+      })
+      .toBe(true)
+
     const before = await snapshot()
     expect(before.scrollTop).toBeGreaterThan(0)
     expect(before.currentMs).toBeGreaterThan(0)
