@@ -252,6 +252,8 @@ function createWindow(): void {
       additionalArguments: [
         ...(process.env.SHADOW_FAKE_PLAYER === '1' ? ['--shadow-fake-player'] : []),
         ...(app.isPackaged ? ['--shadow-packaged'] : []),
+        // 自检条默认不给人看（开发方式启动也一样）；排查问题和 E2E 用这个变量把它打开
+        ...(process.env.SHADOW_SELFCHECK === '1' ? ['--shadow-selfcheck'] : []),
         // 网络闸开着（离线测试）：首屏推荐视频的缩略图不许真的去取，见 preload 的 noNetwork
         ...(process.env.SHADOW_NO_NETWORK === '1' ? ['--shadow-no-network'] : []),
         /*

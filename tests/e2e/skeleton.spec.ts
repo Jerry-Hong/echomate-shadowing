@@ -137,6 +137,27 @@ test('yt-dlp 二进制可调用', async ({ window }) => {
  * 都不会创建，根本没有界面可验。所以失败那一侧由单测覆盖真实逻辑，
  * 这里只负责"属性是 true 的时候 CSS 做对了没有"。
  */
+test.describe('自检条默认不给人看', () => {
+  test.use({ selfCheck: false })
+
+  test('没设 SHADOW_SELFCHECK 时藏起来，但 data-ready 和内容都还在', async ({ window }) => {
+    await expect(window.locator('[data-ready="true"]')).toHaveCount(1)
+    const bar = window.locator('.selfcheck')
+    await expect(bar).toHaveAttribute('data-show', 'false')
+    await expect(bar).toHaveAttribute('data-degraded', 'false')
+    await expect(bar).toBeHidden()
+    // 藏起来不等于删掉：排查和等待逻辑都还靠它
+    await expect(window.locator('[data-testid="check-db"]')).toContainText('shadow.db')
+  })
+
+  test('有一项失败时照样现身', async ({ window }) => {
+    await expect(window.locator('[data-ready="true"]')).toHaveCount(1)
+    const bar = window.locator('.selfcheck')
+    await bar.evaluate((el) => el.setAttribute('data-degraded', 'true'))
+    await expect(bar).toBeVisible()
+  })
+})
+
 test.describe('自检条在打包版里的可见性', () => {
   const SELFCHECK = '.selfcheck'
 
@@ -145,11 +166,12 @@ test.describe('自检条在打包版里的可见性', () => {
     await expect(window.locator('[data-ready="true"]')).toHaveCount(1)
   }
 
-  test('dev 下 isPackaged 是 false，自检条照常显示', async ({ window }) => {
+  test('dev 下 isPackaged 是 false，打开了 SHADOW_SELFCHECK，自检条照常显示', async ({ window }) => {
     expect(await window.evaluate(() => globalThis.window.api.isPackaged)).toBe(false)
     const bar = window.locator(SELFCHECK)
     await expect(bar).toBeVisible()
     await expect(bar).toHaveAttribute('data-packaged', 'false')
+    await expect(bar).toHaveAttribute('data-show', 'true')
     await expect(bar).toHaveAttribute('data-degraded', 'false')
   })
 
