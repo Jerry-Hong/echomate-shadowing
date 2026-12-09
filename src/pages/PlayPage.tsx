@@ -207,7 +207,22 @@ export function PlayPage() {
       <div className="play-body" data-testid="play-body">
         <VideoLibrary onOpen={(target) => void openVideo(target)} onCurrentRemoved={resetToIdle} />
 
-        <div className="play-main" data-testid="play-main">
+        <div className="play-main" data-testid="play-main" data-empty={!videoId}>
+          {/*
+            首屏的大标题（v2.2）。**只在没加载视频时出现**：这时候用户要做的只有一件事——
+            贴链接。原来首屏最显眼的是顶栏的「开始学习」，而它只启动计时。
+            第二句是在回答"去哪找合适的视频"：人工字幕的视频断句才准，
+            而这件事要等加载完才看得出来，所以提前说。
+          */}
+          {!videoId && (
+            <div className="hero" data-testid="hero">
+              <h1>贴一个 YouTube 链接，开始跟读</h1>
+              <p>
+                选有人工字幕的视频，句子切得更准。在 YouTube 搜索结果的「筛选」里勾选「字幕」就能找到。
+              </p>
+            </div>
+          )}
+
           <form className="url-bar" onSubmit={submit}>
             <input
               type="text"
@@ -280,19 +295,16 @@ export function PlayPage() {
             点了在 DOM 层面就到不了 onClick。`.controls[data-empty]` 的
             opacity 只是让人看出来，不承担拦截。
           */}
+          {/*
+            跟读控制**紧贴在视频下面**（v2.2，原来在右列顶上）。
+            跟读时眼睛在视频和字幕之间来回，手要按的「继续」「重复本句」却在右上角，
+            三处来回看。放到视频正下方之后，"听"和"接下来按什么"在同一处。
+            它排在普通播放条**上面**：开着跟读时，要用的是它，不是进度条。
+          */}
+          <ShadowControls />
+
           <PlayerControls />
 
-          {/*
-            查词卡片放中列底部（Xixi 2026-10-17 定）。字幕搬到了右边 460px
-            那一列，查词结果再塞进去会很挤；放这儿空间够，而且划词在右、
-            看结果在中间，不挡正在练的那一句。
-          */}
-          {/*
-            搜索框在卡片**上面**：它是"发起一次查词"的入口，而卡片是结果。
-            放在卡片下面的话，查完要往上看结果、再往下看输入框，来回跳。
-          */}
-          <DictSearch />
-          <LookupCard />
 
           {/*
             自检条留在中列最底下——它是排查用的，不进设计稿的视觉范围，
@@ -318,10 +330,20 @@ export function PlayPage() {
             遮盖那一行置灰、字幕区正中告诉你这里会显示什么。
           */}
           <div className="transcript-tools">
-            <ShadowControls />
             <MaskControls />
           </div>
           <TranscriptPanel />
+          {/*
+            查词在字幕列的底部（v2.2，原来在中列最底下）。
+            划词发生在这一列，结果也在这一列：原来结果出现在另一列的最下面，
+            排在视频、播放条之后，1440×880 的窗口里「收藏」按钮在可视区域之外。
+            它自己限高、自己滚，查词结果再长也不会把字幕挤没。
+            搜索框在卡片**上面**：它是"发起一次查词"的入口，卡片是结果。
+          */}
+          <div className="lookup-dock" data-testid="lookup-dock">
+            <DictSearch />
+            <LookupCard />
+          </div>
         </aside>
       </div>
     </main>
