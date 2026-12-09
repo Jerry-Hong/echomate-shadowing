@@ -151,11 +151,6 @@ export class YouTubeAdapter implements PlayerAdapter {
     this.player?.setPlaybackRate?.(rate)
   }
 
-  rate(): number {
-    const r = this.player?.getPlaybackRate?.() ?? 1
-    return Number.isFinite(r) && r > 0 ? r : 1
-  }
-
   destroy(): void {
     this.destroyed = true
     this.player?.destroy()

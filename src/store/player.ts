@@ -8,6 +8,7 @@ import {
   continueTarget,
   DEFAULT_PLAY_OPTIONS,
   isPlayRate,
+  jumpSettled,
   sanitizePlayOptions,
   unitEndAction,
 } from '@shared/play-options'
@@ -261,7 +262,8 @@ const SELF_SEEK_GRACE_MS = 3000
  *
  * 重播同一句时（单句循环、「重复本句」），跳转落定之前读到的还是句末的旧位置。
  * 不等它落定就判句末，会在每一跳里再停一次 / 再跳一次——循环会变成原地反复 seek。
- * 所以在看到"位置回到句末之前了"之前，不判这一句的句末。时间只是兜底。
+ * 所以在这次跳转落定之前不判这一句的句末。怎么算落定见 `jumpSettled`
+ * （短句不能只认"位置回到句内"）；SELF_SEEK_GRACE_MS 只是兜底。
  */
 let landing: { index: number; at: number } | null = null
 /**
@@ -499,7 +501,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         (landing.index !== s.shadowIndex ||
           !unit ||
           now - landing.at >= SELF_SEEK_GRACE_MS ||
-          (currentMs < unit.endMs && s.status !== 'ended'))
+          (s.status !== 'ended' && jumpSettled(unit, currentMs, now - landing.at, s.rate)))
       ) {
         landing = null
       }

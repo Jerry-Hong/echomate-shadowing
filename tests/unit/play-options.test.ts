@@ -3,6 +3,7 @@ import {
   continueTarget,
   DEFAULT_PLAY_OPTIONS,
   isPlayRate,
+  jumpSettled,
   PLAY_RATES,
   sanitizePlayOptions,
   unitEndAction,
@@ -158,5 +159,38 @@ describe('continueTarget：「继续」/ 空格接哪一句', () => {
       expect(continueTarget({ loop: true, pauseAtEnd } as { loop: boolean })).toBe('same')
       expect(continueTarget({ loop: false, pauseAtEnd } as { loop: boolean })).toBe('next')
     }
+  })
+})
+
+describe('刚跳到句首：读到的位置能不能拿来判句末', () => {
+  const U = { startMs: 121200, endMs: 121600 }
+
+  it('位置已经在句内 → 落定了，不看时间', () => {
+    expect(jumpSettled(U, 121200, 0, 1)).toBe(true)
+    expect(jumpSettled(U, 121599, 10, 2)).toBe(true)
+  })
+
+  it('还在句末之外、时间还不够播完这一句 → 那是跳之前的旧位置，再等', () => {
+    expect(jumpSettled(U, 121602, 0, 1)).toBe(false)
+    expect(jumpSettled(U, 121602, 200, 1)).toBe(false)
+    expect(jumpSettled(U, 121602, 199, 2)).toBe(false)
+  })
+
+  it('短句：过去的时间按速度已经够播完它 → 在句末之外是正常的（2× 下 400ms 的一句，一跳就到）', () => {
+    expect(jumpSettled(U, 121600, 200, 2)).toBe(true)
+    expect(jumpSettled(U, 121602, 400, 1)).toBe(true)
+    expect(jumpSettled(U, 121650, 320, 1.25)).toBe(true)
+  })
+
+  it('长句照旧：过了句末也要等够整句的时长', () => {
+    const long = { startMs: 0, endMs: 3000 }
+    expect(jumpSettled(long, 3050, 200, 1)).toBe(false)
+    expect(jumpSettled(long, 3050, 2400, 1.25)).toBe(true)
+  })
+
+  it('速度报上来不像话（0、NaN）时按原速算，不会永远等下去', () => {
+    expect(jumpSettled(U, 121602, 400, 0)).toBe(true)
+    expect(jumpSettled(U, 121602, 400, NaN)).toBe(true)
+    expect(jumpSettled(U, 121602, 100, NaN)).toBe(false)
   })
 })

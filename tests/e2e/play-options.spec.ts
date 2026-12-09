@@ -10,6 +10,7 @@ import {
   readDb,
   replaySentence,
   seekTo,
+  SPEAKER_CHANGE_FIXTURE,
   test,
 } from './fixtures'
 
@@ -349,8 +350,55 @@ test.describe('单句循环开、每句播完停下关', () => {
     await expect.poll(() => positionMs(window)).toBeGreaterThanOrEqual(last.end - 400)
     await expect
       .poll(() => positionMs(window), { timeout: 8000, intervals: [100] })
-      .toBeLessThan(last.start + 1500)
+      // 阈值要**严格在快进落点之前**：最后一句不到两秒，用 start + 1500 的话
+      // 快进落点本身就满足，循环坏了这条也过
+      .toBeLessThan(last.end - 600)
     await expect(bar(window)).toHaveAttribute('data-index', String(count - 1))
+    await expect(bar(window)).toHaveAttribute('data-phase', 'playing')
+  })
+})
+
+test.describe('很短的一句也循环得住', () => {
+  test.use({ fixtureCaptions: SPEAKER_CHANGE_FIXTURE, fixtureSource: 'auto' })
+
+  /**
+   * 第 3 句 "Okay." 只有 400ms。原生齿轮选 2× 时，跳回句首后的下一跳轮询（200ms）
+   * 读到的位置正好已经过了句末。只认"看到位置回到句内"才放开句末判断的话，
+   * 这一圈的句末就被漏掉：视频带着同一个编号一路播过后面几句，三秒后才被拉回来。
+   */
+  test('2× 下 400ms 的一句：一直在这一句附近打转，不会播到后面几句去', async ({ window }) => {
+    await open(window)
+    await window.getByTestId('opt-loop').click()
+    await window.getByTestId('opt-pause').click()
+    await nativeRate(window, 2)
+    await expect(player(window)).toHaveAttribute('data-rate', '2')
+
+    const short = await bounds(window, 2)
+    expect(short.end - short.start).toBeLessThanOrEqual(400)
+    await replaySentence(window, 2)
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+
+    // 盯四秒（比三秒的兜底长）：在页面里记下每次位置变化，取最远的一次
+    const seen = await bar(window).evaluate(
+      (el) =>
+        new Promise<{ max: number; indexes: string[] }>((done) => {
+          let max = 0
+          const indexes = new Set<string>()
+          const watch = new MutationObserver(() => {
+            max = Math.max(max, Number(el.getAttribute('data-current-ms')))
+            indexes.add(el.getAttribute('data-index') ?? '')
+          })
+          watch.observe(el, { attributes: true, attributeFilter: ['data-current-ms', 'data-index'] })
+          setTimeout(() => {
+            watch.disconnect()
+            done({ max, indexes: [...indexes] })
+          }, 4000)
+        }),
+    )
+    expect(seen.indexes).toEqual(['2'])
+    // 一跳轮询在 2× 下走 400ms，越过句末这么多是正常的；机器忙时轮询会晚，再放宽到一秒半。
+    // 坏掉时会一路播到句末之后五秒多
+    expect(seen.max).toBeLessThan(short.end + 1500)
     await expect(bar(window)).toHaveAttribute('data-phase', 'playing')
   })
 })

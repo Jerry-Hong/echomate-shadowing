@@ -83,3 +83,26 @@ export function unitEndAction(
 export function continueTarget(options: Pick<PlayOptions, 'loop'>): 'same' | 'next' {
   return options.loop ? 'same' : 'next'
 }
+
+/**
+ * 我们刚跳到这一句句首，现在读到的位置能不能拿来判句末了。
+ *
+ * 跳转落定之前读到的还是跳之前的旧位置（重播同一句时就在句末之外），拿它判句末
+ * 会每一跳再停一次 / 再跳一次。所以要等到下面任意一条成立：
+ *   · 位置已经在这一句里面 —— 亲眼看到落定了；
+ *   · 跳完之后过去的时间按当前速度已经够播完这一句 —— 这时在句末之外是**正常的**，
+ *     不是旧位置。短句（时长不超过一跳轮询走过的量，比如 2× 下 400ms 的 "Okay."）
+ *     落定之后第一次读到就已经过了句末，只认上一条的话永远等不到。
+ * 第二条在跳转还没落定时也可能成立（播放器跳得比这一句还慢）：代价只是多发一次
+ * 同样的指令，下一跳自己纠正；反过来漏判的代价是整句的句末被放过去。
+ */
+export function jumpSettled(
+  unit: Pick<ShadowUnit, 'startMs' | 'endMs'>,
+  currentMs: number,
+  sinceJumpMs: number,
+  rate: number,
+): boolean {
+  if (currentMs < unit.endMs) return true
+  const speed = Number.isFinite(rate) && rate > 0 ? rate : 1
+  return sinceJumpMs * speed >= unit.endMs - unit.startMs
+}

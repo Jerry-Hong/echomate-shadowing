@@ -125,10 +125,6 @@ export class FakeAdapter implements PlayerAdapter {
     this.opts.onRate(rate)
   }
 
-  rate(): number {
-    return this.speed
-  }
-
   durationMs(): number {
     return FAKE_DURATION_MS
   }

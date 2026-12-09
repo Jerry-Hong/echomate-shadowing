@@ -41,7 +41,5 @@ export interface PlayerAdapter {
   durationMs(): number
   /** 设播放速度（1 = 原速）。播放器还没就绪时也可以调，就绪后生效 */
   setRate(rate: number): void
-  /** 当前的播放速度 */
-  rate(): number
   destroy(): void
 }
