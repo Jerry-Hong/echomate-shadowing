@@ -247,6 +247,16 @@ test.describe('更新 app 后第一次用存着的 key', () => {
     await expect(notice).toContainText(USE_BODY)
     await expect(notice.getByTestId('keychain-continue')).toHaveText('继续，用 AI 讲解')
     await expect(notice.getByTestId('keychain-skip')).toHaveText('这次不用')
+    /*
+      说明长在查词卡片的最底下，而卡片在一个会滚动的栏里：它得自己滚进可视区。
+      不然点完「AI 讲解」看到的是"没反应"——说明和「继续」都在下面看不见的地方。
+    */
+    await expect(notice.getByTestId('keychain-continue')).toBeInViewport({ ratio: 1 })
+    await expect(notice.getByTestId('keychain-skip')).toBeInViewport({ ratio: 1 })
+    // 按钮继承界面字体，不是浏览器给按钮的默认字体
+    expect(
+      await notice.getByTestId('keychain-continue').evaluate((el) => getComputedStyle(el).fontFamily),
+    ).toBe(await notice.evaluate((el) => getComputedStyle(el).fontFamily))
     // 说明不是报错：不套错误框，词典内容照旧
     await expect(window.getByTestId('lookup-error')).toHaveCount(0)
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')

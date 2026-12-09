@@ -399,7 +399,7 @@ test.describe('讲解 · 供应商挂住了', () => {
     })
     // v2.1-M4-7 的阳性对照：不是推理型模型 → 照旧是提醒色（橙），不是「模型还在思考」的中性灰
     await expect(window.getByTestId('explain-stall')).toHaveAttribute('data-tone', 'waiting')
-    await expect(window.getByTestId('explain-stall')).toHaveCSS('color', 'rgb(154, 98, 0)')
+    await expect(window.getByTestId('explain-stall')).toHaveCSS('color', 'rgb(138, 90, 0)')
     await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'streaming')
     // 已经出来的那几个字还在屏幕上
     await expect(window.getByTestId('explain-text')).not.toBeEmpty()
@@ -461,7 +461,7 @@ test.describe('讲解 · 推理型模型想满了', () => {
     await expect(err).toHaveAttribute('data-code', 'LLM_THINKING_TIMEOUT')
     await expect(err).toContainText('没有自动再试')
     await expect(err).toHaveAttribute('data-tone', 'warn')
-    await expect(err).toHaveCSS('background-color', 'rgb(251, 240, 217)')
+    await expect(window.getByTestId('lookup-error-title')).toHaveCSS('color', 'rgb(138, 90, 0)')
     await expect(err).toHaveAttribute('role', 'status')
     const regen = window.getByTestId('lookup-retry')
     await expect(regen).toHaveText('重新生成')
@@ -504,12 +504,15 @@ test.describe('讲解 · 写到一半被截断', () => {
 
     /*
       ⚠️ 提醒样式，不是报错样式（Xixi 2026-11-23 定）。
-      两层都要钉：`data-tone` 管"组件判对了"，计算后的底色管"CSS 真的生效了"——
+      两层都要钉：`data-tone` 管"组件判对了"，计算后的颜色管"CSS 真的生效了"——
       只看 class / attribute 的话，样式表里那条规则被删掉也照样绿。
-      底色是 --warn-soft #fbf0d9；报错的 --bad-soft 是 #fbe9e7（阳性对照在 lookup.spec 的 key 不对那条）。
+      长相是出错说明的统一样子（设计稿 Errors）：圆点 + 粗体标题带颜色，没有底色块。
+      标题是 --warn #8a5a00；报错的 --bad 是 #b3261e（阳性对照在 lookup.spec 的 key 不对那条）。
     */
     await expect(err).toHaveAttribute('data-tone', 'warn')
-    await expect(err).toHaveCSS('background-color', 'rgb(251, 240, 217)')
+    await expect(window.getByTestId('lookup-error-title')).toHaveText('这篇讲解没有写完')
+    await expect(window.getByTestId('lookup-error-title')).toHaveCSS('color', 'rgb(138, 90, 0)')
+    await expect(err).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(err).toHaveAttribute('role', 'status')
 
     // 半篇还在：替身每片 12 字、第 3 片后截断，所以是非空、但不是整篇

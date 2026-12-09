@@ -51,6 +51,8 @@
   border-radius: 3px;
   background: var(--surface);
   color: var(--text);
+  /* 按钮默认不继承字体（会落回 Arial）：先整个继承，再单设字号字重 */
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0;
@@ -69,6 +71,7 @@
   border: none;
   background: none;
   color: var(--text);
+  font: inherit;
   font-size: 13px;
   font-weight: 400;
   text-decoration: underline;

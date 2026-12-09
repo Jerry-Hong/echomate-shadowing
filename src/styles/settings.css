@@ -69,6 +69,8 @@
 
 .settings-head {
   flex: none;
+  /* index.css 的旧规则给它留了 14px 下边距；面板自己有 gap: 14px，叠起来就成了 28px */
+  margin: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;

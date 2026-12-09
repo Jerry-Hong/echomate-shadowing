@@ -240,6 +240,27 @@ test.describe('逐句暂停', () => {
     await window.getByTestId('shadow-prev').click()
     await expect(bar(window)).toHaveAttribute('data-index', String(count - 1))
   })
+
+  /**
+   * 「继续」按钮在读到末尾后是禁用的，空格走的是同一个动作，得是同一条规矩。
+   * 不拦的话"-1 的下一句"算出来是第 0 句：整个视频跳回开头重播，进度丢了。
+   */
+  test('已读到末尾后再按空格：没有反应，不会跳回第 1 句', async ({ window }) => {
+    await open(window)
+    const count = await window.getByTestId('sentence').count()
+    await replaySentence(window, count - 1)
+    const last = await bounds(window, count - 1)
+
+    await window.keyboard.press('Space')
+    await expect(bar(window)).toHaveAttribute('data-phase', 'ended')
+    await expect(window.getByTestId('shadow-continue')).toBeDisabled()
+
+    await window.keyboard.press('Space')
+    await window.waitForTimeout(400)
+    await expect(bar(window)).toHaveAttribute('data-phase', 'ended')
+    await expect(bar(window)).toHaveAttribute('data-index', '-1')
+    expect(await positionMs(window)).toBeGreaterThanOrEqual(last.start)
+  })
 })
 
 test.describe('快捷键', () => {
@@ -390,6 +411,95 @@ test.describe('快捷键', () => {
     await expect(bar(window)).toHaveAttribute('data-index', '3')
   })
 
+  /** 系统的按键重复（按住不放）不算数：一次按键是一个动作 */
+  test('按住空格不放：只往下走一句，不会一路跳下去', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 1)
+
+    // 键已经按下时再 down 一次，发出的就是 repeat=true 的 keydown
+    await window.keyboard.down('Space')
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    await expect(playing(window)).toBeVisible()
+    for (let i = 0; i < 6; i++) {
+      await window.keyboard.down('Space')
+      await window.waitForTimeout(40)
+    }
+    await window.keyboard.up('Space')
+
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+  })
+
+  /**
+   * 浮层关掉时焦点会还给「设置」按钮。那是程序放回去的焦点，不是用户用 Tab 走过去的：
+   * 鼠标用户接着按空格要的是「继续」，而不是把设置再打开一次。
+   */
+  for (const how of ['Esc', '关闭按钮'] as const) {
+    test(`鼠标点开设置、用${how}关掉之后，空格仍是「继续」，回车不会再打开设置`, async ({ window }) => {
+      await open(window)
+      await playToEndOf(window, 1)
+
+      await window.getByTestId('settings-open').click()
+      await expect(window.getByTestId('settings-panel')).toBeVisible()
+      if (how === 'Esc') await window.keyboard.press('Escape')
+      else await window.getByTestId('settings-close').click()
+      await expect(window.getByTestId('settings-panel')).toHaveCount(0)
+      await expect(window.getByTestId('settings-open')).toBeFocused()
+
+      await window.keyboard.press('Space')
+      await expect(bar(window)).toHaveAttribute('data-index', '2')
+      await expect(window.getByTestId('settings-panel')).toHaveCount(0)
+    })
+  }
+
+  test('全程用键盘的人：Tab 到「设置」按空格是打开设置，不是「继续」', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 1)
+
+    await window.getByTestId('app-brand').focus()
+    await window.keyboard.press('Tab')
+    await expect(window.getByTestId('settings-open')).toBeFocused()
+    await window.keyboard.press('Space')
+
+    await expect(window.getByTestId('settings-panel')).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-index', '1')
+  })
+
+  test('用 Tab 走到某个按钮上再按 R：重复本句，键盘焦点还在那个按钮上', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 2)
+
+    await window.getByTestId('shadow-prev').focus()
+    await window.keyboard.press('Tab')
+    const focused = () => window.evaluate(() => document.activeElement?.getAttribute('data-testid'))
+    const before = await focused()
+    expect(before).not.toBe('shadow-prev')
+    expect(before).toBeTruthy()
+
+    await window.keyboard.press('r')
+    await expect(playing(window)).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    expect(await focused()).toBe(before)
+  })
+
+  test('「今日已练」浮层开着时方向键不动跟读', async ({ window }) => {
+    await open(window)
+    await replaySentence(window, 2)
+    await window.getByTestId('today-open').click()
+    await expect(window.getByTestId('today-panel')).toBeVisible()
+
+    await window.keyboard.press('ArrowRight')
+    await window.keyboard.press('r')
+    await window.waitForTimeout(300)
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    await expect(window.getByTestId('today-panel')).toBeVisible()
+
+    // 关掉之后照常
+    await window.keyboard.press('Escape')
+    await expect(window.getByTestId('today-panel')).toHaveCount(0)
+    await window.keyboard.press('ArrowRight')
+    await expect(bar(window)).toHaveAttribute('data-index', '3')
+  })
+
   test('切到生词本时快捷键不动跟读', async ({ window }) => {
     await open(window)
     await replaySentence(window, 2)
@@ -412,9 +522,13 @@ test.describe('句尾的重播按钮', () => {
     const btn = row.getByTestId('sentence-replay')
     const opacity = () => btn.evaluate((el) => getComputedStyle(el).opacity)
 
+    // 平时不占宽度：不然文字刚好排满一行的句子会被它挤出一整行空白
+    const width = () => btn.evaluate((el) => el.getBoundingClientRect().width)
     expect(await opacity()).toBe('0')
+    expect(await width()).toBe(0)
     await row.hover()
     await expect.poll(opacity).toBe('1')
+    expect(await width()).toBe(24)
 
     const target = await bounds(window, 5)
     await btn.click()

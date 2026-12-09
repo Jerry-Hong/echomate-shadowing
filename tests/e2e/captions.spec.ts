@@ -2,6 +2,7 @@ import { _electron } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
+  closeTranscriptInfo,
   CAPTIONS_FIXTURE,
   PUNCTUATED_CAPTIONS_FIXTURE,
   expect,
@@ -187,8 +188,12 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
       await expect(window.getByTestId('punctuated')).toHaveText('未补标点')
       expect(await window.getByTestId('sentence').count()).toBeGreaterThan(5)
 
-      // 降级也要看得见：说明里要有可行动的原因，不是只给一个徽章
-      await expect(window.getByTestId('punctuation-note')).toContainText('设置')
+      // 降级也要看得见：说明里要有可行动的出路，不是只给一个徽章。
+      // 「还没配 AI」这一种不另起一行原因（正文和按钮说的就是它），错误码在 data-code 上
+      await closeTranscriptInfo(window)
+      await expect(window.getByTestId('auto-caption-note')).toHaveAttribute('data-code', 'NO_LLM_KEY')
+      await expect(window.getByTestId('auto-caption-settings')).toHaveText('去设置配置 AI')
+      await expect(window.getByTestId('punctuation-note')).toHaveCount(0)
       await shoot(window, 'captions-not-punctuated')
     })
   })
@@ -408,8 +413,11 @@ test.describe('字幕预处理 · 旧缓存补课', () => {
     await openTranscriptInfo(window)
     await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
     await expect(window.getByTestId('punctuated')).toHaveText('未补标点')
-    await expect(window.getByTestId('punctuation-note')).toContainText('NO_LLM_KEY')
-    await expect(window.getByTestId('punctuation-note')).toContainText('设置')
+    await closeTranscriptInfo(window)
+    await expect(window.getByTestId('auto-caption-note')).toHaveAttribute('data-code', 'NO_LLM_KEY')
+    await expect(window.getByTestId('auto-caption-note')).toContainText('配置 AI 来补标点')
+    // 错误码不印在屏幕上
+    await expect(window.getByTestId('auto-caption-note')).not.toContainText('NO_LLM_KEY')
   })
 })
 

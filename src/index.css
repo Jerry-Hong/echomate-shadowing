@@ -45,9 +45,10 @@
   */
   --good-strong: #27773f;
   --good-soft: #e5f4ea;
-  --bad: #c8443b;
+  /* 红和黄用组件规范（Components.dc.html「颜色」）的值：录音、危险 #b3261e，提醒 #8a5a00 */
+  --bad: #b3261e;
   --bad-soft: #fbe9e7;
-  --warn: #9a6200;
+  --warn: #8a5a00;
   --warn-soft: #fbf0d9;
 
   --mask: #dcdcdc;

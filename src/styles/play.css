@@ -75,6 +75,15 @@
   background: var(--primary-hover);
 }
 
+/*
+  首屏的「加载」：输入框空着时它按不下去（disabled），但**长相不变灰**——
+  设计稿的首屏输入框就是空的，「加载」是这一屏唯一的墨色实底按钮。
+*/
+.ep-btn.primary.ep-url-go:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
 .ep-btn:focus-visible,
 .ep-link:focus-visible {
   outline: 2px solid var(--text);
@@ -113,8 +122,7 @@
   border-radius: 3px;
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
+  /* 字重和字距不单设：跟着所在的按钮走（次要按钮 600，主要按钮 700 + .04em），和设计稿一致 */
   line-height: 16px;
   text-align: center;
   opacity: 0.75;
@@ -439,6 +447,15 @@
 }
 
 /*
+  加载中（Loading.dc.html）右栏的右缘和顶栏横线的右端对齐（48px），左边也宽一档；
+  字幕到位后回到上面跟读画面的数值——两块画板本来就不一样。
+*/
+[data-view='loading'] .ep-play-side {
+  margin-right: 48px;
+  padding-left: 32px;
+}
+
+/*
   视频撑满左栏宽度，按 16:9 定高。窗口矮到装不下时**只有它让高度**（最矮 160px）：
   下面的跟读控制一行都不能被挤出可视区——跟读时要按的键全在那儿。
   被压矮时画面在深色底上等比缩小、左右留边。
@@ -591,12 +608,12 @@
 }
 
 .ep-prep-lead {
-  margin: 0;
+  margin: 0 4px;
   color: var(--ep-text-2);
 }
 
 .ep-prep-note {
-  margin: 0;
+  margin: 0 4px;
   color: var(--muted);
   font-size: 13px;
 }
@@ -797,6 +814,13 @@
   padding: 16px 18px;
   border: 1px solid var(--text);
   background: var(--surface);
+  /*
+    不伸出窗口底边：自动字幕时这里多一段「补标点」，在最矮的窗口（750px）里装不下，
+    那时在浮层自己里面滚。272px ≈ 浮层顶边到窗口顶的距离再留一点余量。
+  */
+  max-height: calc(100vh - 272px);
+  box-sizing: border-box;
+  overflow-y: auto;
 }
 
 .ep-options .mask-bar {
@@ -865,26 +889,37 @@
   background: var(--mask-active);
 }
 
-/* 句尾的重播按钮：平时透明，鼠标移到这一句上或键盘聚焦到它时显出来 */
+/*
+  句尾的重播按钮：鼠标移到这一句上或键盘聚焦到它时才显出来。
+
+  平时**不占宽度**（宽 0、没有边距和边框），只是还留在文字流里、Tab 走得到。
+  光设透明不行：它仍占着 30px，文字刚好排满一行的句子会把它挤到下一行，
+  句子下面凭空多出一整行空白，当前句左边那道竖线也跟着长出一截。
+*/
 .ep-replay {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
+  box-sizing: border-box;
+  width: 0;
   height: 24px;
-  margin-left: 6px;
+  margin-left: 0;
   padding: 0;
-  border: 1px solid var(--text);
+  border: 0 solid var(--text);
   border-radius: 3px;
   background: var(--surface);
   color: var(--text);
   vertical-align: 2px;
+  overflow: hidden;
   cursor: pointer;
   opacity: 0;
 }
 
 .ep-sentence:hover .ep-replay,
 .ep-replay:focus-visible {
+  width: 24px;
+  margin-left: 6px;
+  border-width: 1px;
   opacity: 1;
 }
 

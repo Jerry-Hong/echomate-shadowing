@@ -183,8 +183,8 @@ test.describe('最近练过', () => {
       await expect(row).toHaveAttribute('data-caption-source', 'auto')
       await expect(row.getByTestId('library-source')).toHaveText('自动字幕，断句可能不准')
       const color = await row.getByTestId('library-meta').evaluate((el) => getComputedStyle(el).color)
-      // --warn #9a6200。写死是故意的：要能抓到"警示色没生效"
-      expect(color).toBe('rgb(154, 98, 0)')
+      // --warn #8a5a00（组件规范的「提醒」色）。写死是故意的：要能抓到"警示色没生效"
+      expect(color).toBe('rgb(138, 90, 0)')
     })
 
     test.describe('人工字幕', () => {
@@ -336,6 +336,32 @@ test.describe('最近练过', () => {
       await expect(window.getByTestId('library-confirm')).toHaveCount(0)
       await expect(item(window, 'UF8uR6Z6KLc')).toBeVisible()
       expect(videoCount(userDataDir)).toBe(1)
+    })
+
+    /**
+     * 确认框是模态的（aria-modal）：Tab 只在两个按钮之间转，不漏到遮罩后面那些
+     * 看不见却按得动的控件上；关掉后焦点回到打开它的那个「删除」。
+     */
+    test('Tab 圈在框里；取消后焦点回到那一行的「删除」', async ({ window }) => {
+      await loadFromUrlBar(window, URL_A)
+      await goHome(window)
+      const remove = item(window, 'UF8uR6Z6KLc').getByTestId('library-remove')
+      await remove.focus()
+      await window.keyboard.press('Enter')
+
+      const cancel = window.getByTestId('library-confirm-cancel')
+      const ok = window.getByTestId('library-confirm-ok')
+      await expect(cancel).toBeFocused()
+      await window.keyboard.press('Tab')
+      await expect(ok).toBeFocused()
+      await window.keyboard.press('Tab')
+      await expect(cancel).toBeFocused()
+      await window.keyboard.press('Shift+Tab')
+      await expect(ok).toBeFocused()
+
+      await window.keyboard.press('Escape')
+      await expect(window.getByTestId('library-confirm')).toHaveCount(0)
+      await expect(remove).toBeFocused()
     })
 
     test('按 Esc 取消，什么都不删', async ({ window, userDataDir }) => {

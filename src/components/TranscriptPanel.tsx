@@ -763,14 +763,17 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
         句子会在词组中间断开——而以前这里只有一句"AI 解词还没配好"，
         用户会以为句子本来就该这么切。现在先说后果，再给两个出路。
 
-        补标点失败的具体原因（没配 key / key 被拒）接在后面：它是**可用降级**，
-        不是错误，字幕还在、跟读照常，所以是黄色的提醒而不是红色（设计稿 Errors）。
+        补标点失败是**可用降级**，不是错误：字幕还在、跟读照常，所以是黄色的提醒
+        而不是红色（设计稿 Errors）。失败的具体原因接在正文后面——但「还没配 AI」
+        这一种不接：正文和「去设置配置 AI」已经说的就是它，再来一行是重复（设计稿这一条
+        只有标题、一句正文、两个按钮）。错误码留在 `data-code` 上，屏幕上不印。
       */}
       {source === 'auto' && (
         <StatusNote
           tone="warn"
           role="note"
           testId="auto-caption-note"
+          code={punctuationError?.code}
           title="这个视频只有自动字幕，句子可能切得不准"
           actions={
             <>
@@ -803,10 +806,9 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
             : punctuated
               ? '标点是 AI 补上的，个别句子仍然可能切错。想切得准，可以换一个有人工字幕的视频。'
               : '想切得准，可以换一个有人工字幕的视频。'}
-          {punctuationError && !needsKeychain && (
-            <span className="ex-note-detail" data-testid="punctuation-note">
+          {punctuationError && !needsKeychain && punctuationError.code !== 'NO_LLM_KEY' && (
+            <span className="ex-note-detail" data-testid="punctuation-note" data-code={punctuationError.code}>
               {punctuationError.message}
-              <span className="code"> [{punctuationError.code}]</span>
             </span>
           )}
         </StatusNote>

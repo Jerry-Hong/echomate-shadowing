@@ -183,15 +183,17 @@ test('两行报头：今日已练在左、报头居中、设置在右；导航�
   expect(brandFont.family).toContain('Bodoni')
 })
 
-test('导航：第一个标签叫「跟读」，当前页加粗，别的不加粗', async ({ window }) => {
+test('导航：第一个标签叫「跟读」，当前页加粗，别的不加粗；首屏时三项都不加粗', async ({ window }) => {
   await expect(window.getByTestId('tab-play')).toHaveText('跟读')
   await expect(window.getByTestId('tab-vocab')).toHaveText('生词本')
   await expect(window.getByTestId('tab-review')).toHaveText('复习')
   await expect(window.getByTestId('tabs')).not.toContainText('播放')
 
   const weight = (id: string) => window.getByTestId(id).evaluate((el) => getComputedStyle(el).fontWeight)
-  expect(await weight('tab-play')).toBe('700')
+  // 首屏（还没有视频）：设计稿 Main 的三项都是灰字，「跟读」从加载画面起才加粗
+  expect(await weight('tab-play')).toBe('400')
   expect(await weight('tab-vocab')).toBe('400')
+  expect(await weight('tab-review')).toBe('400')
   await expect(window.getByTestId('tab-play')).toHaveAttribute('aria-current', 'page')
 
   await window.getByTestId('tab-vocab').click()

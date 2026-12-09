@@ -18,7 +18,11 @@ export interface StarterVideo {
 export interface StarterGroup {
   id: 'easy' | 'medium' | 'hard'
   label: string
-  /** 组名旁边那句说明。**按核实过的事实写**（时长、语速），不写没验证过的特征 */
+  /**
+   * 组名旁边那句说明，用设计稿（Main.dc.html）的原话。
+   * 例外是「挑战」：设计稿写的是「语速快，多人对话」，而这一组现在放的两个都是单人演讲，
+   * 所以只留属实的前半句——换成多人对话的视频之后再把后半句补上。
+   */
   note: string
   videos: StarterVideo[]
 }
@@ -34,7 +38,7 @@ export const STARTER_GROUPS: StarterGroup[] = [
   {
     id: 'easy',
     label: '入门',
-    note: '短，语速慢',
+    note: '语速慢，句子短',
     videos: [
       {
         videoId: 'H14bBuluwB8',
@@ -53,7 +57,7 @@ export const STARTER_GROUPS: StarterGroup[] = [
   {
     id: 'medium',
     label: '进阶',
-    note: '日常语速，15 到 20 分钟的演讲',
+    note: '日常语速，访谈和演讲',
     videos: [
       {
         videoId: 'RcGyVTAoXEU',

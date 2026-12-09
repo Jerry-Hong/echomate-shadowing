@@ -45,8 +45,10 @@ test('非法链接给出明确提示，人还留在首屏，不会进入播放�
   await expect(window.getByTestId('url-input')).toHaveValue('https://vimeo.com/12345')
 })
 
-test('链接为空时加载按钮不可点', async ({ window }) => {
+test('链接为空时加载按钮不可点，但长相仍是墨色实底（设计稿首屏的输入框就是空的）', async ({ window }) => {
   await expect(window.getByTestId('load-button')).toBeDisabled()
+  await expect(window.getByTestId('load-button')).toHaveCSS('opacity', '1')
+  await expect(window.getByTestId('load-button')).toHaveCSS('background-color', 'rgb(18, 18, 18)')
   await fillUrl(window, URL)
   await expect(window.getByTestId('load-button')).toBeEnabled()
 })
@@ -61,6 +63,8 @@ test('粘贴链接后进入播放视图，播放器就绪并带着视频 id', as
   await expect(window.getByTestId('player-stage')).toBeVisible()
   await expect(window.getByTestId('home')).not.toBeVisible()
   await expect(window.getByTestId('player-error')).toHaveCount(0)
+  // 有了视频，导航里「跟读」才是加粗的当前项（首屏时不加粗，见 topbar.spec）
+  await expect(window.getByTestId('tab-play')).toHaveCSS('font-weight', '700')
 
   const shot = await shoot(window, 'player-ready')
   expect(existsSync(shot)).toBe(true)

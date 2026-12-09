@@ -269,10 +269,6 @@
   font-size: 13px;
 }
 
-.setting-desc-line {
-  display: block;
-}
-
 .setting-note {
   margin: 0;
 }
@@ -554,7 +550,8 @@
   padding: 0;
   border: none;
   border-radius: 13px;
-  background: var(--line-strong);
+  /* 关着的轨道：组件规范（Components.dc.html「开关」）的灰 */
+  background: #8a8d91;
   cursor: pointer;
   transition: background-color 0.15s ease;
 }

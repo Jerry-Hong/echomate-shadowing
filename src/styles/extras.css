@@ -162,7 +162,7 @@
   三行：圆点 + 粗体一句（发生了什么）、一句正文（影响什么）、一到两个按钮（下一步）。
   颜色只落在第一行上，表示严重程度；正文和按钮永远是墨色。
 
-  红和黄用的是组件规范里"文字用"的那两个值（比 --bad / --warn 深一档，小字压在白底上才够对比度）。
+  红和黄就是组件规范里的那两个值（--bad / --warn）。
 */
 .ex-note {
   --ex-tone: var(--muted);
@@ -177,11 +177,11 @@
 }
 
 .ex-note[data-tone='bad'] {
-  --ex-tone: #b3261e;
+  --ex-tone: var(--bad);
 }
 
 .ex-note[data-tone='warn'] {
-  --ex-tone: #8a5a00;
+  --ex-tone: var(--warn);
 }
 
 .ex-note-title {

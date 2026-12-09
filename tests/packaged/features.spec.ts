@@ -254,7 +254,8 @@ test.describe('打包后的应用 · 功能链路', () => {
 
       // 原因要说得出来，不能只给一个徽章。这一条**仍然在工具区里**，
       // 没跟着搬进浮层——提示要一眼看见，不能藏在要点开的地方
-      await expect(window.getByTestId('punctuation-note')).toBeVisible()
+      await expect(window.getByTestId('auto-caption-note')).toBeVisible()
+      await expect(window.getByTestId('auto-caption-note')).toHaveAttribute('data-code', 'NO_LLM_KEY')
     })
   })
 })

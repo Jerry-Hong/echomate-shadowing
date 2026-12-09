@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import {
   PUNCTUATED_CAPTIONS_FIXTURE,
+  clickWord,
   expect,
   loadVideo,
   openTranscriptInfo,
@@ -232,6 +233,38 @@ test.describe('「遮盖选项」浮层', () => {
     await expect(window.getByTestId('mask-options')).toHaveAttribute('aria-expanded', 'false')
   })
 
+  test('查词卡片和浮层同时开着：一下 Esc 只关浮层，再一下才关卡片', async ({ window }) => {
+    await openVideo(window)
+    await clickWord(window, 'graduated')
+    await expect(window.getByTestId('lookup-card')).toBeVisible()
+    await openTranscriptInfo(window)
+
+    await window.keyboard.press('Escape')
+    await expect(window.getByTestId('transcript-info')).toHaveCount(0)
+    await expect(window.getByTestId('lookup-card')).toBeVisible()
+
+    await window.keyboard.press('Escape')
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+  })
+
+  test('自动字幕 + 最矮的窗口：浮层不伸出窗口底边，装不下的在浮层里滚', async ({ window, app }) => {
+    await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0]
+      w.setSize(1100, 700)
+    })
+    await openVideo(window)
+    await openTranscriptInfo(window)
+
+    const box = await window.getByTestId('transcript-info').evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return { bottom: r.bottom, viewport: globalThis.innerHeight, scrolls: el.scrollHeight > el.clientHeight }
+    })
+    expect(box.bottom).toBeLessThanOrEqual(box.viewport)
+    // 「补标点」那一段滚得到
+    await window.getByTestId('transcript-info').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await expect(window.getByTestId('transcript-info').locator('.ep-options-punct')).toBeInViewport({ ratio: 0.9 })
+  })
+
   /** 人工字幕没有补标点这回事：字幕信息只有设计稿的三行，没有「补标点」 */
   test.describe('人工字幕', () => {
     test.use({ fixtureSource: 'manual' })
@@ -311,8 +344,11 @@ test.describe('只有自动字幕时的说明', () => {
         '自动字幕没有标点。想切得准，可以换一个有人工字幕的视频，或者配置 AI 来补标点。',
       )
       await expect(note.getByRole('button')).toHaveText(['换一个视频', '去设置配置 AI'])
-      // 具体原因和错误码还在（「未补标点」四个字没法区分"没配 key"和"key 被拒"）
-      await expect(window.getByTestId('punctuation-note')).toContainText('NO_LLM_KEY')
+      // 设计稿这一条只有标题、一句正文、两个按钮：没有第三行，屏幕上也不印错误码。
+      // 错误码留在 data-code 上（「未补标点」四个字没法区分"没配 key"和"key 被拒"）
+      await expect(note).toHaveAttribute('data-code', 'NO_LLM_KEY')
+      await expect(note).not.toContainText('NO_LLM_KEY')
+      await expect(window.getByTestId('punctuation-note')).toHaveCount(0)
 
       await shoot(window, 'col-6-auto-caption-note')
 

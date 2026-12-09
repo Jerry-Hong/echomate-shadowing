@@ -117,6 +117,25 @@ test.describe('复习页的版面', () => {
     await expect(window.getByTestId('review-answer').getByTestId('dict-translation').first()).toBeVisible()
     // 原句已经写在词条下面了，答案里不再印一遍「原句：…」
     await expect(window.getByTestId('review-answer').getByTestId('lookup-context')).toBeHidden()
+    /*
+      答案是一行（Review.dc.html）：释义 18px 在前，音标是跟在同一行后面的 14px 灰字。
+      没有朗读按钮，没有「来源：…」。
+    */
+    const answer = window.getByTestId('review-answer')
+    await expect(answer.getByTestId('speak')).toBeHidden()
+    await expect(answer.getByTestId('lookup-pron-source')).toBeHidden()
+    const zh = answer.getByTestId('dict-translation').first()
+    const ipa = answer.getByTestId('lookup-ipa')
+    await expect(zh).toHaveCSS('font-size', '18px')
+    await expect(ipa).toHaveCSS('font-size', '14px')
+    await expect(ipa).toHaveCSS('color', 'rgb(90, 90, 90)')
+    const [zb, ib] = [await zh.boundingBox(), await ipa.boundingBox()]
+    expect(ib!.x, '音标不在释义后面').toBeGreaterThan(zb!.x)
+    expect(Math.abs(ib!.y + ib!.height - (zb!.y + zb!.height)), '音标和释义不在同一行').toBeLessThan(12)
+    // 答案到「记得怎么样？」是这一栏统一的 16px，没有多出来的空
+    const ask = await window.getByTestId('review-page').getByText('记得怎么样？').boundingBox()
+    const body = await answer.boundingBox()
+    expect(Math.round(ask!.y - (body!.y + body!.height))).toBe(16)
     await expect(window.getByTestId('review-page').getByText('记得怎么样？')).toBeVisible()
 
     const grades = window.getByTestId('review-grades').getByRole('button')
@@ -323,6 +342,59 @@ test.describe('复习页的快捷键', () => {
     // 阳性对照：焦点一离开输入框，同一个键就是评分
     await input.blur()
     await window.keyboard.press('3')
+    await expect(window.getByTestId('review-done')).toBeVisible()
+  })
+
+  /**
+   * 空格"不管焦点在哪都看答案"只对鼠标留下的焦点成立（上面第一条）。
+   * 用 Tab 走到别的按钮上再按空格，是在按那个按钮。
+   */
+  test('用 Tab 走到顶栏的按钮上再按空格：按下的是那个按钮，答案不翻开', async ({ window }) => {
+    await loadVideo(window)
+    await save(window, 'college')
+    await openReview(window)
+
+    await expect(window.getByTestId('tab-review')).toBeFocused()
+    await window.keyboard.press('Shift+Tab')
+    await expect(window.getByTestId('tab-vocab')).toBeFocused()
+    await window.keyboard.press('Space')
+
+    await expect(window.getByTestId('tab-vocab')).toHaveAttribute('data-active', 'true')
+    await window.getByTestId('tab-review').click()
+    await expect(window.getByTestId('review-reveal')).toBeVisible()
+    await expect(window.getByTestId('review-answer')).toHaveCount(0)
+  })
+
+  test('「今日已练」浮层开着时：数字键不评分，空格不翻答案', async ({ window, userDataDir }) => {
+    await loadVideo(window)
+    await save(window, 'college')
+    await openReview(window)
+
+    // 答案盖着：浮层里按空格是按浮层的按钮，不翻底下的答案
+    await window.getByTestId('today-open').click()
+    await expect(window.getByTestId('today-panel')).toBeVisible()
+    await window.getByTestId('study-toggle').focus()
+    const label = await window.getByTestId('study-toggle').textContent()
+    await window.keyboard.press('Space')
+    await expect(window.getByTestId('study-toggle')).not.toHaveText(label ?? '')
+    await expect(window.getByTestId('review-answer')).toHaveCount(0)
+    await window.keyboard.press('Escape')
+    await expect(window.getByTestId('today-panel')).toHaveCount(0)
+
+    // 答案翻开：浮层开着时按 2 不评分
+    await window.getByTestId('review-reveal').click()
+    await window.getByTestId('today-open').click()
+    await expect(window.getByTestId('today-panel')).toBeVisible()
+    await window.keyboard.press('2')
+    await window.waitForTimeout(300)
+    await expect(window.getByTestId('review-remaining')).toHaveText('还剩 1 条')
+    expect(
+      readDb(userDataDir, (db) => (db.prepare('SELECT COUNT(*) c FROM review_state WHERE repetitions > 0 OR lapses > 0').get() as { c: number }).c),
+    ).toBe(0)
+
+    // 关掉浮层之后照常
+    await window.keyboard.press('Escape')
+    await window.keyboard.press('2')
     await expect(window.getByTestId('review-done')).toBeVisible()
   })
 

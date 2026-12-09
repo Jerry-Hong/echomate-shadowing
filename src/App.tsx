@@ -32,11 +32,16 @@ export function App() {
   */
   /*
     朗读的语音列表要在启动时取（`getVoices()` 第一次常常返回空，得等
-    `voiceschanged`），卸载时要把麦放回去——漏了的表现是自动跟读静默失效。
+    `voiceschanged`），卸载时把监听拆掉、正在念的停下。
   */
   const initSpeech = useSpeechStore((s) => s.init)
   useEffect(() => initSpeech(), [initSpeech])
 
+  /*
+    首屏（还没有视频）时导航里哪一项都不加粗：设计稿 Main 的三项都是灰字，
+    「跟读」从加载画面起才是当前项。页面本身仍是这一页，所以 aria-current 不变。
+  */
+  const atHome = usePlayerStore((s) => s.videoId === null)
   const showSettings = useUiStore((s) => s.settingsOpen)
   const openSettings = useUiStore((s) => s.openSettings)
   const due = useVocabStore((s) => s.summary.due)
@@ -119,11 +124,12 @@ export function App() {
         <nav className="tabs" aria-label="页面" data-testid="tabs" data-active={tab}>
           {TABS.map((t) => {
             const on = tab === t.id
+            const marked = on && !(t.id === 'play' && atHome)
             return (
               <button
                 key={t.id}
                 type="button"
-                className={`tab ${on ? 'on' : ''}`}
+                className={`tab ${marked ? 'on' : ''}`}
                 data-testid={`tab-${t.id}`}
                 data-active={on}
                 aria-current={on ? 'page' : undefined}

@@ -175,7 +175,7 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
         <p className="placeholder" data-testid="review-done">
           {summary.total === 0
             ? '生词本是空的。去播放页划词、收藏几个，明天就有得复习了。'
-            : '今天的复习都做完了 🎉 明天再来。'}
+            : '今天的复习都做完了，明天再来。'}
         </p>
       )}
 

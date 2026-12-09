@@ -183,6 +183,13 @@
   outline-offset: 1px;
 }
 
+/* 行与行之间另有 8px（设计稿列表容器的 gap）：上一行内容底到下一条线是 16 + 8 */
+.vocab-page .vocab-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* 行与行之间只有一条细线，没有盒子 */
 .vocab-page .vocab-item {
   border: none;
@@ -346,20 +353,62 @@
   border-radius: 3px;
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
+  /* 字重和字距跟着所在的按钮走，和设计稿一致 */
   line-height: 16px;
   text-align: center;
   opacity: 0.75;
 }
 
 /*
-  答案区里的卡片正文。
-  · 释义是答案的主体，放大到 18px；
-  · 「原句：…」不再印一遍——它已经作为提示写在词条下面了。
+  答案区里的卡片正文（Review.dc.html 翻开后那一行）：
+  · 释义在前，18px；音标跟在同一行后面，14px 灰字；
+  · 朗读按钮和「来源：…」不出现——设计稿的答案只有释义和音标；
+  · 「原句：…」不再印一遍——它已经作为提示写在词条下面了；
+  · 卡片正文自己不留下边距：到「记得怎么样？」的距离由 .review-back 的 gap 管。
+  卡片正文是和查词卡片共用的组件（CardBody），所以在这里用排序把音标挪到释义后面。
 */
+.review-page [data-testid='review-answer'] .lookup-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.review-page [data-testid='review-answer'] .lookup-body > * {
+  order: 3;
+  flex: 0 0 100%;
+}
+
+.review-page [data-testid='review-answer'] .lookup-body > :last-child {
+  margin-bottom: 0;
+}
+
+.review-page [data-testid='review-answer'] .dict {
+  order: 1;
+  flex: 0 1 auto;
+  margin: 0;
+}
+
 .review-page [data-testid='review-answer'] .dict-zh {
   font-size: 18px;
+  line-height: 1.6;
+}
+
+.review-page [data-testid='review-answer'] .pron {
+  order: 2;
+  flex: 0 1 auto;
+  margin: 0;
+}
+
+.review-page [data-testid='review-answer'] .pron .ipa {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.review-page [data-testid='review-answer'] .pron [data-testid='speak'],
+.review-page [data-testid='review-answer'] .pron [data-testid='lookup-pron-source'] {
+  display: none;
 }
 
 .review-page .review-card:has(.review-context) [data-testid='lookup-context'] {

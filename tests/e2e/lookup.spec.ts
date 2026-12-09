@@ -879,10 +879,15 @@ test.describe('查词 · key 不对', () => {
     await expect(window.getByTestId('lookup-error')).toContainText('设置')
     /*
       真正的错误仍然是红的（v2.1-M4-3，截断改成浅黄提醒之后的阳性对照）：
-      把"提醒"判据写宽了、所有错误都变黄的话，这条会红。--bad-soft = #fbe9e7。
+      把"提醒"判据写宽了、所有错误都变黄的话，这条会红。--bad = #b3261e。
+      长相是出错说明的统一样子（设计稿 Errors）：没有底色块和左侧色条，按钮是规范里的次要按钮。
     */
-    await expect(window.getByTestId('lookup-error')).toHaveAttribute('data-tone', 'error')
-    await expect(window.getByTestId('lookup-error')).toHaveCSS('background-color', 'rgb(251, 233, 231)')
+    await expect(window.getByTestId('lookup-error')).toHaveAttribute('data-tone', 'bad')
+    await expect(window.getByTestId('lookup-error-title')).toHaveCSS('color', 'rgb(179, 38, 30)')
+    await expect(window.getByTestId('lookup-error')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(window.getByTestId('lookup-error')).toHaveCSS('border-left-width', '0px')
+    await expect(window.getByTestId('lookup-open-settings')).toHaveCSS('height', '32px')
+    await expect(window.getByTestId('lookup-open-settings')).toHaveCSS('border-top-color', 'rgb(18, 18, 18)')
     /*
       key 被拒是**配置**问题，不是偶发：同一把 key 再试还是会被拒。
       所以给「打开设置」而不是「重试」—— 给重试等于让人白点。
@@ -1460,7 +1465,7 @@ test.describe('查词 · 词典优先', () => {
       */
       const err = window.getByTestId('lookup-error')
       await expect(err).toHaveAttribute('data-code', 'NO_LLM_KEY')
-      await expect(err).toContainText('AI 解词还没配好')
+      await expect(err).toContainText('AI 讲解还没配好')
       await expect(err).toContainText('API key')
       // 配置类错误给「打开设置」，不给「重试」—— 再试一百遍也还是没配
       await expect(window.getByTestId('lookup-open-settings')).toBeVisible()

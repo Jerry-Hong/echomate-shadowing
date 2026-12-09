@@ -344,13 +344,18 @@ test.describe('设置页 · 录音最多占用', () => {
     )
   })
 
-  /** §6.5：录音会往磁盘上存你的声音，所以这一行必须说清存在哪、会不会上传、什么时候才录 */
-  test('隐私文案说清楚了：只保存在本机、不上传、按了才录，旁边就能一键清理', async ({ window }) => {
+  /**
+   * 这一行的说明只有设计稿（Settings.dc.html）那一句：什么时候才录、用了多少、满了怎么办。
+   * 「只存在本机、不会上传」那句承诺设计稿放在首次启动的麦克风那一屏（onboarding.spec 验），不在这里重复。
+   */
+  test('说明只有一句：按了才录、已用多少、满了会提醒；旁边就能一键清理', async ({ window }) => {
     await open(window)
 
-    const privacy = window.getByTestId('record-privacy')
-    await expect(privacy).toContainText('只保存在本机')
-    await expect(privacy).toContainText('不会上传')
+    const desc = window.getByTestId('record-settings').locator('.setting-desc')
+    expect((await desc.textContent())?.replace(/\s+/g, ' ').trim()).toBe(
+      '录音由你在跟读时按回车开始和结束。已用 0 MB，满了会提醒你清理。',
+    )
+    await expect(window.getByTestId('record-privacy')).toHaveCount(0)
     // "怎么删"由同一行里的按钮回答
     await expect(window.getByTestId('record-settings').getByTestId('record-clear')).toHaveText('清理全部录音')
     await expect(window.getByTestId('record-settings')).toContainText('按回车开始和结束')
@@ -525,13 +530,13 @@ test.describe('手动录音', () => {
     // 状态：圆点 + 文字 + 音量条，都是红色
     const live = window.getByTestId('record-live')
     await expect(live).toContainText('正在录')
-    expect(await live.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(200, 68, 59)')
+    expect(await live.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(179, 38, 30)')
     expect(
       await live.locator('.ep-rec-dot').evaluate((el) => {
         const cs = getComputedStyle(el)
         return `${cs.backgroundColor} ${cs.borderRadius} ${cs.width}`
       }),
-    ).toBe('rgb(200, 68, 59) 50% 10px')
+    ).toBe('rgb(179, 38, 30) 50% 10px')
 
     // 时间真的在走
     await expect(window.getByTestId('record-elapsed')).toHaveText('0:01', { timeout: 5000 })
@@ -555,7 +560,7 @@ test.describe('手动录音', () => {
         const cs = getComputedStyle(el)
         return `${cs.color} ${cs.borderTopColor}`
       }),
-    ).toBe('rgb(200, 68, 59) rgb(200, 68, 59)')
+    ).toBe('rgb(179, 38, 30) rgb(179, 38, 30)')
 
     await expect(window.getByTestId('shadow-sub')).toHaveText('读完按回车结束')
     await expect(window.getByTestId('shadow-hint')).toHaveText(
@@ -567,6 +572,52 @@ test.describe('手动录音', () => {
     mkdirSync(SCREENSHOT_DIR, { recursive: true })
     await window.screenshot({ path: join(SCREENSHOT_DIR, 'record-recording.png') })
   })
+
+  /** 按住回车（很多人会当成"按住说话"）不该让麦克风反复开关：按键重复不算数 */
+  test('按住回车不放：只开一次麦，一直录着，松开再按一次才结束', async ({ window }) => {
+    await yourTurn(window)
+
+    await window.keyboard.down('Enter')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    // 键已经按下时再 down，发出的是 repeat=true 的 keydown
+    for (let i = 0; i < 8; i++) {
+      await window.keyboard.down('Enter')
+      await window.waitForTimeout(40)
+    }
+    await window.keyboard.up('Enter')
+
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    expect(await micCalls(window)).toBe(1)
+
+    await window.keyboard.press('Enter')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+    expect(await micCalls(window)).toBe(1)
+  })
+
+  /**
+   * 跟读页切走只是隐藏，它的快捷键在看不见时不收键：不在离开时收尾的话，
+   * 麦克风一直开着，界面上却没有「正在录」，回车也停不掉。
+   */
+  for (const where of ['生词本', '复习', '设置'] as const) {
+    test(`录着的时候去${where}：录音就地结束并保存，不会一直开着麦`, async ({ window, userDataDir }) => {
+      await yourTurn(window)
+      await window.keyboard.press('Enter')
+      await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+      await window.waitForTimeout(800)
+
+      if (where === '设置') await window.getByTestId('settings-open').click()
+      else await window.getByTestId(where === '生词本' ? 'tab-vocab' : 'tab-review').click()
+
+      await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
+      // 是保存，不是丢弃：这一句的录音在盘上
+      await expect.poll(() => existsSync(join(recordingsDir(userDataDir), VIDEO, '1.wav'))).toBe(true)
+
+      if (where === '设置') await window.keyboard.press('Escape')
+      else await window.getByTestId('tab-play').click()
+      await expect(bar(window)).toHaveAttribute('data-phase', 'done')
+      await expect(bar(window)).toHaveAttribute('data-index', '1')
+    })
+  }
 
   /** 不会自动停：一直不出声、一直不按键，它就一直录着 */
   test('不会自动停：等上几秒还在录，句子也没有自己往下走', async ({ window }) => {
@@ -1534,9 +1585,7 @@ test.describe('文案截图', () => {
     await window.getByTestId('settings-open').click()
     const group = window.getByTestId('record-settings')
     await expect(group).toBeVisible()
-    // 隐私承诺（§6.5）：存在哪、会不会上传、怎么删，三件事都要说到
-    await expect(window.getByTestId('record-privacy')).toContainText('只保存在本机')
-    await expect(window.getByTestId('record-privacy')).toContainText('不会上传')
+    await expect(group).toContainText('录音由你在跟读时按回车开始和结束')
     await expect(window.getByTestId('record-usage')).toHaveText('105 MB')
     await expect(group).toHaveAttribute('data-count', '21')
     await expect(window.getByTestId('record-full-hint')).toContainText('新录音不会再保存')

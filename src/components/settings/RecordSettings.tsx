@@ -70,11 +70,11 @@ export function RecordSettings() {
           {/*
             ⚠️ 整句中文不许跨行写：JSX 里**文本节点中间**的换行会渲染成一个半角空格，
             而 toContainText 会归一化空白、断言抓不到——改这几句之后要截图自己看。
+
+            只有这一句（Settings.dc.html）。「录音只存在这台电脑上、不会上传」那句承诺
+            设计稿放在首次启动的麦克风那一屏（Onb2），系统的麦克风授权框里也有。
           */}
           录音由你在跟读时按回车开始和结束。已用 <span data-testid="record-usage">{formatBytes(usage.bytes)}</span>，满了会提醒你清理。
-          <span className="setting-desc-line" data-testid="record-privacy">
-            录音只保存在本机，不会上传，也不参与查词和补标点这些联网功能。
-          </span>
         </>
       }
       attrs={{

@@ -48,10 +48,15 @@ export function KeychainNotice({
    * 而且长在一个会滚动的栏里（查词卡片的最底下）。不把它带进可视区，用户看到的就是
    * "点了没反应"——说明和「继续」都在下面看不见的地方。
    * `nearest`：本来就看得全时一动不动。
+   *
+   * 等一帧再滚：查词卡片在同一轮里也会把自己对进可视区（LookupCard），而卡片比那一栏还高时
+   * 它对的是卡片的顶——后滚的那个说了算，所以让这一块排在后面。
    */
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (hasActions) ref.current?.scrollIntoView({ block: 'nearest' })
+    if (!hasActions) return
+    const raf = requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'nearest' }))
+    return () => cancelAnimationFrame(raf)
   }, [hasActions])
 
   return (
