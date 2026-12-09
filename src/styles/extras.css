@@ -25,7 +25,8 @@
   background: var(--bg);
   color: var(--text);
   opacity: 1;
-  transition: opacity 0.2s ease-out;
+  /* 淡出是"揭开"：底下的界面已经就位。全应用两处退场动画之一（另一处是介绍盖板） */
+  transition: opacity var(--mo-slow) var(--mo-out);
   -webkit-app-region: drag;
   user-select: none;
 }
@@ -64,6 +65,9 @@
   进度线：3 秒里从左走到九成，先快后慢——和加载画面最长显示的时间一样长，
   所以它永远不会先走完再干等。就绪时（淡出那一刻）直接补满。
   用 transform 而不是 width：不触发重排。
+
+  ⚠️ 这里的 3s 和曲线是动效变量之外的唯一例外（另一处是加载时"不知道进度"的那段来回走）：
+  它不是一次过渡，是一条假进度，时长必须和 SPLASH_MAX_MS 对上。
 */
 .ex-splash-fill {
   width: 100%;
@@ -95,13 +99,10 @@
 }
 
 /*
-  「减少动态效果」：进度线停在设计稿画的那个位置（45%）不动，也不淡出——到点直接消失。
+  「减少动态效果」：进度线停在设计稿画的那个位置（45%）不动，也不淡出——到点直接消失
+  （淡出靠时长变量归零，见 index.css 末尾）。
 */
 @media (prefers-reduced-motion: reduce) {
-  .ex-splash {
-    transition: none;
-  }
-
   .ex-splash-fill,
   .ex-splash[data-phase='leaving'] .ex-splash-fill {
     animation: none;
@@ -174,6 +175,12 @@
   font-size: 14px;
   line-height: 1.6;
   color: var(--text);
+  /*
+    说明是悄悄插进来的：淡入一次，让按了键没反应的人余光看得到"这里多了一段话"。
+    出错和普通提醒同一个动作（不抖、不闪底色），严重程度只靠圆点和标题的颜色。
+    「知道了」之类的关闭是立刻没了。
+  */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
 }
 
 .ex-note[data-tone='bad'] {

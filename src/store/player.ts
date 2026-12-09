@@ -133,6 +133,12 @@ interface PlayerState {
    * 自动推进和主动选择是两回事。自动推进到下一句时清掉。
    */
   stickyUnit: number | null
+  /**
+   * 当前句是不是**视频自己播过去**换来的（不停的句子直接播到了下一句）。
+   * 用户按键、点击、拖进度换的句都是 false。字幕跟随滚动只在它为真时才平滑，
+   * 用户自己跳句时直接到位（见 TranscriptPanel）。
+   */
+  autoAdvanced: boolean
 
   /**
    * 录音空间上限（设置页的四个档位，§6.7）。0 = 不限。
@@ -538,7 +544,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         } else {
           // 不停的单元直接播过去了 = 这一句听完了，揭开它（§4B.3）
           useMaskStore.getState().revealUnit(s.shadowIndex)
-          set({ shadowIndex: nextUnitIndex(s.units, s.shadowIndex), stickyUnit: null })
+          set({ shadowIndex: nextUnitIndex(s.units, s.shadowIndex), stickyUnit: null, autoAdvanced: true })
         }
       }
 
@@ -584,6 +590,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     const index = s.units.findIndex((u) => ms < u.endMs)
     set({
       shadowIndex: index,
+      autoAdvanced: false,
       pausedForShadow: false,
       stickyUnit: index >= 0 ? index : null,
       notice: null,
@@ -651,6 +658,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     set({
       currentMs: unit.startMs,
       shadowIndex: index,
+      autoAdvanced: false,
       pausedForShadow: false,
       stickyUnit: sticky ? index : null,
       notice: null,
@@ -684,6 +692,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     error: null,
     units: [],
     shadowIndex: -1,
+    autoAdvanced: false,
     pausedForShadow: false,
     stickyUnit: null,
 
@@ -906,6 +915,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // 换视频了，旧字幕的单元边界不能留着
         units: [],
         shadowIndex: -1,
+        autoAdvanced: false,
         pausedForShadow: false,
         stickyUnit: null,
         notice: null,
@@ -970,6 +980,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
          * （用户可能已经「先看一遍」看了一段）。没有字幕就是 -1：普通播放。
          */
         shadowIndex: initialShadowIndex(units, s.currentMs),
+        autoAdvanced: false,
         pausedForShadow: false,
         stickyUnit: null,
         notice: null,
@@ -1030,6 +1041,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // 已经是最后一句：不再拦截，让它正常播到结尾
         set({
           shadowIndex: -1,
+          autoAdvanced: false,
           pausedForShadow: false,
           stickyUnit: null,
           notice: null,
@@ -1094,6 +1106,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         error: null,
         units: [],
         shadowIndex: -1,
+        autoAdvanced: false,
         pausedForShadow: false,
         stickyUnit: null,
         notice: null,

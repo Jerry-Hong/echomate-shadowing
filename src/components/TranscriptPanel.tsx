@@ -17,6 +17,7 @@ import { usePlayerStore } from '../store/player'
 import { useUiStore } from '../store/ui'
 import { useModalFocus } from '../hooks/useModalFocus'
 import { usePopoverDismiss } from '../hooks/usePopoverDismiss'
+import { followScrollBehavior, prefersReducedMotion, useFlash } from '../hooks/motion'
 
 /** 一个词在这一句原文里的起止下标（左闭右开） */
 interface WordSpan {
@@ -441,6 +442,11 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
     if (needsKeychain) closeOptions()
   }, [needsKeychain, punctuationError, closeOptions])
   const bodyRef = useRef<HTMLDivElement>(null)
+  /**
+   * 字幕刚准备好（正文要淡入一次）。key 是"就绪的是哪个视频"：从生词本切回来不变，不重播；
+   * 换一个视频、或回首屏再打开同一个，都会先经过非就绪，再就绪时播一次。
+   */
+  const justReady = useFlash(status === 'ready' ? captionsVideoId : null)
 
   const sourceLabel = source === 'manual' ? '人工字幕' : '自动字幕 (ASR)'
   /**
@@ -471,7 +477,17 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
 
     if (elRect.top < boxRect.top || elRect.bottom > boxRect.bottom) {
       const delta = elRect.top - boxRect.top - box.clientHeight / 3
-      box.scrollTo({ top: Math.max(0, box.scrollTop + delta), behavior: 'smooth' })
+      /*
+        只有视频自己播到下一句才平滑滚；用户按键、点击换的句直接到位——
+        连按十次 → 不能有一栏字幕在后面追。读到末尾之后按播放位置找的那段也是视频自己在走。
+        平滑与否只在这一处决定（样式里不写 scroll-behavior）。
+      */
+      const p = usePlayerStore.getState()
+      const auto = p.autoAdvanced || p.shadowIndex < 0
+      box.scrollTo({
+        top: Math.max(0, box.scrollTop + delta),
+        behavior: followScrollBehavior(auto, prefersReducedMotion()),
+      })
     }
   }, [activeIndex, follow])
 
@@ -819,6 +835,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
           <div
             className="ep-transcript-body"
             data-testid="transcript-body"
+            data-just-ready={justReady || undefined}
             ref={bodyRef}
             onMouseDown={onMouseDown}
             onDoubleClick={onDoubleClick}

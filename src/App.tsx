@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LiveAnnouncer } from './components/LiveAnnouncer'
 import { RecordCleanupConfirm } from './components/RecordCleanupConfirm'
 import { Splash } from './components/Splash'
 import { SettingsDialog } from './components/settings/SettingsDialog'
@@ -186,6 +187,9 @@ export function App() {
 
       {/* 「清理全部录音」的确认框。入口在跟读控制里，框要盖住整个窗口，所以挂在这一层 */}
       <RecordCleanupConfirm />
+
+      {/* 读屏用的播报区：录音存上、收藏、复习做完时补一句话（见 store/announce） */}
+      <LiveAnnouncer />
 
       {/* 每次启动的加载画面：盖在最上面，应用就绪就消失，最长 3 秒（见 Splash） */}
       <Splash />

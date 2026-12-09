@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { formatTime } from '@shared/youtube'
 import { useCheckinStore } from '../store/checkin'
 import { usePlayerStore } from '../store/player'
-import { useStudyStore } from '../store/study'
+import { goalReached, useStudyStore } from '../store/study'
 import { TodayPanel } from './TodayPanel'
 
 /**
@@ -90,7 +90,7 @@ export function StudyTimer() {
     return off
   }, [])
 
-  const reached = goalMs > 0 && todayMs >= goalMs
+  const reached = goalReached(todayMs, goalMs)
 
   return (
     <div
@@ -99,7 +99,7 @@ export function StudyTimer() {
       data-running={running}
       // 精确值给 E2E 用：显示的那串是按秒取整的，拿它比毫秒会差最多一秒
       data-today-ms={todayMs}
-      // 达成与否在浮层里是"环变绿 + ✓"，属性是它在顶栏上唯一的客观出口
+      // 达成之后顶栏的数字当天一直是绿的（shell.css），浮层里条和大数字也变绿
       data-reached={reached}
     >
       {/*

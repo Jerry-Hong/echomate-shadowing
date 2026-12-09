@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../components/Icon'
+import { COVER_FADE_MS, prefersReducedMotion } from '../hooks/motion'
 import conceptArt from '../assets/onboarding/concept-b.png'
 import { useCaptionsStore } from '../store/captions'
 import { usePlayerStore } from '../store/player'
 import { GUIDE_VIDEO_ID, micTestLevel, useOnboardingStore, type SampleStatus } from './store'
+
+/**
+ * 介绍盖板是不是正在揭开（淡出）。淡出时盖板仍然是刚才那一屏，只是不再收鼠标键盘——
+ * 用 context 传给 Frame，而不是给每一屏的 JSX 多带一个参数。
+ */
+const CoverLeaving = createContext(false)
 
 /**
  * 介绍那几屏共用的版面（设计稿 Onb1 / Onb2*）：报头一行（第几步 | EchoMate | 跳过介绍）、
@@ -26,19 +33,27 @@ function Frame({
 }) {
   const skip = useOnboardingStore((s) => s.skip)
   const confirming = useOnboardingStore((s) => s.confirming)
+  const leaving = useContext(CoverLeaving)
+  /*
+    翻到第 2 步时正文淡入一次。第一屏首次出现时不播：那一刻启动画面正在揭开，两处一起动太乱。
+    记住挂上来时是第几步，换了才算"翻过页"。
+  */
+  const [firstStep] = useState(stepNo)
 
   return (
     <div
       className="ob-cover"
       data-testid="onboarding"
       data-screen={screen}
+      // 正在揭开：淡出期间不拦鼠标（样式），也不收键盘、读屏不再停在这里（inert）
+      data-phase={leaving ? 'leaving' : undefined}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ob-title"
       // 焦点落在这一屏本身（见 Onboarding 里换屏的那段）：读屏会念出标题，Tab 从第一个控件走起
       tabIndex={-1}
       // 「要跳过吗」开着时，这一屏也要让出去
-      inert={confirming}
+      inert={confirming || leaving}
     >
       <main className="ob-main">
         {/* 原生标题栏是藏起来的，顶栏又被这一屏盖住了——这一行同时负责"能拖动窗口" */}
@@ -52,7 +67,10 @@ function Frame({
           </button>
         </div>
 
-        <div className="ob-body">{children}</div>
+        {/* 按第几步给 key：翻页时正文重挂载、淡入一次；麦克风那一屏换结果时不动（只有右栏淡入） */}
+        <div className="ob-body" key={stepNo} data-swapped={stepNo !== firstStep || undefined}>
+          {children}
+        </div>
 
         <div className="ob-foot">
           {/*
@@ -230,6 +248,28 @@ export function Onboarding() {
   const intro = stage !== 'off' && stage !== 'guide'
   const guiding = stage === 'guide' && step !== 'finish'
 
+  /*
+    介绍结束（进上手引导、或者跳过）时盖板不是立刻没了，而是淡出 200ms，"揭开"底下早已就位的界面。
+    在渲染时就认出这一下（不等 effect）：要是先渲染一次空的再补回来，盖板会被卸载又重挂一遍。
+    「减少动态效果」下不淡出，直接卸载。
+  */
+  const [leaving, setLeaving] = useState(false)
+  const [wasIntro, setWasIntro] = useState(intro)
+  if (wasIntro !== intro) {
+    setWasIntro(intro)
+    setLeaving(!intro && !prefersReducedMotion())
+  }
+  useEffect(() => {
+    if (!leaving) return
+    // 到点卸载用定时器，不等 transitionend。焦点不留在正在消失的盖板里：交给底下的页面
+    const el = document.activeElement
+    if (el instanceof HTMLElement && el.closest('.ob-cover')) el.blur()
+    const t = setTimeout(() => setLeaving(false), COVER_FADE_MS)
+    return () => clearTimeout(t)
+  }, [leaving])
+  /** 最后一次画出来的那一屏：淡出时还画它 */
+  const lastScreen = useRef<ReactNode>(null)
+
   useEffect(() => begin(), [begin])
 
   /*
@@ -310,16 +350,17 @@ export function Onboarding() {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [stage])
 
-  if (stage === 'off') return null
+  if (stage === 'off' && !leaving) return null
 
   const confirm = confirming ? <SkipConfirm inGuide={stage === 'guide'} /> : null
-  if (stage === 'guide') return confirm
 
   // 示例视频准备不了时上手引导走不了，按钮照实说"开始使用"
   const failed = sample === 'failed'
 
-  let screen: ReactNode
-  if (stage === 'intro') {
+  let screen: ReactNode = null
+  if (!intro) {
+    screen = leaving ? lastScreen.current : null
+  } else if (stage === 'intro') {
     screen = (
       <Frame
         stepNo={1}
@@ -482,10 +523,19 @@ export function Onboarding() {
     )
   }
 
-  // 挂到 body 上：它要盖住整个窗口，而且 .app 被锁住（inert）时它自己不能跟着被锁
+  if (intro) lastScreen.current = screen
+
+  // 挂到 body 上：它要盖住整个窗口，而且 .app 被锁住（inert）时它自己不能跟着被锁。
+  // 淡出时还在同一个位置上画同一屏，React 不会把它卸了重挂
   return (
     <>
-      {createPortal(<div ref={coverRef}>{screen}</div>, document.body)}
+      {screen &&
+        createPortal(
+          <CoverLeaving.Provider value={!intro}>
+            <div ref={coverRef}>{screen}</div>
+          </CoverLeaving.Provider>,
+          document.body,
+        )}
       {confirm}
     </>
   )

@@ -3,6 +3,8 @@ import { GRADE_LABEL, PACE_LABEL, REVIEW_GRADES } from '@shared/review'
 import type { ReviewGrade } from '@shared/types'
 import { CardBody } from '../components/CardBody'
 import { isKeyboardFocused } from '../hooks/focusModality'
+import { createKeyEcho, useFlash } from '../hooks/motion'
+import { announce } from '../store/announce'
 import { useDictLookup } from '../hooks/useDictLookup'
 import { useUiStore } from '../store/ui'
 import { useVocabStore } from '../store/vocab'
@@ -29,7 +31,21 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
 
   /** 答案是不是已经翻开了。换一条时必须归位，否则下一条一上来就是揭晓状态 */
   const [revealed, setRevealed] = useState(false)
+  /**
+   * 存盘慢得看得出来（超过 400ms）才把评分键置灰。本地写库通常几毫秒就回来：
+   * 一按就灰的话，每评一张评分键都会闪一下灰，连按 3、Space、3 时像是卡了。
+   * 防重复评分不靠置灰，靠 `saving`（见 answer）。
+   */
   const [busy, setBusy] = useState(false)
+  const saving = useRef(false)
+  /**
+   * 第几次换到一张卡。题面的 key 用"词条 id + 这个序号"：评「忘了」之后同一个词可能马上
+   * 又排到队首，只用 id 的话题面不会重挂载，换卡那一下就没了。
+   */
+  const [cardSeq, setCardSeq] = useState(0)
+  /** 评完最后一张的那一刻（"做完了"那句话换字出现一次）。直接进到一个本来就空的复习页不播 */
+  const [finishedAt, setFinishedAt] = useState<number | null>(null)
+  const justFinished = useFlash(finishedAt)
 
   useEffect(() => {
     void load()
@@ -50,11 +66,20 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
   }, [current?.entry.id])
 
   const answer = async (g: ReviewGrade) => {
-    if (!current || busy) return
-    setBusy(true)
+    if (!current || saving.current) return
+    saving.current = true
+    const slow = setTimeout(() => setBusy(true), 400)
+    const last = useVocabStore.getState().due.length === 1
     try {
       await grade(current.entry.id, g)
+      setCardSeq((n) => n + 1)
+      if (last && useVocabStore.getState().due.length === 0) {
+        setFinishedAt(Date.now())
+        announce('今天的复习都做完了')
+      }
     } finally {
+      clearTimeout(slow)
+      saving.current = false
       setBusy(false)
     }
   }
@@ -79,6 +104,13 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
   useEffect(() => {
     /** 这次按下的空格已经当「看答案」用掉了，松键时别再触发焦点所在的按钮 */
     let swallowSpaceUp = false
+    /*
+      按键回声：键位印在按钮上，按了键这个按钮显示一下按下的灰（见 hooks/motion）。
+      看答案的按钮紧接着就没了、评分键也随换卡消失——回声只是同一帧给个"收到了"
+    */
+    const keyEcho = createKeyEcho()
+    const echo = (testId: string) =>
+      keyEcho.echo(document.querySelector<HTMLButtonElement>(`.review-page [data-testid="${testId}"]`))
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       /*
@@ -117,7 +149,10 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
         if (k.hasCard && !k.revealed) {
           e.preventDefault()
           swallowSpaceUp = true
-          if (!e.repeat) setRevealed(true)
+          if (!e.repeat) {
+            echo('review-reveal')
+            setRevealed(true)
+          }
         } else if (!onButton) {
           // 不让空格把页面往下滚一屏
           e.preventDefault()
@@ -130,6 +165,8 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
       if (!g || !k.hasCard || !k.revealed || e.repeat) return
       e.preventDefault()
       e.stopPropagation()
+      // Tab 停在别的按钮上时不亮：焦点环在别处，再亮一个会让人分不清键落在了哪
+      if (!(el instanceof HTMLButtonElement && isKeyboardFocused(el))) echo(`review-grade-${g}`)
       void k.answer(g)
     }
     const onKeyUp = (e: KeyboardEvent) => {
@@ -137,11 +174,15 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
       swallowSpaceUp = false
       e.preventDefault()
     }
+    const onBlur = () => keyEcho.clear()
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('blur', onBlur)
+      keyEcho.clear()
     }
   }, [])
 
@@ -172,7 +213,11 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
       </header>
 
       {status === 'ready' && !current && (
-        <p className="placeholder" data-testid="review-done">
+        <p
+          className="placeholder review-done-line"
+          data-testid="review-done"
+          data-just-finished={justFinished || undefined}
+        >
           {summary.total === 0
             ? '生词本是空的。去播放页划词、收藏几个，明天就有得复习了。'
             : '今天的复习都做完了，明天再来。'}
@@ -186,7 +231,8 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
           data-term={current.entry.term}
           data-revealed={revealed}
         >
-          <p className="review-prompt" data-testid="review-prompt">
+          {/* 换卡时只有题面重挂载（换字一下），别的节点原地更新 */}
+          <p key={`${current.entry.id}:${cardSeq}`} className="review-prompt" data-testid="review-prompt">
             {current.entry.term}
           </p>
 

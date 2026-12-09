@@ -22,6 +22,17 @@
   color: var(--text);
   font-size: 14px;
   line-height: 1.6;
+  /* 和启动画面同一个"揭开"：淡出那一刻底下的跟读界面和引导横幅早已就位 */
+  transition: opacity var(--mo-slow) var(--mo-out);
+}
+
+/*
+  正在揭开：同一帧起不拦鼠标（键盘那一半由 inert 管，见 Onboarding）。
+  到点由定时器卸载，不等 transitionend。
+*/
+.ob-cover[data-phase='leaving'] {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* 这一屏本身只是焦点的落脚处，不是控件，不画焦点环 */
@@ -74,6 +85,14 @@
 .ob-body {
   flex: 1;
   min-height: 520px;
+}
+
+/*
+  翻到下一屏：只有中间的正文淡入一次，报头和底栏原地硬切换字——
+  两屏骨架一样，硬切容易以为按钮没反应。第一屏首次出现时不播（那一刻启动画面正在揭开）。
+*/
+.ob-body[data-swapped] {
+  animation: mo-appear var(--mo-slow) var(--mo-out);
 }
 
 .ob-title {
@@ -237,6 +256,14 @@
   padding-top: 6px;
 }
 
+/*
+  系统授权框关掉、结果回来：右栏整块淡入一次，把刚从系统框上移开的视线带回来。
+  允许和拒绝是同一个动作。选择器在去掉 ob-mock 那一刻才命中，不用重挂载
+*/
+.ob-mic-side:not(.ob-mock) {
+  animation: mo-appear var(--mo-slow) var(--mo-out);
+}
+
 /* 请求之前：系统授权框的示意图 */
 .ob-mock {
   gap: 10px;
@@ -329,7 +356,8 @@
   width: 6px;
   border-radius: 3px;
   background: var(--text);
-  transition: height 80ms linear;
+  /* 高度线性跟到新的音量（采样间隔 90ms，补间比它短一点）。「减少动态效果」下直接跳，条照样跟着声音变 */
+  transition: height var(--mo-meter) linear;
 }
 
 .ob-mic-test-note {
@@ -367,6 +395,11 @@
     0 0 0 6px var(--text);
 }
 
+/* 键盘焦点框画在环的外面：叠在环上的话，键盘用户看不出焦点在不在这个按钮上 */
+.ep-btn.ob-target:focus-visible {
+  outline-offset: 8px;
+}
+
 /* 没有麦克风时控制区多出来的那一行（设计稿 GuideNoMic） */
 .ob-nomic-note {
   margin: 0;
@@ -396,6 +429,23 @@
   border-left: 8px solid transparent;
   border-right: 8px solid transparent;
   border-bottom: 8px solid var(--text);
+  /*
+    换步时从刚按过的那个按钮滑到下一个要按的按钮：引导换步时唯一在动的东西。
+    首次出现是新节点，不滑；拖窗口缩放期间横幅带 data-resizing，直接跟手
+  */
+  transition: left var(--mo-slow) var(--mo-inout);
+}
+
+.ob-banner[data-resizing] .ob-banner-arrow {
+  transition: none;
+}
+
+/*
+  小三角不动的那几次换步（同一个按钮连着两步、没有要指的按钮、完成）：文字换一下，
+  不然会以为还是上一步的说明。墨底白字从 0 起会有一瞬间空横幅，所以从 0.35 起
+*/
+.ob-banner [data-swap] {
+  animation: mo-swap var(--mo-fast) var(--mo-out);
 }
 
 .ob-banner-label {

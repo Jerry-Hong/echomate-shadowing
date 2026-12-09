@@ -1081,6 +1081,8 @@ h1 {
   align-items: center;
   justify-content: center;
   background: var(--overlay);
+  /* 遮罩连同里面的框一起淡入一次（只动最外层）。关闭照旧是立刻没了 */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
 }
 
 .modal {
@@ -1535,25 +1537,6 @@ h1 {
   font-size: 12px;
 }
 
-/* 一直在呼吸的小点：静态的"正在生成"看不出到底还在不在动 */
-.explain-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--primary);
-  animation: explain-pulse 1.1s ease-in-out infinite;
-}
-
-@keyframes explain-pulse {
-  0%,
-  100% {
-    opacity: 0.25;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
 /* 「还在等供应商回应（已 Xs）」：橙一档，但不是报错 —— 它还没失败 */
 .explain-stall {
   padding: 2px 7px;
@@ -1937,3 +1920,73 @@ input[type='range'] {
   border-bottom: none;
 }
 
+/*
+  ───────────────────────── 动效（微互动规范） ─────────────────────────
+
+  全应用只有这一套：三个时长、两条缓动、三个关键帧。样式里的 transition / animation
+  只许用这几个变量，不许再写散的毫秒数和曲线——不然几个月后会长出 90、150、300。
+
+    --mo-meter  80ms   跟着真实数据走的：录音音量条、介绍页试音条
+    --mo-fast   120ms  跟读循环里和高频的：状态行换字、旧句褪色、浮层、遮罩、说明条、开关
+    --mo-slow   200ms  偶尔一次的：启动画面和介绍盖板揭开、介绍换屏、字幕就绪、录完的对勾、引导小三角
+
+  规矩（细节见各组件样式里的注释）：
+    · 用户亲手点出来的结果一律没有过渡：悬停、按下、分段选择、切页、查词的蓝色和卡片、
+      录音的红色、「继续」翻黑、所有关闭。
+    · 只做进场不做退场（启动画面和介绍盖板除外），只动不透明度和颜色。
+      位置移动只有开关方块和引导小三角；视频那一列永远不参与。
+    · 关键帧只写 from、使用时不带 fill-mode：播完不留层叠上下文，也不压住后来的样式。
+      逻辑从不等 animationend / transitionend，也不带延迟。
+*/
+:root {
+  --mo-meter: 80ms;
+  --mo-fast: 120ms;
+  --mo-slow: 200ms;
+  /* 出现、换字、颜色：第一帧就有明显变化，收尾稳，不回弹 */
+  --mo-out: cubic-bezier(0.2, 0, 0, 1);
+  /* 只给两处位置移动：开关方块、引导小三角 */
+  --mo-inout: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 「减少动态效果」：时长全部归零，所有动效直接到终态。不用通配选择器加 !important */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --mo-meter: 0ms;
+    --mo-fast: 0ms;
+    --mo-slow: 0ms;
+  }
+}
+
+/* 淡入：不透明度从 0 到元素自己的值 */
+@keyframes mo-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 换字：从 0.35 起，字第一帧就读得出来 */
+@keyframes mo-swap {
+  from {
+    opacity: 0.35;
+  }
+}
+
+/* 从左到右露出（录完的那个对勾） */
+@keyframes mo-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+/*
+  读屏用的播报区（全应用一个，见 components/LiveAnnouncer）。看不见，但不是 display:none——
+  那样读屏也读不到。录音存上、收藏、复习做完这三处的对勾 / 变绿 / 换字靠它补成一句话。
+*/
+.sr-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
