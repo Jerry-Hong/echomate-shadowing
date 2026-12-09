@@ -1,11 +1,21 @@
+import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
+import { createWriteStream, existsSync } from 'node:fs'
 import { chmod, mkdir, rename, rm } from 'node:fs/promises'
 import { once } from 'node:events'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import type { AppErrorCode, YtDlpProgress, YtDlpStatus } from '@shared/types'
 import { networkBlocked, NetworkBlockedError } from './no-network'
-import { findYtDlpPath, ytDlpVersion } from './ytdlp'
+import {
+  FIRST_RUN_TIMEOUT_MS,
+  YTDLP_DIR,
+  YTDLP_EXE,
+  findYtDlpPath,
+  legacyBinPath,
+  onedirBinPath,
+  ytDlpVersion,
+} from './ytdlp'
 
 /**
  * yt-dlp 的首次下载（v2.1-M1，TDD §4.2，BACKLOG #55d 下半 / #10a）。
@@ -25,7 +35,8 @@ import { findYtDlpPath, ytDlpVersion } from './ytdlp'
 
 /** GitHub release 的根。资产名是**硬编码的字符串**，上游改名就会 404 —— 所以报错里要带上试过的 URL */
 export const GITHUB_RELEASES = 'https://github.com/yt-dlp/yt-dlp/releases'
-export const YTDLP_ASSET = 'yt-dlp_macos'
+/** 文件夹版（onedir）。为什么不用单文件的 `yt-dlp_macos`，见 ytdlp.ts 开头 */
+export const YTDLP_ASSET = 'yt-dlp_macos.zip'
 export const SUMS_ASSET = 'SHA2-256SUMS'
 
 /** 进度推送的节流：37MB 按 64KB 一块是 500 多次，不节流会把 IPC 刷爆 */
@@ -42,6 +53,21 @@ const SMALL_REQUEST_TIMEOUT_MS = 30_000
 
 type Env = Record<string, string | undefined>
 type FetchImpl = typeof globalThis.fetch
+/** 把下载好的 zip 解到 `destDir`（目录不存在时由它创建） */
+type ExtractImpl = (zipPath: string, destDir: string) => Promise<void>
+
+const execFileAsync = promisify(execFile)
+
+/**
+ * 用系统自带的 `ditto` 解压。
+ *
+ * 不引第三方 zip 库：应用只跑在 macOS 上，`/usr/bin/ditto` 一定在，
+ * 而且它保留可执行位和压缩包里 Python.framework 的符号链接——
+ * 这两样丢了任何一个，解出来的 yt-dlp 都跑不起来。
+ */
+const dittoExtract: ExtractImpl = async (zipPath, destDir) => {
+  await execFileAsync('/usr/bin/ditto', ['-x', '-k', zipPath, destDir], { timeout: 120_000 })
+}
 
 export class YtDlpProvisionError extends Error {
   constructor(
@@ -81,6 +107,9 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
   private readonly env: Env
   private readonly cwd: string
   private readonly stallTimeoutMs: number
+  private readonly extract: ExtractImpl
+  /** 这次运行里把旧的单文件版换成文件夹版已经失败过一次。失败过就不再试，免得每抓一次字幕都去敲一次 GitHub */
+  private upgradeFailed = false
   private readonly onProgress?: (p: YtDlpProgress | null) => void
   /**
    * 单飞。两个入口（抓字幕前、自检栏的「下载」）+ 用户连点，
@@ -122,6 +151,7 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
     this.env = opts.env ?? process.env
     this.cwd = opts.cwd ?? process.cwd()
     this.stallTimeoutMs = opts.stallTimeoutMs ?? STALL_TIMEOUT_MS
+    this.extract = opts.extract ?? dittoExtract
     this.onProgress = opts.onProgress
   }
 
@@ -132,14 +162,35 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
   }
 
   async ensure(options: EnsureOptions = {}): Promise<string> {
+    /*
+      ## 旧的单文件版：能用，但要换掉
+
+      2.1.0 及以前下载的是单文件版（`<binDir>/yt-dlp`），每次启动约 22 秒。
+      已经装了它的用户不会再走"第一次下载"那条路，所以要在这里主动换成文件夹版，
+      否则这次修复对老用户等于没发生。
+
+      ⚠️ **换不成就接着用旧的**：没网、GitHub 连不上时，老用户原本是能抓字幕的
+      （只是慢），不能因为"想升级"反而把他们挡在外面。失败一次后这次运行里不再试。
+    */
+    let legacyFallback: string | null = null
     if (!options.force) {
       const existing = findYtDlpPath(this.binDir, this.env, this.cwd)
-      if (existing) return existing
+      if (existing) {
+        const isLegacy = !!this.binDir && existing === legacyBinPath(this.binDir)
+        if (!isLegacy || this.upgradeFailed) return existing
+        legacyFallback = existing
+      }
     }
-    // 第二个调用者等同一个 promise，而不是自己再下一遍
     if (!this.inFlight) {
       this.controller = new AbortController()
-      this.inFlight = this.download(this.controller.signal).finally(() => {
+      const fallback = legacyFallback
+      const run = this.download(this.controller.signal).catch((e) => {
+        if (!fallback) throw e
+        this.upgradeFailed = true
+        console.warn('[yt-dlp] 没能换成文件夹版，这次继续用旧的单文件版（会慢）：', e)
+        return fallback
+      })
+      this.inFlight = run.finally(() => {
         this.inFlight = null
         this.controller = null
         /*
@@ -187,40 +238,67 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
     const expected = await this.expectedSha256(sumsUrl, signal)
 
     await mkdir(this.binDir, { recursive: true })
-    const dest = join(this.binDir, 'yt-dlp')
+    const finalDir = join(this.binDir, YTDLP_DIR)
     // 临时文件和目标**同目录**：rename 才是原子的（跨文件系统会退化成拷贝）
-    const tmp = `${dest}.${randomBytes(6).toString('hex')}.part`
+    const rand = randomBytes(6).toString('hex')
+    const zipTmp = join(this.binDir, `${YTDLP_DIR}.${rand}.zip.part`)
+    const staging = join(this.binDir, `${YTDLP_DIR}.${rand}.part`)
 
     try {
-      const actual = await this.streamToFile(binUrl, tmp, signal)
+      const actual = await this.streamToFile(binUrl, zipTmp, signal)
       if (actual !== expected) {
         throw new YtDlpProvisionError(
           'YTDLP_CHECKSUM',
           `下载的 yt-dlp 校验不过，已丢弃。期望 ${expected.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…`,
         )
       }
-      await rename(tmp, dest)
+
+      // 校验的是 zip 本身（SUMS 里就是 zip 的哈希），**校验过了才解压**
+      await this.extract(zipTmp, staging)
+      const stagedExe = join(staging, YTDLP_EXE)
+      if (!existsSync(stagedExe)) {
+        throw new YtDlpProvisionError(
+          'YTDLP_DOWNLOAD',
+          `yt-dlp 的压缩包解开后没有 ${YTDLP_EXE}，可能是上游改了包里的结构，已丢弃`,
+        )
+      }
       // 0o755 而不是 0o777：只有自己要写它
-      await chmod(dest, 0o755)
+      await chmod(stagedExe, 0o755)
+
+      /*
+        自检：能跑出版本号才算装上了。下得对但跑不起来（架构不符、被 Gatekeeper 拦）
+        在这里暴露，而不是等用户贴链接时表现成一条莫名的抓取失败。
+
+        ⚠️ 两件事和以前不一样：
+          · **在暂存目录里自检，过了才换上去**。以前是先换再检，检不过就删——
+            那样 force 更新失败时连原来那份好的也没了。
+          · 超时用 FIRST_RUN_TIMEOUT_MS。新解压的文件第一次运行要被系统扫一遍，
+            实测最长 24 秒；这一次顺带把它"跑热"，之后每次启动约 0.4 秒。
+            （改名不会让系统重扫，实测改名后仍是 0.5 秒。）
+      */
+      try {
+        await ytDlpVersion(stagedExe, FIRST_RUN_TIMEOUT_MS)
+      } catch (e) {
+        throw new YtDlpProvisionError(
+          'YTDLP_DOWNLOAD',
+          `yt-dlp 下载完了但跑不起来，已删除：${e instanceof Error ? e.message : String(e)}`,
+        )
+      }
+
+      await rm(finalDir, { recursive: true, force: true })
+      await rename(staging, finalDir)
     } catch (e) {
       // ⚠️ 失败一律**不留残骸**，而且原有那份（如果有）一个字节没动——
-      // 改名是最后一步，在它之前出错 dest 根本没被碰过。
-      await rm(tmp, { force: true })
+      // 换上去是最后一步，在它之前出错 finalDir 根本没被碰过。
+      await rm(zipTmp, { force: true })
+      await rm(staging, { recursive: true, force: true })
       throw e
     }
 
-    // 自检：能跑出版本号才算装上了。下得对但跑不起来（架构不符、被 Gatekeeper 拦）
-    // 在这里暴露，而不是等用户贴链接时表现成一条莫名的抓取失败。
-    try {
-      await ytDlpVersion(dest)
-    } catch (e) {
-      await rm(dest, { force: true })
-      throw new YtDlpProvisionError(
-        'YTDLP_DOWNLOAD',
-        `yt-dlp 下载完了但跑不起来，已删除：${e instanceof Error ? e.message : String(e)}`,
-      )
-    }
-    return dest
+    await rm(zipTmp, { force: true })
+    // 旧的单文件版用不着了（候选顺序里文件夹版在前）。删掉省 37MB；删不掉也不影响使用
+    await rm(legacyBinPath(this.binDir), { force: true }).catch(() => {})
+    return onedirBinPath(this.binDir)
   }
 
   /**

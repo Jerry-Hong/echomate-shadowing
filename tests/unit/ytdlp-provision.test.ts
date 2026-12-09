@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,6 +43,30 @@ const TAG = '2026.10.26'
 
 let home: string
 let cwd: string
+
+/**
+ * 装好之后可执行文件在哪：文件夹版落在 `<binDir>/yt-dlp_macos/yt-dlp_macos`。
+ * （为什么从单文件换成文件夹版，见 electron/main/services/ytdlp.ts 开头。）
+ */
+const BIN = () => join(home, 'yt-dlp_macos', 'yt-dlp_macos')
+/** 2.1.0 及以前留下的单文件版 */
+const LEGACY = () => BIN()
+
+/** 预先放一份"已经装好的"文件夹版 */
+function seed(content: string): void {
+  mkdirSync(join(home, 'yt-dlp_macos'), { recursive: true })
+  writeFileSync(BIN(), content)
+  chmodSync(BIN(), 0o755)
+}
+
+/**
+ * 解压的替身。单测里服务器回的不是真的 zip，而是那个假脚本本身——
+ * 这里把它原样放成"解压出来的可执行文件"。真的 `ditto` 解压由打包层用例盯着。
+ */
+async function fakeExtract(zipPath: string, destDir: string): Promise<void> {
+  mkdirSync(destDir, { recursive: true })
+  copyFileSync(zipPath, join(destDir, 'yt-dlp_macos'))
+}
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'ytdlp-home-'))
@@ -110,7 +145,7 @@ function make(opts: ServerOptions = {}, onProgress?: (p: unknown) => void) {
   const p = new GithubYtDlpProvisioner({
     binDir: home,
     baseUrl: BASE,
-    fetchImpl: impl,
+    fetchImpl: impl, extract: fakeExtract,
     env: {},
     cwd,
     onProgress: onProgress as never,
@@ -129,7 +164,7 @@ describe('yt-dlp 首次下载：成功那条路', () => {
     const { p, calls } = make()
     const path = await p.ensure()
 
-    expect(path).toBe(join(home, 'yt-dlp'))
+    expect(path).toBe(BIN())
     expect(readFileSync(path, 'utf8')).toBe(FAKE_BINARY)
     // 可执行位：下完不 chmod 的话，下一步 execFile 会 EACCES
     expect(statSync(path).mode & 0o111).not.toBe(0)
@@ -149,19 +184,18 @@ describe('yt-dlp 首次下载：成功那条路', () => {
   })
 
   it('已经在位时一个请求都不发', async () => {
-    writeFileSync(join(home, 'yt-dlp'), FAKE_BINARY)
-    chmodSync(join(home, 'yt-dlp'), 0o755)
+    seed(FAKE_BINARY)
     const { p, calls } = make()
     await p.ensure()
     expect(calls).toEqual([])
   })
 
   it('force 时照旧重下 —— 「更新 yt-dlp」走这条（#10a）', async () => {
-    writeFileSync(join(home, 'yt-dlp'), 'old')
+    seed('old')
     const { p, calls } = make()
     await p.ensure({ force: true })
     expect(calls.length).toBe(3)
-    expect(readFileSync(join(home, 'yt-dlp'), 'utf8')).toBe(FAKE_BINARY)
+    expect(readFileSync(BIN(), 'utf8')).toBe(FAKE_BINARY)
   })
 
   /**
@@ -257,18 +291,18 @@ describe('yt-dlp 首次下载：失败路径（§4.2 的三种 + 取消）', () 
   })
 
   it('校验不过 → YTDLP_CHECKSUM，而且文件不留、原有状态不变', async () => {
-    writeFileSync(join(home, 'yt-dlp'), 'the-old-one')
+    seed('the-old-one')
     const { p } = make({ wrongSum: true })
     await expect(p.ensure({ force: true })).rejects.toMatchObject({ code: 'YTDLP_CHECKSUM' })
     expect(leftovers()).toEqual([])
     // 改名是最后一步，所以失败时原有那份一个字节都没动
-    expect(readFileSync(join(home, 'yt-dlp'), 'utf8')).toBe('the-old-one')
+    expect(readFileSync(BIN(), 'utf8')).toBe('the-old-one')
   })
 
   it('SUMS 里没有这个文件名那一行 → YTDLP_CHECKSUM，不硬着头皮装上', async () => {
     const { p } = make({ missingSumLine: true })
     await expect(p.ensure()).rejects.toMatchObject({ code: 'YTDLP_CHECKSUM' })
-    expect(existsSync(join(home, 'yt-dlp'))).toBe(false)
+    expect(existsSync(BIN())).toBe(false)
   })
 
   it('认不出 tag → YTDLP_DOWNLOAD，并且指出可能是资产改名了', async () => {
@@ -306,9 +340,9 @@ describe('yt-dlp 首次下载：失败路径（§4.2 的三种 + 取消）', () 
       if (url.endsWith(SUMS_ASSET)) return new Response(`${sha}  ${YTDLP_ASSET}\n`, { status: 200 })
       return new Response(body, { status: 200, headers: { 'content-length': String(body.length) } })
     }) as unknown as typeof globalThis.fetch
-    const q = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, env: {}, cwd })
+    const q = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, extract: fakeExtract, env: {}, cwd })
     await expect(q.ensure()).rejects.toThrow(/跑不起来/)
-    expect(existsSync(join(home, 'yt-dlp'))).toBe(false)
+    expect(existsSync(BIN())).toBe(false)
     void p
   })
 
@@ -341,7 +375,7 @@ describe('yt-dlp 首次下载：失败路径（§4.2 的三种 + 取消）', () 
       return new Response(body, { status: 200, headers: { 'content-length': '999' } })
     }) as unknown as typeof globalThis.fetch
 
-    const p = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, env: {}, cwd })
+    const p = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, extract: fakeExtract, env: {}, cwd })
     const pending = p.ensure()
     // 等它真的开始读流再取消
     await vi.waitFor(() => expect(signalSeen).toBeDefined())
@@ -349,7 +383,7 @@ describe('yt-dlp 首次下载：失败路径（§4.2 的三种 + 取消）', () 
 
     await expect(pending).rejects.toBeTruthy()
     expect(leftovers()).toEqual([])
-    expect(existsSync(join(home, 'yt-dlp'))).toBe(false)
+    expect(existsSync(BIN())).toBe(false)
   })
 })
 
@@ -387,10 +421,10 @@ describe('yt-dlp 首次下载：重试策略（§4.2 —— 只重试抖动）',
       })
     }) as unknown as typeof globalThis.fetch
 
-    const p = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, env: {}, cwd })
+    const p = new GithubYtDlpProvisioner({ binDir: home, baseUrl: BASE, fetchImpl: impl, extract: fakeExtract, env: {}, cwd })
     await expect(p.ensure()).resolves.toBeTruthy()
     expect(attempt).toBe(2)
-    expect(readFileSync(join(home, 'yt-dlp'), 'utf8')).toBe(FAKE_BINARY)
+    expect(readFileSync(BIN(), 'utf8')).toBe(FAKE_BINARY)
   })
 
   /**
@@ -430,7 +464,7 @@ describe('yt-dlp 首次下载：重试策略（§4.2 —— 只重试抖动）',
     const p = new GithubYtDlpProvisioner({
       binDir: home,
       baseUrl: BASE,
-      fetchImpl: impl,
+      fetchImpl: impl, extract: fakeExtract,
       env: {},
       cwd,
       // 真等 60 秒没人会跑这条用例。这个旋钮本身也是实测之后要调的那个值
@@ -444,7 +478,7 @@ describe('yt-dlp 首次下载：重试策略（§4.2 —— 只重试抖动）',
       new GithubYtDlpProvisioner({
         binDir: home,
         baseUrl: BASE,
-        fetchImpl: impl,
+        fetchImpl: impl, extract: fakeExtract,
         env: {},
         cwd,
         stallTimeoutMs: 80,
@@ -518,3 +552,70 @@ describe('错误类型', () => {
 
 // vi 只为让 lint 知道 import 被用到了；本文件不需要 mock 任何模块
 void vi
+
+describe('旧的单文件版：自动换成文件夹版', () => {
+  /**
+   * 2.1.0 及以前下载的是单文件版，每次启动约 22 秒。已经装了它的用户不会再走
+   * "第一次下载"那条路——不在 ensure() 里主动换，这次修复对老用户等于没发生。
+   */
+  it('只有旧的单文件版时，ensure 会下载文件夹版、返回新路径，并把旧的删掉', async () => {
+    writeFileSync(LEGACY(), FAKE_BINARY)
+    chmodSync(LEGACY(), 0o755)
+    const { p, calls } = make()
+
+    const path = await p.ensure()
+
+    expect(path).toBe(BIN())
+    expect(calls.length).toBe(3)
+    expect(existsSync(LEGACY())).toBe(false)
+    expect(leftovers()).toEqual([])
+  })
+
+  /**
+   * ⚠️ 换不成就接着用旧的。没网时老用户原本是能抓字幕的（只是慢），
+   * 不能因为"想升级"反而把他们挡在外面。
+   */
+  it('换的时候失败了就退回旧的那份，而且这次运行里不再重试', async () => {
+    writeFileSync(LEGACY(), FAKE_BINARY)
+    chmodSync(LEGACY(), 0o755)
+    const { p, calls } = make({ binStatus: 404 })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(p.ensure()).resolves.toBe(LEGACY())
+    const afterFirst = calls.length
+    await expect(p.ensure()).resolves.toBe(LEGACY())
+
+    expect(calls.length).toBe(afterFirst)
+    expect(existsSync(LEGACY())).toBe(true)
+    expect(existsSync(BIN())).toBe(false)
+    expect(leftovers()).toEqual([])
+    warn.mockRestore()
+  })
+
+  it('两份都在时用文件夹版，一个请求都不发', async () => {
+    writeFileSync(LEGACY(), FAKE_BINARY)
+    seed(FAKE_BINARY)
+    const { p, calls } = make()
+
+    await expect(p.ensure()).resolves.toBe(BIN())
+    expect(calls).toEqual([])
+  })
+
+  it('压缩包解开后没有可执行文件 → YTDLP_DOWNLOAD，不留残骸', async () => {
+    const { impl } = fakeFetch()
+    const p = new GithubYtDlpProvisioner({
+      binDir: home,
+      baseUrl: BASE,
+      fetchImpl: impl,
+      extract: async (_zip, dest) => {
+        mkdirSync(dest, { recursive: true })
+      },
+      env: {},
+      cwd,
+    })
+
+    await expect(p.ensure()).rejects.toMatchObject({ code: 'YTDLP_DOWNLOAD' })
+    expect(existsSync(BIN())).toBe(false)
+    expect(leftovers()).toEqual([])
+  })
+})

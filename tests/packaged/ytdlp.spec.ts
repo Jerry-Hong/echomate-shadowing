@@ -1,7 +1,17 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, launchPackaged, loadVideo, readDb, test } from './fixtures'
 
@@ -28,7 +38,21 @@ const VIDEO = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
 /** 冒充下载回来的 yt-dlp：一个真能跑、会打印版本号的脚本。`--version` 自检要真过 */
 const FAKE_BINARY = '#!/bin/sh\necho 2026.10.26\n'
-const FAKE_SHA = createHash('sha256').update(FAKE_BINARY).digest('hex')
+/**
+ * 下载的是**文件夹版**的 zip（`yt-dlp_macos.zip`），打包版主进程会用真的 `ditto` 解开它，
+ * 所以这里得给一个真的 zip：里面只有一个叫 `yt-dlp_macos` 的可执行脚本。
+ * 用 `ditto -c -k` 打，和主进程解压用的是同一个工具，可执行位能原样带过去。
+ */
+function makeFakeZip(): Buffer {
+  const src = mkdtempSync(join(tmpdir(), 'fake-ytdlp-src-'))
+  writeFileSync(join(src, 'yt-dlp_macos'), FAKE_BINARY)
+  chmodSync(join(src, 'yt-dlp_macos'), 0o755)
+  const zip = join(mkdtempSync(join(tmpdir(), 'fake-ytdlp-zip-')), 'yt-dlp_macos.zip')
+  execFileSync('/usr/bin/ditto', ['-c', '-k', src, zip])
+  return readFileSync(zip)
+}
+const FAKE_ZIP = makeFakeZip()
+const FAKE_SHA = createHash('sha256').update(FAKE_ZIP).digest('hex')
 const TAG = '2026.10.26'
 
 type Flavor = 'ok' | 'notfound' | 'badsum' | 'truncate'
@@ -47,7 +71,7 @@ async function startFakeGithub(flavor: Flavor): Promise<{ baseUrl: string; close
     // 第一跳：latest/download/<asset> → 带 tag 的 URL。
     // provisioner 只看这一跳的 Location，从里面解析 tag（§4.2 的竞态修复）
     if (url.includes('/latest/download/')) {
-      res.writeHead(302, { location: `/releases/download/${TAG}/yt-dlp_macos` })
+      res.writeHead(302, { location: `/releases/download/${TAG}/yt-dlp_macos.zip` })
       res.end()
       return
     }
@@ -55,11 +79,11 @@ async function startFakeGithub(flavor: Flavor): Promise<{ baseUrl: string; close
     if (url.endsWith('SHA2-256SUMS')) {
       const sum = flavor === 'badsum' ? 'f'.repeat(64) : FAKE_SHA
       res.writeHead(200, { 'content-type': 'text/plain' })
-      res.end(`${'a'.repeat(64)}  yt-dlp.exe\n${sum}  yt-dlp_macos\n`)
+      res.end(`${'a'.repeat(64)}  yt-dlp.exe\n${sum}  yt-dlp_macos.zip\n`)
       return
     }
 
-    if (url.endsWith('yt-dlp_macos')) {
+    if (url.endsWith('yt-dlp_macos.zip')) {
       if (flavor === 'notfound') {
         res.writeHead(404)
         res.end('Not Found')
@@ -69,13 +93,13 @@ async function startFakeGithub(flavor: Flavor): Promise<{ baseUrl: string; close
         // Content-Length 说全长，实际只给一半然后掐断 —— 典型的中途断流。
         // ⚠️ 按 §4.2 断流会**自动重试一次**，所以这个分支每次都掐，
         // 两次都断之后才该报错
-        res.writeHead(200, { 'content-length': String(FAKE_BINARY.length) })
-        res.write(FAKE_BINARY.slice(0, 5))
+        res.writeHead(200, { 'content-length': String(FAKE_ZIP.length) })
+        res.write(FAKE_ZIP.subarray(0, 5))
         res.destroy()
         return
       }
-      res.writeHead(200, { 'content-length': String(FAKE_BINARY.length) })
-      res.end(FAKE_BINARY)
+      res.writeHead(200, { 'content-length': String(FAKE_ZIP.length) })
+      res.end(FAKE_ZIP)
       return
     }
 
@@ -220,7 +244,7 @@ test('下载流程：解析重定向 → 校验 sha256 → 落地 → chmod → 
     const res = await page.evaluate(() => globalThis.window.api.ensureYtdlp())
     expect(res).toMatchObject({ ok: true })
 
-    const bin = join(userDataDir, 'bin', 'yt-dlp')
+    const bin = join(userDataDir, 'bin', 'yt-dlp_macos', 'yt-dlp_macos')
     expect(existsSync(bin), 'yt-dlp 没落到 userData/bin 下').toBe(true)
     expect(readFileSync(bin, 'utf8')).toBe(FAKE_BINARY)
     // 可执行位：丢了就是"抓字幕永远 EACCES"，而文件明明在
@@ -280,7 +304,7 @@ test.describe('下载失败：三种各自有各自的下一步（§4.4）', () 
 
         // 失败一律**不留残骸**，而且没把半个二进制留在目标位置上
         expect(partFiles(userDataDir)).toEqual([])
-        expect(existsSync(join(userDataDir, 'bin', 'yt-dlp'))).toBe(false)
+        expect(existsSync(join(userDataDir, 'bin', 'yt-dlp_macos'))).toBe(false)
 
         // 状态必须还是 missing —— 失败之后说成 ready 会让抓字幕直接 EACCES
         const status = await page.evaluate(() => globalThis.window.api.ytdlpStatus())

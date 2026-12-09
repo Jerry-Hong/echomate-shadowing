@@ -81,7 +81,7 @@ export function YtDlpNotice() {
         : Math.min(100, Math.round((progress.receivedBytes / progress.totalBytes) * 100))
     return (
       <p className="note" data-testid="ytdlp-progress" data-pct={pct ?? ''}>
-        正在下载字幕工具 yt-dlp（第一次使用需要，约 37 MB）… {sizeText(progress)}
+        正在下载字幕工具 yt-dlp（只需要一次，约 54 MB）… {sizeText(progress)}
       </p>
     )
   }

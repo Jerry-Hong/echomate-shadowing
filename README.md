@@ -34,7 +34,7 @@ EchoMate 是一个用 YouTube 视频练英语「影子跟读」（shadowing）�
   - 怎么查：点屏幕左上角的苹果菜单 →「关于本机」，看「芯片」那一行：写着 Apple M1 / M2 / M3 / M4 之类就可以；如果是「处理器」一行写着 Intel，就用不了。
 - 开发和测试都在 macOS 26 上进行，更早的系统版本没有验证过。
 - 界面是中文。
-- 第一次加载视频需要联网（会自动下载约 37 MB 的 yt-dlp，见下文）。
+- 第一次加载视频需要联网（会自动下载约 54 MB 的 yt-dlp，见下文）。
 
 ## 安装
 
@@ -74,7 +74,7 @@ EchoMate 没有 Apple 开发者证书（是 ad-hoc 签名），所以第一次�
 
 ### 第一次加载视频：自动下载 yt-dlp
 
-抓 YouTube 字幕用的是开源工具 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。它**不打进安装包**，第一次加载视频时会自动从 yt-dlp 的 GitHub 发布页下载（约 37 MB，需要联网），顶部会显示进度，下载完会校验完整性。
+抓 YouTube 字幕用的是开源工具 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。它**不打进安装包**，第一次加载视频时会自动从 yt-dlp 的 GitHub 发布页下载（约 54 MB，需要联网），顶部会显示进度，下载完会校验完整性。
 
 - 没网、下载失败、校验不通过时，会分别说明原因，并带一个「重试」按钮。
 - 已经缓存过的视频不受影响，离线照样能打开、回放、跟读。
@@ -83,8 +83,8 @@ EchoMate 没有 Apple 开发者证书（是 ad-hoc 签名），所以第一次�
 **yt-dlp 太旧、抓不到新视频的字幕时**：目前界面上还没有更新按钮（提示里写的 `npm run fetch:ytdlp` 是给开发者用的，装好的应用里用不了）。办法是：
 
 1. 完全退出 EchoMate（⌘Q）；
-2. 只删掉这一个文件，别的都不要动：
-   `~/Library/Application Support/youtube-shadow-reading/bin/yt-dlp`
+2. 只删掉这一个文件夹，别的都不要动：
+   `~/Library/Application Support/youtube-shadow-reading/bin/yt-dlp_macos`
 3. 重新打开 EchoMate，加载一个新视频，它就会重新下载最新版（需要联网）。
 
 ## API key 与费用

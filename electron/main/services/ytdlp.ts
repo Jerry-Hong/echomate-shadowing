@@ -8,6 +8,40 @@ const execFileAsync = promisify(execFile)
 type Env = Record<string, string | undefined>
 
 /**
+ * ## 为什么换成「文件夹版」（onedir）
+ *
+ * yt-dlp 的 macOS 发布有两种打包：
+ *   · `yt-dlp_macos`：**单文件**。每次启动都要先把整个 Python 运行时解到临时目录，
+ *     macOS 再把这批新文件扫一遍。实测（Apple 芯片，2026-12）每次 `--version` 约 **22 秒**，
+ *     而且每次都这么慢——因为每次解出来的都是"新文件"。
+ *   · `yt-dlp_macos.zip`：**文件夹版**。解压一次，之后直接运行。同一台机器上
+ *     第一次运行 7～24 秒（系统扫一遍），**之后每次约 0.4 秒**。
+ *
+ * 抓字幕每次都要启动一遍 yt-dlp，所以单文件版让"贴链接 → 字幕出现"固定多等二十多秒。
+ * 文件夹版落在 `<binDir>/yt-dlp_macos/`，可执行文件是里面的 `yt-dlp_macos`。
+ */
+export const YTDLP_DIR = 'yt-dlp_macos'
+export const YTDLP_EXE = 'yt-dlp_macos'
+
+/** 文件夹版的可执行文件 */
+export function onedirBinPath(binDir: string): string {
+  return join(binDir, YTDLP_DIR, YTDLP_EXE)
+}
+
+/** 2.1.0 及以前下载的单文件版。还能用，只是慢；provisioner 会找机会把它换掉 */
+export function legacyBinPath(binDir: string): string {
+  return join(binDir, 'yt-dlp')
+}
+
+/** 平时取版本号的超时 */
+export const VERSION_TIMEOUT_MS = 20_000
+/**
+ * **刚装好那一次**的超时。新解压出来的文件第一次运行要被系统扫一遍，
+ * 实测最长 24 秒——比平时的 20 秒还长，用平时的超时会把一份好的 yt-dlp 判成"跑不起来"。
+ */
+export const FIRST_RUN_TIMEOUT_MS = 120_000
+
+/**
  * yt-dlp 二进制的定位与调用（v2.1-M1 §4.1 改过一次）。
  *
  * ## 候选顺序，和它为什么变了
@@ -35,8 +69,10 @@ export function ytDlpCandidates(
     // 测试和开发期的逃生口。打包用例会**刻意清掉它**（tests/packaged/fixtures.ts），
     // 否则"包里到底有没有"就验不到了
     env.YTDLP_PATH,
-    // 第一次使用时下载到这里，通常是 userData/bin
-    binDir ? join(binDir, 'yt-dlp') : undefined,
+    // 第一次使用时下载到这里（文件夹版），通常是 userData/bin/yt-dlp_macos/
+    binDir ? onedirBinPath(binDir) : undefined,
+    // 旧版本留下的单文件。排在文件夹版**后面**：两份都在时用快的那份
+    binDir ? legacyBinPath(binDir) : undefined,
     // **只有开发期存在**：打包后 cwd 跟项目目录没有半点关系（打包用例把 cwd 设成 '/'）
     join(cwd, 'resources', 'bin', 'yt-dlp'),
   ].filter((p): p is string => typeof p === 'string' && p.length > 0)
@@ -61,9 +97,12 @@ export function findYtDlpPath(
  * 自检栏的状态查询）本来就已经拿着那个路径了，让这里再找一遍只会给出
  * "校验了 A、跑的是 B"的可能。
  */
-export async function ytDlpVersion(binPath: string): Promise<string> {
+export async function ytDlpVersion(
+  binPath: string,
+  timeoutMs: number = VERSION_TIMEOUT_MS,
+): Promise<string> {
   const { stdout } = await execFileAsync(binPath, ['--version'], {
-    timeout: 20_000,
+    timeout: timeoutMs,
   })
   return stdout.trim()
 }

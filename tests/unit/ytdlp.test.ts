@@ -68,10 +68,12 @@ describe('ytdlp 服务', () => {
    * 加回来，代码这边会照旧从包里捡到一份——于是"首次下载"这条路
    * **在打包版里永远走不到**，而三层测试全绿（它们都靠 YTDLP_PATH）。
    */
-  it('候选只有三个：YTDLP_PATH → userData/bin → 开发期 resources/bin', () => {
+  it('候选只有四个：YTDLP_PATH → userData/bin 的文件夹版 → 旧的单文件版 → 开发期 resources/bin', () => {
     const candidates = ytDlpCandidates('/tmp/fake-user-data/bin', { YTDLP_PATH: '/x/yt-dlp' })
     expect(candidates).toEqual([
       '/x/yt-dlp',
+      // 文件夹版排在旧的单文件版前面：两份都在时用快的那份
+      '/tmp/fake-user-data/bin/yt-dlp_macos/yt-dlp_macos',
       '/tmp/fake-user-data/bin/yt-dlp',
       join(process.cwd(), 'resources', 'bin', 'yt-dlp'),
     ])
