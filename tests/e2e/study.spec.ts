@@ -1,6 +1,16 @@
 import { _electron, type ElectronApplication } from '@playwright/test'
 import { resolve } from 'node:path'
-import { CAPTIONS_FIXTURE, expect, readDb, shoot, test, unhover } from './fixtures'
+import {
+  CAPTIONS_FIXTURE,
+  expect,
+  readDb,
+  shoot,
+  test,
+  unhover,
+  loadVideo,
+  nativePause,
+  nativePlay,
+} from './fixtures'
 import type { StudyResponse, StudyToday } from '@shared/types'
 
 /**
@@ -348,10 +358,9 @@ async function pauseTimer(page: Page): Promise<void> {
 
 /** 加载替身视频并开始播放 */
 async function loadAndPlay(page: Page): Promise<void> {
-  await page.getByTestId('url-input').fill(VIDEO_URL)
-  await page.getByTestId('load-button').click()
-  await expect(page.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
-  await page.getByTestId('play-toggle').click()
+  await loadVideo(page, VIDEO_URL)
+  // 没有应用自己的播放键：「继续」从第一句开始播
+  await page.getByTestId('shadow-continue').click()
   await expect(page.locator('[data-testid="player-status"][data-status="playing"]')).toBeVisible()
 }
 
@@ -378,12 +387,10 @@ test('开始跟读时自动计时：不用点任何计时按钮，播放一开�
   await expect(window.getByTestId('study-toggle')).toHaveCount(0)
 
   // 光加载、还没播：表不走
-  await window.getByTestId('url-input').fill(VIDEO_URL)
-  await window.getByTestId('load-button').click()
-  await expect(window.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
+  await loadVideo(window, VIDEO_URL)
   await expect(running(window, false)).toBeVisible()
 
-  await window.getByTestId('play-toggle').click()
+  await window.getByTestId('shadow-continue').click()
   await expect(running(window, true)).toBeVisible()
   const after = await waitShownChange(window, '0:00')
   // 走的是秒，不是跳到别的什么值
@@ -398,7 +405,7 @@ test('浮层里点「暂停」就停住；再次播放会重新自动开始', as
   await waitShownChange(window, '0:00')
 
   // 先把视频停下，再暂停计时（反过来的话视频还在播，看不出"停住"是谁的功劳）
-  await window.getByTestId('play-toggle').click()
+  await nativePause(window)
   await expect(window.locator('[data-testid="player-status"][data-status="paused"]')).toBeVisible()
   await pauseTimer(window)
   const paused = await shown(window)
@@ -411,7 +418,7 @@ test('浮层里点「暂停」就停住；再次播放会重新自动开始', as
 
   // 再次播放：表自己又走起来了，不用回浮层点「继续」
   await window.keyboard.press('Escape')
-  await window.getByTestId('play-toggle').click()
+  await nativePlay(window)
   await expect(window.locator('[data-testid="player-status"][data-status="playing"]')).toBeVisible()
   await expect(running(window, true)).toBeVisible()
   await waitShownChange(window, paused)
@@ -435,7 +442,8 @@ test('切到生词本、视频暂停时，数字仍在走', async ({ window }) =
 
   // ② 回跟读页把视频暂停：视频停了，学习计时**没停**
   await window.getByTestId('tab-play').click()
-  await window.getByTestId('play-toggle').click()
+  // 没有应用自己的播放键了：停视频走播放器原生的暂停键
+  await nativePause(window)
   await expect(window.locator('[data-testid="player-status"][data-status="paused"]')).toBeVisible()
   await expect(running(window, true)).toBeVisible()
   const whilePaused = await shown(window)

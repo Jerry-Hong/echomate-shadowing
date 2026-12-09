@@ -283,7 +283,7 @@ export async function waitReady(page: Page): Promise<void> {
 export async function openTranscriptInfo(page: Page): Promise<void> {
   const pop = page.getByTestId('transcript-info')
   if (await pop.isVisible()) return
-  await page.getByTestId('transcript-more').click()
+  await page.getByTestId('mask-options').click()
   await pop.waitFor()
 }
 
@@ -378,18 +378,18 @@ export async function loadVideo(page: Page, url: string, timeout = 30_000): Prom
   await page.locator('[data-testid="player-status"][data-status="ready"]').waitFor({ timeout })
 }
 
-/** 双击第 index 句的开头选中第一个词，返回实际被选中的词 */
+/** 单击第 index 句的第一个词（v2.2：单击就查），等查词卡片出来，返回实际被查的词 */
 export async function selectFirstWord(page: Page, index = 0): Promise<string> {
-  const loc = page.getByTestId('sentence').nth(index)
+  const loc = page.getByTestId('sentence-text').nth(index)
   await loc.scrollIntoViewIfNeeded()
   const position = await loc.evaluate((el) => {
     const box = el.getBoundingClientRect()
     const first = el.getClientRects()[0]
     return { x: first.left - box.left + 4, y: first.top - box.top + first.height / 2 }
   })
-  await loc.dblclick({ position })
+  await loc.click({ position })
 
-  const trigger = page.getByTestId('lookup-trigger')
-  await trigger.waitFor()
-  return (await trigger.getAttribute('data-term')) ?? ''
+  const card = page.getByTestId('lookup-card')
+  await card.waitFor()
+  return ((await card.getByTestId('lookup-term').textContent()) ?? '').trim()
 }

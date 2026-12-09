@@ -87,8 +87,14 @@ export class YouTubeAdapter implements PlayerAdapter {
       this.player = new window.YT.Player(mount, {
         videoId,
         playerVars: {
-          // 用自己的控制条做跟读，藏掉 YouTube 原生控件
-          controls: 0,
+          /*
+            播放和进度用 YouTube 原生控件（播放键、进度条、音量、字幕、全屏），
+            应用自己不再画播放条。用户会绕过应用直接操作播放器，
+            跟读怎么接上见 store/player.ts。
+            键盘仍然关着（disablekb）：空格、方向键这些是应用的快捷键，
+            不能在焦点落进 iframe 时被播放器另作解释。
+          */
+          controls: 1,
           disablekb: 1,
           modestbranding: 1,
           rel: 0,

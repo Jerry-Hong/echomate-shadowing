@@ -1,58 +1,47 @@
 import { describe, expect, it } from 'vitest'
-import { micFailureMessage, type MicFailureKind, type MicNeed } from '@shared/mic'
+import { MIC_LOST_MESSAGE, micFailureMessage, type MicFailureKind } from '@shared/mic'
 
 /**
- * 降级文案（v1 §3.6 + v2-M4 §6.2）。
+ * 麦克风拿不到时的文案（v2.2 手动录音）。
  *
- * 这几句话是"安静回退但不沉默"的全部内容：自动跟读 / 录音用不了的时候，
- * 跟读体验退回手动一个字不差，但必须说清楚**为什么**、以及**什么不能用了**。
- * 说错的代价很具体：只开了录音的人看到"自动跟读不可用，已切换为手动"，
- * 会去找一个他从没开过的开关。
+ * 这几句话是按下「开始录音」却没录上时用户能看到的全部。说错的代价很具体：
+ * 以为录了其实没录，下一次想回听才发现——那时已经补录不了了。
+ * 所以每一句都必须说清**原因**、**这一句没录下来**、**下一步**。
  */
 
-const AUTO: MicNeed = { auto: true, record: false }
-const RECORD: MicNeed = { auto: false, record: true }
-const BOTH: MicNeed = { auto: true, record: true }
+const KINDS: MicFailureKind[] = ['permission', 'device', 'init']
 
 describe('micFailureMessage', () => {
-  it('只开自动跟读：说自动跟读不可用、已切换为手动', () => {
-    expect(micFailureMessage('permission', AUTO)).toBe(
-      '没有麦克风权限，自动跟读不可用，已切换为手动。',
-    )
+  it('三种原因各说各的，不合成一句含糊的', () => {
+    expect(micFailureMessage('permission')).toContain('没有麦克风权限')
+    expect(micFailureMessage('device')).toContain('没找到可用的麦克风')
+    expect(micFailureMessage('init')).toContain('麦克风没能启动')
+    expect(new Set(KINDS.map((k) => micFailureMessage(k))).size).toBe(3)
   })
 
-  /** ⚠️ 只开录音时**不许**提自动跟读——用户从来没开过它 */
-  it('只开录音：只说录音不可用，一个字都不提自动跟读', () => {
-    const msg = micFailureMessage('permission', RECORD)
-    expect(msg).toBe('没有麦克风权限，跟读录音不可用，这一句不会被录下来。')
-    expect(msg).not.toContain('自动跟读')
-    expect(msg).not.toContain('已切换为手动')
-  })
-
-  it('两个都开：两样都说，并且说清跟读退回手动', () => {
-    const msg = micFailureMessage('device', BOTH)
-    expect(msg).toContain('没找到可用的麦克风')
-    expect(msg).toContain('自动跟读和跟读录音都不可用')
-    expect(msg).toContain('跟读已切换为手动')
-  })
-
-  it('三个原因各有各的说法，不会混成一句含糊的话', () => {
-    const kinds: MicFailureKind[] = ['permission', 'device', 'init']
-    const texts = kinds.map((k) => micFailureMessage(k, AUTO))
-    expect(new Set(texts).size).toBe(3)
-    expect(texts[0]).toContain('权限')
-    expect(texts[1]).toContain('麦克风')
-    expect(texts[2]).toContain('语音检测启动失败')
-  })
-
-  it('每一种组合都是一句完整的话（有原因、有后果、有句号）', () => {
-    for (const need of [AUTO, RECORD, BOTH, { auto: false, record: false }]) {
-      for (const kind of ['permission', 'device', 'init'] as MicFailureKind[]) {
-        const msg = micFailureMessage(kind, need)
-        expect(msg.endsWith('。'), msg).toBe(true)
-        expect(msg).toContain('，')
-        expect(msg.length).toBeGreaterThan(10)
-      }
+  it('每一句都明说"这一句没有录下来"，并且给出下一步（再按回车）', () => {
+    for (const kind of KINDS) {
+      const msg = micFailureMessage(kind)
+      expect(msg, kind).toContain('这一句没有录下来')
+      expect(msg, kind).toContain('回车')
     }
+  })
+
+  it('权限被拒时说出去哪儿开', () => {
+    expect(micFailureMessage('permission')).toContain('系统设置')
+    expect(micFailureMessage('permission')).toContain('麦克风')
+  })
+
+  /** 自动跟读已经删掉了：任何一句都不该再提它，也不该说"已切换为手动" */
+  it('不再提自动跟读', () => {
+    for (const msg of [...KINDS.map((k) => micFailureMessage(k)), MIC_LOST_MESSAGE]) {
+      expect(msg).not.toContain('自动跟读')
+      expect(msg).not.toContain('切换为手动')
+    }
+  })
+
+  it('中途断开：说到此为止，并且说已经录到的部分保存了', () => {
+    expect(MIC_LOST_MESSAGE).toContain('断开')
+    expect(MIC_LOST_MESSAGE).toContain('保存')
   })
 })

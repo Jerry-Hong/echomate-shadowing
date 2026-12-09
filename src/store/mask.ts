@@ -21,6 +21,9 @@ function nextSeed(prev: number): number {
   return seed
 }
 
+/** 上一次用的是哪种遮盖。只为快捷键 M 记着，不落库——落库的是当前模式本身 */
+let lastMasked: Exclude<MaskMode, 'none'> = 'all'
+
 interface MaskState {
   mode: MaskMode
   ratio: number
@@ -37,6 +40,13 @@ interface MaskState {
   load(): Promise<void>
   setMode(mode: MaskMode): Promise<void>
   setRatio(ratio: number): Promise<void>
+  /**
+   * 快捷键 M：遮盖一键开 / 关（v2.2，评估报告 C2）。
+   *
+   * 关 = 切到「不遮盖」；开 = 回到**上一次用的那种遮盖**（没用过就是「始终遮盖」）。
+   * 走的还是 `setMode`，所以照样落库、照样换种子。
+   */
+  toggle(): Promise<void>
   /** 重新洗牌。重新打开视频时由 captions store 调一次 */
   reshuffle(seed?: number): void
 
@@ -75,6 +85,7 @@ export const useMaskStore = create<MaskState>((set, get) => ({
    * 库里没存上，下次启动又回到旧值，而用户明明看见它变过。
    */
   async setMode(mode) {
+    if (mode !== 'none') lastMasked = mode
     const saved = await window.api.setShadowConfig({ mask: { mode } })
     const clean = sanitizeMaskConfig(saved.mask)
     set({ mode: clean.mode, ratio: clean.ratio, seed: nextSeed(get().seed) })
@@ -84,6 +95,16 @@ export const useMaskStore = create<MaskState>((set, get) => ({
     const saved = await window.api.setShadowConfig({ mask: { ratio } })
     const clean = sanitizeMaskConfig(saved.mask)
     set({ mode: clean.mode, ratio: clean.ratio, seed: nextSeed(get().seed) })
+  },
+
+  async toggle() {
+    const mode = get().mode
+    if (mode !== 'none') {
+      lastMasked = mode
+      await get().setMode('none')
+    } else {
+      await get().setMode(lastMasked)
+    }
   },
 
   reshuffle(seed) {

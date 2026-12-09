@@ -3,6 +3,7 @@ import {
   PUNCTUATED_CAPTIONS_FIXTURE,
   expect,
   readDb,
+  nativePause,
   selectText,
   shoot,
   test,
@@ -28,10 +29,13 @@ async function loadVideo(page: Page) {
   await expect(page.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
 }
 
+/** 视频在不在播：播放器状态挂在视频区上 */
+const playerStatus = (page: Page) => page.getByTestId('player-status')
+
 /** 只收藏词典部分（不点 AI）：这一组验的是复习页，卡里有没有讲解无所谓 */
 async function save(page: Page, needle: string) {
+  // 选中就查：没有「查词」那颗中间按钮了
   await selectText(page, needle)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-save').click()
   await expect(page.getByTestId('lookup-save')).toHaveAttribute('data-saved', 'true')
@@ -253,18 +257,18 @@ test.describe('复习页的快捷键', () => {
     await save(window, 'college')
 
     // 阳性对照：在播放页，空格确实会播放——不然下面那句"没播"什么都没证明
-    await window.getByTestId('player-stage').click()
     await window.keyboard.press('Space')
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
-    await window.keyboard.press('Space')
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
+    await expect(playerStatus(window)).toHaveAttribute('data-status', 'playing')
+    // 停下来用播放器原生的暂停键（应用自己没有播放键了）
+    await nativePause(window)
+    await expect(playerStatus(window)).toHaveAttribute('data-status', 'paused')
 
     await openReview(window)
 
     // ① 翻答案的那一下
     await window.keyboard.press('Space')
     await expect(window.getByTestId('review-answer')).toBeVisible()
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
+    await expect(playerStatus(window)).toHaveAttribute('data-status', 'paused')
 
     // ② 答案已经翻开、空格没事可做的时候
     await window.keyboard.press('Space')
@@ -275,13 +279,12 @@ test.describe('复习页的快捷键', () => {
 
     // 给播放页那个监听一点时间（它要是收到了，状态是同步变的）
     await window.waitForTimeout(300)
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
+    await expect(playerStatus(window)).toHaveAttribute('data-status', 'paused')
 
     // 回到播放页，空格重新归它：复习页的监听跟着页面一起卸掉了
     await window.getByTestId('tab-play').click()
-    await window.getByTestId('player-stage').click()
     await window.keyboard.press('Space')
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
+    await expect(playerStatus(window)).toHaveAttribute('data-status', 'playing')
   })
 
   /**

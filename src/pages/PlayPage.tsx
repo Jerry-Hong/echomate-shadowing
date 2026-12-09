@@ -1,29 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DictSearch } from '../components/DictSearch'
 import { LookupCard } from '../components/LookupCard'
-import { MaskControls } from '../components/MaskControls'
-import { PlayerControls, ShadowControls } from '../components/PlayerControls'
+import { ShadowControls } from '../components/ShadowControls'
 import { SelfCheck } from '../components/SelfCheck'
+import { StarterVideos } from '../components/StarterVideos'
 import { TranscriptPanel } from '../components/TranscriptPanel'
-import { VideoLibrary } from '../components/VideoLibrary'
-import { YtDlpNotice } from '../components/YtDlpNotice'
+import { RecentVideos } from '../components/VideoLibrary'
 import { findUnitByText } from '@shared/transcript'
 import { parseVideoId } from '@shared/youtube'
 import { useCaptionsStore } from '../store/captions'
+import { useLookupStore } from '../store/lookup'
 import { useMaskStore } from '../store/mask'
-import { usePlayerStore } from '../store/player'
+import { playerFound, usePlayerStore } from '../store/player'
+import { useUiStore } from '../store/ui'
 import { useVideosStore } from '../store/videos'
 import { useVocabStore } from '../store/vocab'
-
-const STATUS_LABEL: Record<string, string> = {
-  idle: '等待链接',
-  loading: '加载中…',
-  ready: '就绪',
-  playing: '播放中',
-  paused: '已暂停',
-  ended: '已播完',
-  error: '出错了',
-}
 
 /**
  * 两个链接是不是同一个视频。按视频 id 比（`watch?v=` / `youtu.be/` / 带 `&t=` 都算同一个）；
@@ -40,9 +31,12 @@ export function PlayPage() {
   const [url, setUrl] = useState('')
   const [checkDone, setCheckDone] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
+  const urlRef = useRef<HTMLInputElement>(null)
+  const pageRef = useRef<HTMLElement>(null)
 
   const videoId = usePlayerStore((s) => s.videoId)
   const status = usePlayerStore((s) => s.status)
+  const currentMs = usePlayerStore((s) => s.currentMs)
   const error = usePlayerStore((s) => s.error)
   const load = usePlayerStore((s) => s.load)
   const teardown = usePlayerStore((s) => s.teardown)
@@ -65,21 +59,21 @@ export function PlayPage() {
     void loadMaskConfig()
   }, [loadMaskConfig])
 
-  // 存好的跟读配置（自动跟读 + 录音 + 断句指纹）要在用户开跟读之前就位。
-  // **只读配置，不碰麦克风**——权限弹窗必须由用户点「自动跟读」/「跟读录音」触发，
+  // 存好的跟读配置（录音上限 + 断句指纹）要在第一次录音之前就位。
+  // **只读配置，不碰麦克风**——权限弹窗必须由用户按「开始录音」触发，
   // 不能应用一起来就弹。它顺带读一次录音占用（§6.7 启动时的那次判定）。
   useEffect(() => {
     void loadShadowConfig()
   }, [loadShadowConfig])
 
   /**
-   * **加载一个视频的唯一入口。** URL 栏的「加载」、视频库里点标题、
-   * 生词本「回到原句」三条路全走它。
+   * **加载一个视频的唯一入口。** 首屏的「加载」、「最近练过」里点标题、
+   * 「从这些开始」的卡片、生词本「回到原句」四条路全走它。
    *
-   * 为什么非得是一个函数：跟读 / 麦克风的重置全由 `load()` 内部负责
-   * （销毁旧 adapter、停 ticker、清 shadowIndex / pausedForShadow / stickyUnit、
-   * 再 syncVad 把麦收掉）。各写一套的话迟早变成"从 URL 栏换视频好好的、
-   * 从列表换就残留上一句的跟读状态"——而那种不一致很难看出原因。
+   * 为什么非得是一个函数：跟读状态的重置全由 `load()` 内部负责
+   * （销毁旧 adapter、停 ticker、清 shadowIndex / pausedForShadow / stickyUnit、停掉回听）。
+   * 各写一套的话迟早变成"从首屏换视频好好的、从「回到原句」换就残留上一句的跟读状态"——
+   * 而那种不一致很难看出原因。
    *
    * 播放和抓字幕并行：即使视频禁止嵌入播放，字幕照样能抓到。
    */
@@ -103,6 +97,8 @@ export function PlayPage() {
       if (cur.status === 'loading' && sameVideo(cur.url, target)) return
 
       setUrl(target)
+      // 上一个视频上开着的查词卡片不带到新视频上（它贴着的那一句已经不存在了）
+      useLookupStore.getState().close()
       if (stageRef.current) void load(target, stageRef.current)
       await fetchCaptions(target)
       // §4A.3 的第二个刷新时机：加载完一个视频。放在 await 之后，
@@ -113,21 +109,16 @@ export function PlayPage() {
   )
 
   /**
-   * 回到"等待链接"：停播、放掉麦克风、清空全文和 URL 栏。
-   * 现在只有一个调用方——视频库删掉了正在播的那个视频（§4A.1）。
+   * 回到首屏：停播、清空全文和 URL 栏。
+   * 调用方是「换一个视频」（字幕栏的头、以及字幕还没好时的那一栏）。
    *
-   * 全是现成的 store 动作，没有新路径。多出来的那句 `setShadowMode(false)`
-   * 是必须的：`teardown()` 会把 VAD 引擎拆掉并把 vadStatus 置回 'off'，
-   * 但它**不动 shadowMode**（它本来是给页面卸载用的）。不补这一句的话，
-   * 删掉正在播的视频 → 加载新视频时 shadowMode 仍是 true →
-   * `setShadowMode` 不会被调用 → `ensureEngine()` 永远没人触发 →
-   * **自动跟读静默地不工作**，而界面上看不出任何异常。
+   * **不销毁任何已缓存的东西**：字幕缓存、录音、生词都在库里原样留着，
+   * 回头从「最近练过」点开还是秒开。收掉的只是屏幕上这一个播放器。
    */
   const resetToIdle = useCallback(() => {
-    const player = usePlayerStore.getState()
-    player.teardown()
-    player.setShadowMode(false)
+    usePlayerStore.getState().teardown()
     useCaptionsStore.getState().reset()
+    useLookupStore.getState().close()
     setUrl('')
   }, [])
 
@@ -163,23 +154,151 @@ export function PlayPage() {
     clearJump()
   }, [jump, captionsStatus, units, clearJump])
 
-  // 空格键：跟读停在句末时是"继续下一句"，其余情况是普通播放/暂停。
-  // 在输入框里打字时不抢键。
+  /**
+   * 快捷键（v2.2，评估报告 C2）。跟读时手不用离开键盘，键位就写在对应的按钮上：
+   *
+   *   空格 继续 · R 重复本句 · ← / → 上一句 / 下一句 · 回车 开始 / 结束录音 ·
+   *   L 听我的 · C 原声接我的 · M 切换遮盖
+   *
+   * 字幕还没好时只有空格：普通的播放 / 暂停（和点视频上的播放键是一回事）。
+   *
+   * 四种情况下**不插手**：
+   *   · 在输入框里打字（URL 栏、手动查词、设置页的各种输入）；
+   *   · 带着 ⌘ / Ctrl / Alt 的组合键（⌘R 是刷新、⌘C 是复制，不是我们的）；
+   *   · 这一页没在显示（切到了生词本 / 复习）、设置开着、或者有确认弹窗开着；
+   *   · **用键盘**走到某个按钮上（Tab）之后按的空格 / 回车——那是在按那个按钮。
+   *     鼠标点过的按钮不算：刚点过「继续」或某一句的重播，焦点还留在那个按钮上，
+   *     这时按空格要的是"继续"，而不是把那个按钮再按一次
+   *     （不处理的话会一次走两句，或者把刚听完的那一句又重播一遍）。
+   *
+   * "焦点是不是鼠标点出来的"要自己记：`:focus-visible` 在按下任何键之后就对当前焦点
+   * 生效了，等键盘事件到这儿时已经分不出来。
+   */
   useEffect(() => {
+    /** 最近一次被鼠标按下的那个按钮；焦点一挪到别处就作废 */
+    let pointerFocused: Element | null = null
+    const onPointerDown = (e: PointerEvent) => {
+      pointerFocused = (e.target as Element | null)?.closest('button, a[href], [role="button"]') ?? null
+    }
+    const onFocusIn = (e: FocusEvent) => {
+      if (e.target !== pointerFocused) pointerFocused = null
+    }
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return
-      const el = document.activeElement
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+
+      const el = document.activeElement as HTMLElement | null
+      if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLTextAreaElement ||
+        el instanceof HTMLSelectElement ||
+        el?.isContentEditable
+      ) {
+        return
+      }
+
+      const page = pageRef.current
+      if (!page || page.offsetParent === null) return
+      if (useUiStore.getState().settingsOpen) return
+      if (document.querySelector('.modal-backdrop')) return
 
       const s = usePlayerStore.getState()
       if (!s.videoId) return
-      e.preventDefault()
 
-      if (s.shadowMode && s.pausedForShadow) s.shadowContinue()
-      else s.toggle()
+      const onButton = el != null && el.matches('button, a[href], [role="button"]')
+      const keyboardFocused = onButton && el !== pointerFocused
+      const shadowing = s.units.length > 0
+
+      const run = (fn: () => void) => {
+        e.preventDefault()
+        // 焦点留在鼠标点过的按钮上：把它放掉，不然空格松开时浏览器还会再"点"它一次
+        if (onButton) el.blur()
+        fn()
+      }
+
+      if (e.code === 'Space') {
+        if (keyboardFocused) return
+        run(() => (shadowing ? s.shadowContinue() : s.toggle()))
+        return
+      }
+      if (!shadowing) return
+
+      switch (e.code) {
+        case 'Escape':
+          // 查词卡片开着：Esc 关掉它（卡片在字幕流里，不抢焦点，所以由这里统一收）
+          // 「遮盖选项」浮层开着时 Esc 是关浮层的（它自己听），不顺手把卡片也关了
+          if (document.querySelector('[data-testid="transcript-info"]')) break
+          if (useLookupStore.getState().status !== 'idle') run(useLookupStore.getState().close)
+          break
+        case 'Enter':
+        case 'NumpadEnter':
+          if (keyboardFocused) return
+          run(s.recordToggle)
+          break
+        case 'KeyR':
+          run(s.shadowRepeat)
+          break
+        case 'ArrowLeft':
+          run(s.shadowPrev)
+          break
+        case 'ArrowRight':
+          run(s.shadowNext)
+          break
+        case 'KeyL':
+          run(() => void s.recordListen())
+          break
+        case 'KeyC':
+          run(() => void s.recordCompare())
+          break
+        case 'KeyM':
+          run(() => void useMaskStore.getState().toggle())
+          break
+      }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('focusin', onFocusIn)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('focusin', onFocusIn)
+    }
+  }, [])
+
+  /**
+   * 点过视频之后把键盘焦点要回来。
+   *
+   * 视频是一个 YouTube 的 iframe。用鼠标点它（播放键、进度条、画面本身）之后，
+   * 键盘焦点就进了 iframe——那是另一个文档，上面那些快捷键一个都收不到，
+   * 而播放器自己的键盘控制又是关着的（disablekb），于是按什么都没反应。
+   *
+   * iframe 拿走焦点时，外层窗口会收到一次 blur，而 `document.activeElement` 就是那个 iframe。
+   * 认出这种情况后把焦点还给页面。两个时机：
+   *   · blur 之后紧接着（只让出这一轮事件，等按下那一下在 iframe 里落定。
+   *     不能等久：点完视频马上按空格是很自然的动作）；
+   *   · 鼠标回到 iframe 外面的时候（只有落在我们自己文档上的鼠标事件才到得了这里）。
+   *     这是兜底：窗口本身不在前台时点进 iframe，外层收不到 blur。
+   * 鼠标操作不受影响：点原生控件、拖进度条靠的是鼠标事件，不需要键盘焦点。
+   */
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const reclaim = () => {
+      const el = document.activeElement
+      if (!(el instanceof HTMLIFrameElement) || !stageRef.current?.contains(el)) return
+      el.blur()
+      window.focus()
+    }
+    const onBlur = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(reclaim, 50)
+    }
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('pointermove', reclaim)
+    return () => {
+      if (timer) clearTimeout(timer)
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('pointermove', reclaim)
+    }
   }, [])
 
   const submit = (e: React.FormEvent) => {
@@ -189,86 +308,110 @@ export function PlayPage() {
 
   const onCheckReady = useCallback(() => setCheckDone(true), [])
 
+  /**
+   * 首屏一出来，光标就落在链接输入框里（评估报告 A2）：这一屏要做的只有一件事——贴链接。
+   * 回到首屏（「换一个视频」）时同样落回去。
+   */
+  const atHome = videoId === null
+  useEffect(() => {
+    if (atHome) urlRef.current?.focus()
+  }, [atHome])
+
+  const captionsReady = captionsStatus === 'ready' && units.length > 0
+  // 和右栏「找到视频」打勾是同一条判据
+  const playerReady = usePlayerStore(playerFound)
+
   return (
-    <main className="page play-page" data-testid="play-page" data-ready={checkDone}>
+    <main
+      ref={pageRef}
+      className="page play-page"
+      data-testid="play-page"
+      data-ready={checkDone}
+      data-view={atHome ? 'home' : captionsReady ? 'shadow' : 'loading'}
+    >
       {/*
-        原来这儿有个「影子跟读」大标题和一个「设置」按钮。v2-M5 第 2 步都删了：
-        标题的位置被顶栏左上角的 EchoMate 接管，设置入口挪到了顶栏右侧
-        （三个页面都点得到），面板本身挂在 App 那一层。
+        「跟读」页有两个视图（v2.2）：**首屏**和**播放视图**。
+
+        原来是三列常驻（视频库 / 视频 / 字幕），没加载视频时三列各自画一个空状态。
+        现在没视频时整页只回答一个问题——"练哪个"：贴链接、接着练上次的、或者挑一个推荐的。
+
+        ⚠️ 两个视图**都一直挂着**，用 `hidden` 切换，不用条件渲染：
+          · 播放器的挂载点在播放视图里，`load()` 被调用的那一刻它必须已经在 DOM 里；
+          · 首屏的输入框、最近练过的列表切回来时不该重新挂载一遍。
       */}
-
-      {/*
-        三列（v2-M5 §7.1 第 1 条）：视频库 220 / 中列 flex:1 / 字幕列 460 固定。
-        整块**只在播放页**（§4A.1），切到生词本 / 复习时被 hidden 掉。
-
-        三列之间不留间隙，用 1px 竖线分开（视频库 border-right、字幕列
-        border-left）——交接包的要求，中列透出 --bg、两侧是白面板。
-      */}
-      <div className="play-body" data-testid="play-body">
-        <VideoLibrary onOpen={(target) => void openVideo(target)} onCurrentRemoved={resetToIdle} />
-
-        <div className="play-main" data-testid="play-main" data-empty={!videoId}>
-          {/*
-            首屏的大标题（v2.2）。**只在没加载视频时出现**：这时候用户要做的只有一件事——
-            贴链接。原来首屏最显眼的是顶栏的「开始学习」，而它只启动计时。
-            第二句是在回答"去哪找合适的视频"：人工字幕的视频断句才准，
-            而这件事要等加载完才看得出来，所以提前说。
-          */}
-          {!videoId && (
-            <div className="hero" data-testid="hero">
-              <h1>贴一个 YouTube 链接，开始跟读</h1>
-              <p>
-                选有人工字幕的视频，句子切得更准。在 YouTube 搜索结果的「筛选」里勾选「字幕」就能找到。
+      <div className="ep-home" data-testid="home" hidden={!atHome}>
+        <div className="ep-home-top">
+          <section className="ep-start" aria-label="开始">
+            <span className="ep-label">开始</span>
+            <h1 className="ep-start-title" data-testid="hero">
+              贴一个 YouTube 链接，开始跟读
+            </h1>
+            {/*
+              第二句是在回答"去哪找合适的视频"：人工字幕的视频断句才准，
+              而这件事要等加载完才看得出来，所以提前说。
+            */}
+            <p className="ep-start-lead">
+              选有人工字幕的视频，句子切得更准。在 YouTube 搜索结果的「筛选」里勾选「字幕」就能找到。
+            </p>
+            <form className="ep-url" onSubmit={submit}>
+              <input
+                ref={urlRef}
+                type="text"
+                className="ep-url-input"
+                data-testid="url-input"
+                placeholder="https://www.youtube.com/watch?v=..."
+                aria-label="YouTube 链接"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+              {/* 这一屏唯一的主要按钮 */}
+              <button
+                type="submit"
+                className="ep-btn primary ep-url-go"
+                data-testid="load-button"
+                disabled={url.trim() === ''}
+              >
+                加载
+              </button>
+            </form>
+            {/* 链接不像 YouTube 的：视频没加载起来，人还在首屏，所以错误也说在这儿 */}
+            {atHome && error && (
+              <p className="alert" data-testid="player-error" role="alert">
+                {error}
               </p>
-            </div>
-          )}
+            )}
+          </section>
 
-          <form className="url-bar" onSubmit={submit}>
-            <input
-              type="text"
-              className="url-input"
-              data-testid="url-input"
-              placeholder="粘贴 YouTube 链接，例如 https://www.youtube.com/watch?v=..."
-              aria-label="YouTube 链接"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-            <button type="submit" data-testid="load-button" disabled={url.trim() === ''}>
-              加载
-            </button>
-          </form>
+          <RecentVideos onOpen={(target) => void openVideo(target)} />
+        </div>
 
-          {error && (
+        <StarterVideos onOpen={(target) => void openVideo(target)} />
+
+        {/*
+          自检条在首屏最底下——它是排查用的，不进设计稿的视觉范围，
+          但**必须留在 DOM 里**（skeleton.spec 有三条用例盯着它）。打包版里它是藏着的。
+          放在首屏而不是整页底部：播放视图要把高度全留给视频和跟读控制。
+        */}
+        <SelfCheck onReady={onCheckReady} />
+      </div>
+
+      <div className="ep-play" data-testid="play-body" hidden={atHome}>
+        <div className="ep-play-main" data-testid="play-main">
+          {!atHome && error && (
             <p className="alert" data-testid="player-error" role="alert">
               {error}
             </p>
           )}
 
-          {/*
-            yt-dlp 首次下载的进度与失败（v2.1-M1 §4.4）。
-            放在布局流里、url 栏正下面——用户刚贴完链接就在这儿等着。
-          */}
-          <YtDlpNotice />
-
           <section
-            className="stage-wrap"
+            className="ep-stage-wrap"
             data-testid="player-status"
             data-status={status}
             data-video-id={videoId ?? ''}
+            // 精确播放位置。应用不显示时间（原生控件上有），测试靠它确认"真的在走 / 真的停住了"
+            data-current-ms={currentMs}
           >
-            {/*
-              没加载视频时是个**虚线空框**（交接包 §5）：1px dashed + 下沉底色 +
-              两行字。实心块看起来像"视频加载失败了"，虚线框才读得出
-              "这儿将来会有东西"。有视频时这些样式全部撤掉——
-              `data-empty` 一个属性管住，播放器挂上来之后不留任何残留边框。
-            */}
-            <div className="stage" data-testid="player-stage" data-empty={!videoId}>
-              {!videoId && (
-                <div className="stage-empty" data-testid="stage-empty">
-                  <p className="stage-empty-title">粘贴链接后在这里播放</p>
-                  <p className="stage-empty-hint">不下载视频，只抓字幕</p>
-                </div>
-              )}
+            <div className="stage ep-stage" data-testid="player-stage">
               {/*
                 播放器挂载点必须是 React 永远不放子节点的空节点。
                 之前把适配器直接挂在 .stage 上，适配器 replaceChildren 抹掉了
@@ -277,73 +420,38 @@ export function PlayPage() {
               */}
               <div className="mount" ref={stageRef} />
             </div>
-            <p className="status-line">
-              <span data-testid="status-label">{STATUS_LABEL[status] ?? status}</span>
-              {videoId && <span className="vid"> · {videoId}</span>}
-            </p>
           </section>
 
           {/*
-            播放条**一直画出来**（交接包 §5 / 01 号状态：没视频时整条压暗、
-            全部禁用）。原来是 `videoId && <PlayerControls/>`，整条不渲染——
-            空状态下中列只剩一个空框，用户看不出这应用长什么样、有哪些操作。
-
-            "压暗 + 禁用"而不是"藏起来"也有一条实际好处：禁用态是**看得见的
-            不可用**，而消失是"这功能不存在"。两者对用户是不同的意思。
-
-            ⚠️ 禁用不能只靠 CSS：按钮自己 `disabled`、输入框 `disabled`，
-            点了在 DOM 层面就到不了 onClick。`.controls[data-empty]` 的
-            opacity 只是让人看出来，不承担拦截。
+            视频正下方只有跟读控制（字幕就绪后才有）。播放键和进度条用的是视频上的
+            YouTube 原生控件——字幕还没好时，用户就用它先看一遍。
           */}
-          {/*
-            跟读控制**紧贴在视频下面**（v2.2，原来在右列顶上）。
-            跟读时眼睛在视频和字幕之间来回，手要按的「继续」「重复本句」却在右上角，
-            三处来回看。放到视频正下方之后，"听"和"接下来按什么"在同一处。
-            它排在普通播放条**上面**：开着跟读时，要用的是它，不是进度条。
-          */}
-          <ShadowControls />
-
-          <PlayerControls />
-
+          {captionsReady && <ShadowControls />}
 
           {/*
-            自检条留在中列最底下——它是排查用的，不进设计稿的视觉范围，
-            但**必须留在 DOM 里**（skeleton.spec 有三条用例盯着它）。
+            字幕还在抓：视频下面先放一句话占住跟读控制的位置（设计稿 Loading），
+            免得用户以为这一屏就长这样。只在两件事都成立时说——视频真的能播、字幕真的还在路上；
+            字幕抓失败了右栏自己会说，这里不再许诺"准备好之后"。
           */}
-          <SelfCheck onReady={onCheckReady} />
+          {!atHome && captionsStatus === 'loading' && playerReady && (
+            <p className="ep-play-note" data-testid="loading-note">
+              视频已经可以播放。字幕准备好之后，这里会出现跟读的按钮。
+            </p>
+          )}
         </div>
 
-        {/*
-          右列：字幕列。固定 460px、不做拖拽调宽（§7.2）。
-
-          这一步只把跟读条、遮盖控件、全文整体搬进来，**它们内部还是旧样子**
-          （跟读卡片、遮盖分段控件、「更多…」浮层是下一步的事）。
-          所以这一列现在看起来挤，是预期中的中间状态。
-        */}
-        <aside className="transcript-col" data-testid="transcript-col">
+        <aside className="ep-play-side" data-testid="transcript-col">
+          <TranscriptPanel onChangeVideo={resetToIdle} />
           {/*
-            ⚠️ 这三样**没加载视频时也渲染**（交接包 01 号状态）。
-
-            v2-M4 之前是 `{videoId && ...}`，于是没视频时整个右列是一片空白——
-            用户看不出这一列是干什么的，也看不出"加载之后会有什么"。
-            现在它们各自有空状态：卡片说"加载视频后可以开启跟读"、
-            遮盖那一行置灰、字幕区正中告诉你这里会显示什么。
+            手动查词在字幕栏最底下、提示小字的下面（设计稿里没有单独画它，保留功能）。
+            搜索框里查到的结果用同一张卡片，显示在输入框上方。
           */}
-          <div className="transcript-tools">
-            <MaskControls />
-          </div>
-          <TranscriptPanel />
-          {/*
-            查词在字幕列的底部（v2.2，原来在中列最底下）。
-            划词发生在这一列，结果也在这一列：原来结果出现在另一列的最下面，
-            排在视频、播放条之后，1440×880 的窗口里「收藏」按钮在可视区域之外。
-            它自己限高、自己滚，查词结果再长也不会把字幕挤没。
-            搜索框在卡片**上面**：它是"发起一次查词"的入口，卡片是结果。
-          */}
-          <div className="lookup-dock" data-testid="lookup-dock">
-            <DictSearch />
-            <LookupCard />
-          </div>
+          {captionsReady && (
+            <div className="ep-dock" data-testid="lookup-dock">
+              <LookupCard docked />
+              <DictSearch />
+            </div>
+          )}
         </aside>
       </div>
     </main>

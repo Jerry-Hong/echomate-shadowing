@@ -6,12 +6,18 @@ import {
   PUNCTUATED_CAPTIONS_FIXTURE,
   expect,
   readDb,
+  clickWord,
+  playToEndOf,
   selectFirstWord,
   selectSentence,
   selectText,
   shoot,
   test,
   writeDb,
+  fillUrl,
+  openTranscriptInfo,
+  closeTranscriptInfo,
+  positionMs,
 } from './fixtures'
 
 /**
@@ -39,7 +45,6 @@ async function aiExplain(
   page: import('@playwright/test').Page,
   settle: 'done' | 'error' | 'cancelled' | 'none' = 'done',
 ) {
-  await page.getByTestId('lookup-trigger').click()
   // 词典那一步先到位，卡片才会显示出 AI 按钮
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
@@ -110,7 +115,7 @@ function stampStoredText(userDataDir: string, stamp: string): void {
 
 /** 抓到字幕、全文视图出来为止 */
 async function loadTranscript(page: import('@playwright/test').Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 }
@@ -285,7 +290,8 @@ test.describe('查词 · 选区差一点也要认得出来', () => {
 
     const full = 'I never graduated from college.'
     expect(await selectText(window, full)).toBe(full)
-    await expect(window.getByTestId('lookup-trigger')).toHaveAttribute('data-kind', 'sentence')
+    // 类型在卡片出来的那一刻就判好了（不用等讲解）
+    await expect(window.getByTestId('lookup-term')).toHaveAttribute('data-kind', 'sentence')
     await aiExplain(window)
     await expect(window.getByTestId('lookup-kind')).toHaveText('句子')
     await expectShownTextIsStored(window, userDataDir)
@@ -295,7 +301,7 @@ test.describe('查词 · 选区差一点也要认得出来', () => {
 
     // 这次少框了句号 → 判成词组，是另一条
     await selectText(window, 'I never graduated from college')
-    await expect(window.getByTestId('lookup-trigger')).toHaveAttribute('data-kind', 'phrase')
+    await expect(window.getByTestId('lookup-term')).toHaveAttribute('data-kind', 'phrase')
     await aiExplain(window)
     await expect(window.getByTestId('lookup-kind')).toHaveText('词组')
 
@@ -375,20 +381,434 @@ test.describe('查词 · 句子', () => {
   })
 })
 
+/**
+ * 查词的样子和位置（v2.2，设计稿 Lookup）。
+ *
+ * 单击一个词就查，没有中间那个「查『xxx』」气泡；结果是一张**紧贴在那一句下面**的卡片；
+ * 被查的词蓝底白字。这一组用真的鼠标点击 / 拖动，量真实的位置和颜色。
+ */
+test.describe('查词 · 单击即查，卡片贴着那一句', () => {
+  test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
+
+  /** 「I never graduated from college.」这一句：下面拖选的几条都在它里面量 */
+  const COLLEGE = 'I never graduated from college.'
+
+  /**
+   * 某一段文字在屏幕上的矩形（取它的第一行）。
+   * 给了 `sentence` 就只在那一句里找——同一个词（from）别的句子里也有。
+   */
+  async function wordRect(page: import('@playwright/test').Page, word: string, sentence?: string) {
+    return page.evaluate(
+      ([w, within]) => {
+        const body = document.querySelector('[data-testid="transcript-body"]')!
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+        let node: Node | null
+        while ((node = walker.nextNode())) {
+          if (!node.parentElement?.closest('[data-testid="sentence-text"]')) continue
+          const text = node.textContent ?? ''
+          if (within && !text.includes(within)) continue
+          const idx = text.indexOf(w)
+          if (idx < 0) continue
+          const range = document.createRange()
+          range.setStart(node, idx)
+          range.setEnd(node, idx + w.length)
+          const r = range.getClientRects()[0]
+          return { left: r.left, right: r.right, y: r.top + r.height / 2 }
+        }
+        throw new Error(`找不到 ${w}`)
+      },
+      [word, sentence ?? ''],
+    )
+  }
+
+  test('单击一个词：直接出卡片，没有中间那一步；被点的词蓝底白字', async ({ window }) => {
+    await loadTranscript(window)
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+
+    expect(await clickWord(window, 'graduated')).toBe('graduated')
+
+    await expect(window.getByTestId('lookup-trigger')).toHaveCount(0)
+    await expect(window.getByTestId('lookup-kind')).toHaveText('单词')
+
+    // 被查的词：只标它一个，蓝底白字（全应用唯一的蓝色）
+    const hit = window.getByTestId('lookup-hit')
+    await expect(hit).toHaveCount(1)
+    await expect(hit).toHaveText('graduated')
+    expect(
+      await hit.evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return [cs.backgroundColor, cs.color]
+      }),
+    ).toEqual(['rgb(26, 86, 196)', 'rgb(255, 255, 255)'])
+    // 标出来不改这一句的原文
+    await expect(
+      window.locator('[data-testid="sentence"]:has([data-testid="lookup-hit"]) [data-testid="sentence-text"]'),
+    ).toHaveText('I never graduated from college.')
+  })
+
+  test('卡片紧贴在被查的那一句下面，在字幕流里，墨色 1px 边框', async ({ window }) => {
+    await loadTranscript(window)
+    await clickWord(window, 'graduated')
+
+    const card = window.getByTestId('lookup-card')
+    await expect(card).toHaveAttribute('data-docked', 'false')
+    // DOM 上：卡片的前一个兄弟就是那一句，后一个兄弟是下一句
+    const around = await card.evaluate((el) => [
+      el.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent,
+      (el.nextElementSibling as HTMLElement | null)?.dataset.testid,
+      (el.parentElement as HTMLElement).dataset.testid,
+    ])
+    expect(around).toEqual(['I never graduated from college.', 'sentence', 'transcript-body'])
+
+    // 屏幕上：就在那一句的正下方，中间只隔几个像素
+    // 两个矩形在同一刻量：卡片出来时列表可能还在平滑滚动，分两次量会差出几个像素
+    const gap = await card.evaluate((el) => {
+      const row = el.previousElementSibling!.getBoundingClientRect()
+      return el.getBoundingClientRect().top - row.bottom
+    })
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThan(12)
+
+    expect(
+      await card.evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`
+      }),
+    ).toBe('1px solid rgb(18, 18, 18)')
+
+    // 整张卡片都在字幕栏的可视区里：「收藏」不会在窗口外面
+    const col = (await window.getByTestId('transcript-col').boundingBox())!
+    const save = (await window.getByTestId('lookup-save').boundingBox())!
+    expect(save.y + save.height).toBeLessThanOrEqual(col.y + col.height)
+  })
+
+  test('卡片的标题行和按钮：单词 24px 衬线、朗读、类型、关闭；「收藏到生词本」是主要按钮', async ({
+    window,
+  }) => {
+    await loadTranscript(window)
+    await clickWord(window, 'graduated')
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+
+    const term = window.getByTestId('lookup-term')
+    await expect(term).toHaveText('graduated')
+    expect(await term.evaluate((el) => getComputedStyle(el).fontSize)).toBe('24px')
+    await expect(window.getByTestId('lookup-card').getByRole('button', { name: '朗读 graduated' })).toBeVisible()
+    await expect(window.getByTestId('lookup-close')).toHaveAttribute('aria-label', '关闭')
+
+    const bg = (id: string) =>
+      window.getByTestId(id).evaluate((el) => getComputedStyle(el).backgroundColor)
+    await expect(window.getByTestId('lookup-save')).toHaveText('收藏到生词本')
+    expect(await bg('lookup-save')).toBe('rgb(18, 18, 18)')
+    await expect(window.getByTestId('lookup-ai')).toHaveText('AI 讲解')
+    expect(await bg('lookup-ai')).toBe('rgb(255, 255, 255)')
+    // 卡片里只有一个主要按钮
+    await expect(window.locator('[data-testid="lookup-card"] button.primary')).toHaveCount(1)
+
+    // 原句就在卡片正上方，卡片里不再重复一遍
+    await expect(window.getByTestId('lookup-context')).toHaveCount(0)
+  })
+
+  test.describe('配了 API key', () => {
+    test.use({ llmKeyInEnv: true })
+
+    test('不提"要先配置 AI 服务"', async ({ window }) => {
+      await loadTranscript(window)
+      await clickWord(window, 'graduated')
+      await expect(window.getByTestId('lookup-ai')).toBeVisible()
+      // 问设置是异步的：等它问完（卡片上挂着结果）再断言没有那句话
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-ai-configured', 'true')
+      await expect(window.getByTestId('lookup-ai-hint')).toHaveCount(0)
+    })
+  })
+
+  /**
+   * 拖选**按整词对齐**（用户原话：「滑词的时候一次就滑一个词，不会滑到一个词中间的几个字母」）。
+   * 这几条都是真的按下、移动、松开鼠标，落点故意选在词的中间。
+   */
+  test('从一个词的中间按下，拖到另一个词的中间松开：查到的是完整的词组', async ({ window }) => {
+    await loadTranscript(window)
+    const from = await wordRect(window, 'graduated', COLLEGE)
+    const to = await wordRect(window, 'from', COLLEGE)
+    const mid = (r: { left: number; right: number }) => (r.left + r.right) / 2
+
+    await window.mouse.move(mid(from), from.y)
+    await window.mouse.down()
+    // 按下那一刻：起点已经贴到这个词的开头，整个词亮起来
+    await expect(window.getByTestId('lookup-hit')).toHaveText('graduated')
+
+    // 拖到两个词之间的空隙里：还是只有前一个词，不多带半个
+    await window.mouse.move((from.right + to.left) / 2, from.y, { steps: 3 })
+    await expect(window.getByTestId('lookup-hit')).toHaveText('graduated')
+
+    // 刚碰到下一个词的头一两个像素：这个词整个进来（高亮一次跳一个词）
+    await window.mouse.move(to.left + 2, to.y)
+    await expect(window.getByTestId('lookup-hit')).toHaveText('graduated from')
+    await window.mouse.move(mid(to), to.y, { steps: 3 })
+    await expect(window.getByTestId('lookup-hit')).toHaveText('graduated from')
+
+    // 高亮是应用自己画的，没有浏览器的原生选区（它会停在词的中间）
+    expect(await window.evaluate(() => globalThis.getSelection()?.toString() ?? '')).toBe('')
+    // 还没松手：不查
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+
+    await window.mouse.up()
+
+    await expect(window.getByTestId('lookup-term')).toHaveText('graduated from')
+    await expect(window.getByTestId('lookup-kind')).toHaveText('词组')
+    await expect(window.getByTestId('lookup-hit')).toHaveCount(1)
+    await expect(window.getByTestId('lookup-hit')).toHaveText('graduated from')
+    await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+    // 画高亮不改这一句的原文
+    await expect(
+      window.locator('[data-testid="sentence"]:has([data-testid="lookup-hit"]) [data-testid="sentence-text"]'),
+    ).toHaveText('I never graduated from college.')
+  })
+
+  test('往回拖也一样按整词对齐', async ({ window }) => {
+    await loadTranscript(window)
+    const from = await wordRect(window, 'college', COLLEGE)
+    const to = await wordRect(window, 'graduated', COLLEGE)
+
+    await window.mouse.move(from.left + 3, from.y)
+    await window.mouse.down()
+    await window.mouse.move(to.right - 3, to.y, { steps: 6 })
+    await window.mouse.up()
+
+    await expect(window.getByTestId('lookup-term')).toHaveText('graduated from college')
+    await expect(window.getByTestId('lookup-hit')).toHaveText('graduated from college')
+  })
+
+  test('拖出了这一句：选区停在这一句的句尾，句末的标点不进选区', async ({ window }) => {
+    await loadTranscript(window)
+    const from = await wordRect(window, 'graduated', COLLEGE)
+    const row = window.locator('[data-testid="sentence"]', { hasText: COLLEGE })
+    const next = (await row.locator('xpath=following-sibling::*[@data-testid="sentence"][1]').boundingBox())!
+
+    await window.mouse.move((from.left + from.right) / 2, from.y)
+    await window.mouse.down()
+    // 一路拖到下一句的正中间
+    await window.mouse.move(next.x + next.width / 2, next.y + next.height / 2, { steps: 8 })
+    await expect(window.getByTestId('lookup-hit')).toHaveText('graduated from college')
+    await window.mouse.up()
+
+    await expect(window.getByTestId('lookup-term')).toHaveText('graduated from college')
+    await expect(window.getByTestId('lookup-kind')).toHaveText('词组')
+    // 只有按下时的那一句里有高亮，卡片也贴在那一句下面
+    await expect(window.getByTestId('lookup-hit')).toHaveCount(1)
+    const above = await window
+      .getByTestId('lookup-card')
+      .evaluate((el) => el.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent)
+    expect(above).toBe('I never graduated from college.')
+  })
+
+  test('带撇号的词算一个词：点在撇号后面那一半上，查到的是整个词', async ({ window }) => {
+    await loadTranscript(window)
+    // 找到 else's 里撇号后面那个 s 的位置
+    const whole = await wordRect(window, "else's")
+    const tail = await wordRect(window, "'s")
+    expect(tail.left).toBeGreaterThan(whole.left)
+
+    await window.mouse.click(tail.right - 2, tail.y)
+    await expect(window.getByTestId('lookup-term')).toHaveText("else's")
+    await expect(window.getByTestId('lookup-hit')).toHaveText("else's")
+    await window.getByTestId('lookup-close').click()
+
+    // 拖选时也一样：从它前一个词拖到撇号前面那一半，整个 else's 进来
+    const text = (await window
+      .locator('[data-testid="sentence-text"]', { hasText: "else's" })
+      .first()
+      .textContent())!
+    const before = /([\p{L}\p{N}]+)\s+else's/u.exec(text)![1]
+    const prev = await wordRect(window, `${before} else's`)
+    await window.mouse.move(prev.left + 2, prev.y)
+    await window.mouse.down()
+    await window.mouse.move(whole.left + 3, whole.y, { steps: 4 })
+    await window.mouse.up()
+    await expect(window.getByTestId('lookup-term')).toHaveText(`${before} else's`)
+  })
+
+  test('把一句的词从头拖到尾：就是这一句，连句末标点一起，判成句子', async ({ window }) => {
+    await loadTranscript(window)
+    const first = await wordRect(window, 'I never', COLLEGE)
+    const last = await wordRect(window, 'college', COLLEGE)
+
+    await window.mouse.move(first.left + 1, first.y)
+    await window.mouse.down()
+    await window.mouse.move(last.right - 2, last.y, { steps: 6 })
+    await window.mouse.up()
+
+    await expect(window.getByTestId('lookup-term')).toHaveText('I never graduated from college.')
+    await expect(window.getByTestId('lookup-kind')).toHaveText('句子')
+  })
+
+  /**
+   * 双击一句 = 跳到这一句并从头播放（用户原话：「点击播放我希望改成双击，
+   * 避免出现滑词的时候跳转播放」）。
+   */
+  test('双击一句：当前句切到这一句并从头播放，没有查词卡片留下', async ({ window }) => {
+    await loadTranscript(window)
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '0')
+
+    const row = window.locator('[data-testid="sentence"]', { hasText: 'I never graduated from college.' })
+    const index = Number(await row.getAttribute('data-index'))
+    expect(index).toBeGreaterThan(0)
+    const start = Number(await row.getAttribute('data-start-ms'))
+    const end = Number(await row.getAttribute('data-end-ms'))
+
+    // 双击落在一个词上：第一下会先把它查出来
+    const word = await wordRect(window, 'graduated')
+    await window.mouse.dblclick((word.left + word.right) / 2, word.y)
+
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', String(index))
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-paused', 'false')
+    await expect(row).toHaveAttribute('data-active', 'true')
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
+    // 是从这一句的开头播的
+    const at = Number(await window.getByTestId('player-status').getAttribute('data-current-ms'))
+    expect(at).toBeGreaterThanOrEqual(start)
+    expect(at).toBeLessThan(Math.min(end, start + 2500))
+
+    // 第一下弹出的卡片收掉了，词上也没有蓝底；也没有被浏览器选中一个词
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+    await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
+    expect(await window.evaluate(() => globalThis.getSelection()?.toString() ?? '')).toBe('')
+    // 稍等一会儿也不会再冒出来（第二下没有又查一次）
+    await window.waitForTimeout(400)
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+  })
+
+  test('单击一个词是立刻查的，不等"会不会是双击"；单击不触发播放', async ({ window }) => {
+    await loadTranscript(window)
+    const word = await wordRect(window, 'graduated')
+
+    await window.mouse.move((word.left + word.right) / 2, word.y)
+    await window.mouse.down()
+    await window.mouse.up()
+    // 远小于双击的间隔（约 500ms）就已经出来了
+    await expect(window.getByTestId('lookup-card')).toBeVisible({ timeout: 250 })
+
+    // 过了双击的间隔：视频没动，当前句也没换
+    await window.waitForTimeout(700)
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '0')
+    await expect(window.getByTestId('player-status')).not.toHaveAttribute('data-status', 'playing')
+    expect(Number(await window.getByTestId('player-status').getAttribute('data-current-ms'))).toBe(0)
+    await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+  })
+
+  test('拖选不触发播放；字幕栏底部写着三种操作', async ({ window }) => {
+    await loadTranscript(window)
+    const from = await wordRect(window, 'graduated', COLLEGE)
+    const to = await wordRect(window, 'college', COLLEGE)
+    await window.mouse.move(from.left + 4, from.y)
+    await window.mouse.down()
+    await window.mouse.move(to.left + 4, to.y, { steps: 5 })
+    await window.mouse.up()
+
+    await expect(window.getByTestId('lookup-term')).toHaveText('graduated from college')
+    await window.waitForTimeout(600)
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '0')
+    await expect(window.getByTestId('player-status')).not.toHaveAttribute('data-status', 'playing')
+
+    await expect(window.getByTestId('transcript-foot')).toHaveText(
+      '点一个词查词典，拖选查词组，双击一句从这句播放。鼠标移到某一句上，句尾会出现重播按钮。',
+    )
+  })
+
+  test('再点另一句里的词：卡片挪到那一句下面，始终只有一张', async ({ window }) => {
+    await loadTranscript(window)
+    await clickWord(window, 'graduated')
+    await clickWord(window, 'hungry')
+
+    await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+    await expect(window.getByTestId('lookup-term')).toHaveText('hungry')
+    await expect(window.getByTestId('lookup-hit')).toHaveText('hungry')
+    const above = await window
+      .getByTestId('lookup-card')
+      .evaluate((el) => el.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent)
+    expect(above).toBe('Stay hungry. Stay foolish.')
+  })
+
+  test('点在句子旁边的空白上不查；点句子不重播、不换句', async ({ window }) => {
+    await loadTranscript(window)
+    const row = window.locator('[data-testid="sentence"]', { hasText: 'I never graduated from college.' })
+    const box = (await row.boundingBox())!
+    const text = (await row.getByTestId('sentence-text').boundingBox())!
+    expect(text.x - box.x, '这一行左边没有留白，这条用例点不到空白处').toBeGreaterThan(6)
+
+    await window.mouse.click(box.x + 3, box.y + box.height / 2)
+    await window.waitForTimeout(300)
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+
+    // 点词：查了，但跟读还停在原来那一句上，视频没被带走
+    await clickWord(window, 'graduated')
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '0')
+    await expect(window.getByTestId('player-status')).not.toHaveAttribute('data-status', 'playing')
+  })
+
+  test('关闭按钮和 Esc 都能关；关掉之后词上的蓝底也没了', async ({ window }) => {
+    await loadTranscript(window)
+
+    await clickWord(window, 'graduated')
+    await window.getByTestId('lookup-close').click()
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+    await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
+
+    await clickWord(window, 'graduated')
+    await window.keyboard.press('Escape')
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+    await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
+  })
+
+  test('轮到用户时开着卡片：状态行说「查完词再读也行，不会催你」', async ({ window }) => {
+    await loadTranscript(window)
+    await playToEndOf(window, 1)
+    await expect(window.getByTestId('shadow-sub')).toHaveText('跟着读一遍')
+
+    await clickWord(window, 'graduated')
+    await expect(window.getByTestId('shadow-sub')).toHaveText('查完词再读也行，不会催你')
+    // 查词不动跟读：还停在这一句上等用户
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-paused', 'true')
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '1')
+
+    await window.getByTestId('lookup-close').click()
+    await expect(window.getByTestId('shadow-sub')).toHaveText('跟着读一遍')
+  })
+
+  test.describe('没配置 AI 服务', () => {
+    test.use({ llmConfigured: false })
+
+    test('按钮下面直说「AI 讲解要先配置 AI 服务」，「去设置」打开设置', async ({ window }) => {
+      await loadTranscript(window)
+      await clickWord(window, 'graduated')
+
+      const hint = window.getByTestId('lookup-ai-hint')
+      await expect(hint).toHaveText('AI 讲解要先配置 AI 服务。去设置')
+      // 词典和收藏不受影响
+      await expect(window.getByTestId('lookup-save')).toBeEnabled()
+
+      await window.getByTestId('lookup-ai-settings').click()
+      await expect(window.getByTestId('settings-panel')).toBeVisible()
+    })
+  })
+})
+
 test.describe('查词 · 与播放的关系', () => {
   test('划词时不触发回切——选中一个词，视频不能自己跳走', async ({ window }) => {
     await loadTranscript(window)
     // 先关掉跟随播放：自动滚动会让文字一直在动，双击选不稳。
     // 这测的是"划词不回切"，不是滚动，所以把滚动这个变量去掉。
+    await openTranscriptInfo(window)
     await window.getByTestId('follow-toggle').click()
     await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'false')
+    await closeTranscriptInfo(window)
 
-    await window.getByTestId('play-toggle').click()
+    await window.getByTestId('shadow-continue').click()
     await window.waitForTimeout(400)
 
-    const before = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
+    const before = await positionMs(window)
     await selectFirstWord(window, 3)
-    const after = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
+    const after = await positionMs(window)
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '0')
 
     // 第 3 句起点在 10 秒开外，真回切了这里会是个很大的负跳变
     expect(after).toBeGreaterThanOrEqual(before - 500)
@@ -593,7 +1013,6 @@ test.describe('查词 · 词典优先', () => {
     await loadTranscript(window)
 
     await selectText(window, 'college')
-    await window.getByTestId('lookup-trigger').click()
 
     const card = window.getByTestId('lookup-card')
     await expect(card).toHaveAttribute('data-status', 'ready')
@@ -619,7 +1038,6 @@ test.describe('查词 · 词典优先', () => {
   test('变形的词靠词形还原查到原型', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'stories')
-    await window.getByTestId('lookup-trigger').click()
 
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     /*
@@ -640,7 +1058,6 @@ test.describe('查词 · 词典优先', () => {
   test('句首大写的词靠四种大小写查到', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'Today')
-    await window.getByTestId('lookup-trigger').click()
 
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'case')
@@ -664,7 +1081,6 @@ test.describe('查词 · 词典优先', () => {
   test('多行释义按行显示，界面上一个字面 \\n 都没有', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'trust')
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     // trust 有 5 行释义（n. / a. / vt. / vi. / [计]）
@@ -692,7 +1108,7 @@ test.describe('查词 · 词典优先', () => {
     await loadTranscript(window)
     // 字幕里没有 saw，用搜索框查 —— 这也顺带验了搜索框走的是同一条路
     await window.getByTestId('dict-search-input').fill('saw')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     // 主答案还是用户查的那个词（词头和标题一样，所以不重复印）
@@ -719,7 +1135,7 @@ test.describe('查词 · 词典优先', () => {
   test('弯撇号的词：查得到，音标也照常显示', async ({ window }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('it’s')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'exact')
@@ -731,23 +1147,45 @@ test.describe('查词 · 词典优先', () => {
   test('词形还原命中时不出现「也可能是」那一块', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'stories')
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'lemma')
     await expect(window.getByTestId('dict-also')).toHaveCount(0)
   })
 
   test('搜索框：字幕里没有的词也能查，结果就在同一张卡片里', async ({ window }) => {
     await loadTranscript(window)
-    // 空输入时按钮是禁用的
-    await expect(window.getByTestId('dict-search-go')).toBeDisabled()
+    const input = window.getByTestId('dict-search-input')
 
-    await window.getByTestId('dict-search-input').fill('serendipity')
-    await expect(window.getByTestId('dict-search-go')).toBeEnabled()
-    await window.getByTestId('dict-search-go').click()
+    // 它在字幕栏最底下、提示小字的下面，是一条只有底线的输入框，没有按钮
+    const foot = (await window.getByTestId('transcript-foot').boundingBox())!
+    const box = (await input.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(foot.y + foot.height - 1)
+    const col = (await window.getByTestId('transcript-col').boundingBox())!
+    expect(col.y + col.height - (box.y + box.height)).toBeLessThan(40)
+    expect(
+      await input.evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return [cs.borderTopWidth, cs.borderLeftWidth, cs.borderRightWidth, cs.borderBottomWidth]
+      }),
+    ).toEqual(['0px', '0px', '0px', '1px'])
+    await expect(window.locator('[data-testid="dict-search"] button')).toHaveCount(0)
 
-    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    // 空输入回车：什么都不发生
+    await input.press('Enter')
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+
+    await input.fill('serendipity')
+    await input.press('Enter')
+
+    const card = window.getByTestId('lookup-card')
+    await expect(card).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('lookup-term')).toHaveText('serendipity')
     await expect(window.getByTestId('dict-translation').first()).not.toBeEmpty()
+    // 结果用的是同一张卡片，显示在输入框**上方**（不贴在任何一句下面）
+    await expect(card).toHaveAttribute('data-docked', 'true')
+    const cardBox = (await card.boundingBox())!
+    const after = (await input.boundingBox())!
+    expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(after.y + 1)
+    await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
     // 搜索框里的词不来自任何一句字幕，所以不该显示「原句」
     await expect(window.getByTestId('lookup-context')).toHaveCount(0)
   })
@@ -803,7 +1241,6 @@ test.describe('查词 · 词典优先', () => {
     test('词形还原命中时读的是 stories，不是 story', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, 'stories')
-      await window.getByTestId('lookup-trigger').click()
       await window.getByTestId('speak').click()
 
       expect((await spoken(window)).map((s) => s.text)).toEqual(['stories'])
@@ -812,7 +1249,7 @@ test.describe('查词 · 词典优先', () => {
     test('缩写读原样 gonna，不读展开式', async ({ window }) => {
       await loadTranscript(window)
       await window.getByTestId('dict-search-input').fill('gonna')
-      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('dict-search-input').press('Enter')
       await window.getByTestId('speak').click()
 
       expect((await spoken(window)).map((s) => s.text)).toEqual(['gonna'])
@@ -822,7 +1259,6 @@ test.describe('查词 · 词典优先', () => {
     test('词典里查不到的词也能朗读', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, "else's")
-      await window.getByTestId('lookup-trigger').click()
       await expect(window.getByTestId('dict-miss')).toBeVisible()
       await window.getByTestId('speak').click()
 
@@ -832,7 +1268,6 @@ test.describe('查词 · 词典优先', () => {
     test('整句也能朗读', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, 'I never graduated from college.')
-      await window.getByTestId('lookup-trigger').click()
       await window.getByTestId('speak').click()
 
       expect((await spoken(window)).map((s) => s.text)).toEqual(['I never graduated from college.'])
@@ -846,7 +1281,7 @@ test.describe('查词 · 词典优先', () => {
     test('弯撇号的词读出来是直撇号形式', async ({ window }) => {
       await loadTranscript(window)
       await window.getByTestId('dict-search-input').fill('it’s')
-      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('dict-search-input').press('Enter')
       await window.getByTestId('speak').click()
 
       expect((await spoken(window)).map((s) => s.text)).toEqual(["it's"])
@@ -863,7 +1298,7 @@ test.describe('查词 · 词典优先', () => {
     test('词组里的弯撇号也要归一（这条路不经过 dict-service）', async ({ window }) => {
       await loadTranscript(window)
       await window.getByTestId('dict-search-input').fill('it’s fine')
-      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('dict-search-input').press('Enter')
       await expect(window.getByTestId('dict-miss')).toBeVisible()
       await window.getByTestId('speak').click()
 
@@ -956,7 +1391,6 @@ test.describe('查词 · 词典优先', () => {
 
       await loadTranscript(window)
       await selectText(window, 'college')
-      await window.getByTestId('lookup-trigger').click()
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
       const speak = window.getByTestId('speak')
       await expect(speak).not.toContainText('真人发音')
@@ -982,7 +1416,6 @@ test.describe('查词 · 词典优先', () => {
   test('查不到时给的是引导，不是错误态', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, "else's")
-    await window.getByTestId('lookup-trigger').click()
 
     const card = window.getByTestId('lookup-card')
     // 不是 error：查不到是正常的下一步
@@ -1013,7 +1446,6 @@ test.describe('查词 · 词典优先', () => {
     test('词典照常完整可用；阳性对照 —— 点 AI 解词才提示去设置页', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, 'college')
-      await window.getByTestId('lookup-trigger').click()
 
       // 没 key 也有完整的词典内容
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
@@ -1049,7 +1481,6 @@ test.describe('查词 · 词典优先', () => {
   test('纯词典结果也能收藏，复习时显示词典内容（PRD §9.3）', async ({ window, userDataDir }) => {
     await loadTranscript(window)
     await selectText(window, 'college')
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     await window.getByTestId('lookup-save').click()
@@ -1084,7 +1515,7 @@ test.describe('查词 · 词典优先', () => {
   test('gonna：给展开式和一句说明，不列 going / to 的释义', async ({ window }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('gonna')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     await expect(window.getByTestId('dict-expanded')).toContainText('gonna = going to')
@@ -1101,7 +1532,6 @@ test.describe('查词 · 词典优先', () => {
   test('整句：不查词典，而且没有 AI 讲解时不给收藏', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'I never graduated from college.')
-    await window.getByTestId('lookup-trigger').click()
 
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('dict-block')).toHaveCount(0)
@@ -1124,7 +1554,6 @@ test.describe('查词 · 词典优先', () => {
     test('卡片照常打开、AI 入口照常可用', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, 'college')
-      await window.getByTestId('lookup-trigger').click()
 
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
       await expect(window.getByTestId('dict-miss')).toBeVisible()

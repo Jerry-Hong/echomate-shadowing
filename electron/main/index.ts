@@ -244,6 +244,8 @@ function createWindow(): void {
       additionalArguments: [
         ...(process.env.SHADOW_FAKE_PLAYER === '1' ? ['--shadow-fake-player'] : []),
         ...(app.isPackaged ? ['--shadow-packaged'] : []),
+        // 网络闸开着（离线测试）：首屏推荐视频的缩略图不许真的去取，见 preload 的 noNetwork
+        ...(process.env.SHADOW_NO_NETWORK === '1' ? ['--shadow-no-network'] : []),
       ],
     },
   })
@@ -322,10 +324,10 @@ function createWindow(): void {
 }
 
 /**
- * 麦克风权限（v1 VAD）。
+ * 麦克风权限（跟读录音）。
  *
  * Electron 默认**拒绝**渲染进程的所有权限请求，而且是**静默**拒绝：
- * `getUserMedia` 直接 reject，界面上什么都看不到，很容易误判成"VAD 挂了"。
+ * `getUserMedia` 直接 reject，界面上什么都看不到，很容易误判成"录音功能挂了"。
  *
  * 只放行 `media`，其余一律拒绝——白名单而不是黑名单：
  * 将来 Electron 加了新权限类型，默认不会被顺手放进来。

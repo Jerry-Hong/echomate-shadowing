@@ -173,7 +173,7 @@ test.describe('设置页是独立页面', () => {
    */
   test('进设置时跟读页隐藏但不卸载：播放器还在，回来接着播', async ({ window }) => {
     await open(window)
-    await window.getByTestId('play-toggle').click()
+    await window.getByTestId('shadow-continue').click()
     await expect(window.locator('[data-testid="player-status"][data-status="playing"]')).toBeVisible()
     await expect.poll(() => positionMs(window)).toBeGreaterThan(500)
 

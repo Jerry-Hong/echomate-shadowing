@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { formatBytes, isRecordFull, RECORD_MAX_BYTES_LABEL } from '@shared/record-config'
-import { usePlayerStore } from '../store/player'
 import { useRecordingStore } from '../store/recording'
 
 /**
@@ -16,7 +15,7 @@ import { useRecordingStore } from '../store/recording'
  * ## 「取消」之后还剩什么
  *
  * 只关掉这条提示条。**不保存这件事照旧**（§6.7 的硬上限），而且跟读栏那个
- * 徽标会一直写着"录音已暂停：空间已满"（PlayerControls）——
+ * 徽标会一直写着"录音已暂停：空间已满"（ShadowControls）——
  * §6.7 第 5 条明说了：不能让用户以为还在录、实际什么也没存。
  * 所以这里一个"要不要继续录"的开关都没有，关掉就只是关掉。
  *
@@ -34,14 +33,6 @@ import { useRecordingStore } from '../store/recording'
  * 两处删的是同一份东西（走同一条 `recording:clear`）。
  */
 export function RecordLimitNotice() {
-  /**
-   * ⚠️ 判据里有 `record.enabled`：录音关着的人不该看到这条。
-   *
-   * 他的磁盘上可能确实躺着 600MB 的旧录音（上限 500MB），但**没有任何东西
-   * 正在被拒**——这时候横一条"需要清理后才能继续录音"是纯噪音，
-   * 而且会把他推去删掉自己还想留着的录音。真要清理，设置页一直都在。
-   */
-  const enabled = usePlayerStore((s) => s.record.enabled)
   const usage = useRecordingStore((s) => s.usage)
   const dismissed = useRecordingStore((s) => s.noticeDismissed)
   const confirming = useRecordingStore((s) => s.confirming)
@@ -80,7 +71,7 @@ export function RecordLimitNotice() {
 
   return (
     <>
-      {enabled && full && !dismissed && (
+      {full && !dismissed && (
         <div className="record-limit notice" data-testid="record-limit-notice" role="status">
           {/*
             开头这一截用警示色加粗（交接包 3）：提示条是左对齐的一长串，

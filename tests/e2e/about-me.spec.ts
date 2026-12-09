@@ -5,7 +5,7 @@ import {
   ABOUT_ME_PLACEHOLDER,
   ABOUT_ME_PRIVACY,
 } from '@shared/about-me'
-import { PUNCTUATED_CAPTIONS_FIXTURE, expect, readDb, selectText, test } from './fixtures'
+import { PUNCTUATED_CAPTIONS_FIXTURE, expect, readDb, selectText, test, fillUrl } from './fixtures'
 
 /**
  * 「关于我」（v2.1-M4-4，TDD §7.2）。
@@ -43,11 +43,10 @@ async function closeSettings(page: Page) {
 }
 
 async function explainCollege(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
   await selectText(page, 'college')
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   await expect(page.getByTestId('explain')).toHaveAttribute('data-status', 'done', {

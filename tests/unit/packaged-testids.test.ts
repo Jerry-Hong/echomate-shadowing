@@ -82,7 +82,7 @@ for (const file of walk(resolve(ROOT, 'tests/packaged'), ['.ts'])) {
  * 两种写法都算"定义"：
  *   · `data-testid="x"` / `data-testid={'x'}` —— 原样写在元素上
  *   · `testId="x"` / `testId={'x'}`           —— 父组件传 prop，子组件才落成 data-testid
- *     （`PlayerControls` 的开关、`HoverTip`、`SelfCheck` 的每一行都是这个套路，
+ *     （`ShadowControls` 的按钮、`HoverTip`、`SelfCheck` 的每一行都是这个套路，
  *      `shadow-toggle` / `auto-shadow-toggle` / `check-db` 都这么来的）
  */
 const DEFINED_PATTERNS = [

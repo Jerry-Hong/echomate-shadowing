@@ -9,6 +9,7 @@ import {
   test,
   waitReady,
   writeDb,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -111,7 +112,7 @@ async function start(page: Page, userDataDir: string, opts: BulkVocabOptions) {
   seed(userDataDir, opts)
   await page.reload()
   await waitReady(page)
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 }
@@ -125,7 +126,6 @@ async function settled(page: Page) {
 /** 划词 → 点「查词」→ 等卡片和提示都就绪 */
 async function openLookup(page: Page, index = 0) {
   await selectFirstWord(page, index)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await settled(page)
 }
