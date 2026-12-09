@@ -181,6 +181,14 @@ test.describe('只做进场：有动画名，关掉立刻不在', () => {
     expect(await window.getByTestId('settings-backdrop').count()).toBe(0)
   })
 
+  // 菜单栏「设置…」（⌘,）走的是另一条路（主进程推命令），打开的是同一个遮罩，也要淡入
+  test('从菜单打开的设置同样淡入', async ({ app, window }) => {
+    await expect(window.getByTestId('topbar')).toBeVisible()
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('settings')?.click())
+    await expect(window.getByTestId('settings-backdrop')).toBeVisible()
+    expect((await motionOf(window.getByTestId('settings-backdrop'))).animationName).toBe('mo-appear')
+  })
+
   test('说明条（麦克风没拿到）淡入一次', async ({ window }) => {
     await open(window)
     await installFakeMic(window, 'denied')
