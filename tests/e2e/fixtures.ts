@@ -102,6 +102,8 @@ interface Options {
    * false = 一个真正第一次启动的应用：窗口一出来就是引导第 1 屏（onboarding.spec.ts）。
    */
   onboarded: boolean
+  /** 自检条显不显示。默认 true（测试靠它断言）；设 false 就是用户平时看到的样子 */
+  selfCheck: boolean
   /**
    * 是否注入假播放器。默认 true——默认 E2E 必须离线、确定性、快。
    * 真实 YouTube 播放由 @live 测试覆盖（test.use({ fakePlayer: false })）。
@@ -424,6 +426,7 @@ export const test = base.extend<
   Options & { userDataDir: string; fetchLogPath: string; app: ElectronApplication; window: Page }
 >({
   onboarded: [true, { option: true }],
+  selfCheck: [true, { option: true }],
   fakePlayer: [true, { option: true }],
   fixtureCaptions: [CAPTIONS_FIXTURE, { option: true }],
   fakeLlm: ['ok', { option: true }],
@@ -488,6 +491,7 @@ export const test = base.extend<
       seedV20Library,
       dictPath,
       llmConfigured,
+      selfCheck,
       userDataDir,
       fetchLogPath,
     },
@@ -504,6 +508,9 @@ export const test = base.extend<
       SHADOW_PUNCTUATE: punctuate ? '1' : '0',
       NODE_ENV: 'test',
     }
+    // 自检条默认是藏着的；E2E 靠它断言 IPC / 数据库 / 词典，所以默认打开
+    if (selfCheck) env.SHADOW_SELFCHECK = '1'
+    else delete env.SHADOW_SELFCHECK
     // 必须真正不设这个变量，主进程才会走真实实现——设成 '0' 不够，
     // 有些开关只看"有没有设"。@live 测试就靠这条把真实依赖放进来。
     if (fixtureCaptions === null) delete env.SHADOW_FIXTURE_CAPTIONS

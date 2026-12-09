@@ -354,6 +354,14 @@ const api = {
   isPackaged: process.argv.includes('--shadow-packaged'),
 
   /**
+   * 自检条要不要一直显示。默认不显示：它是排查用的验证面，上面是数据库和词典的完整路径，
+   * 对用户没有意义。以前只有打包版藏，开发方式启动时一直挂在页面底部，
+   * 看到的界面就和正式版不一样。启动时设 `SHADOW_SELFCHECK=1` 打开（E2E 默认打开）。
+   * 出问题时它照样现身，不受这个开关影响。和 `isPackaged` 一样走旗标，第一帧就准。
+   */
+  showSelfCheck: process.argv.includes('--shadow-selfcheck'),
+
+  /**
    * 网络闸开着（`SHADOW_NO_NETWORK=1`，离线测试）。
    *
    * 渲染层只有一处会自己发外网请求：首屏推荐视频的缩略图（`<img>` 指向 i.ytimg.com）。

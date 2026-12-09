@@ -696,6 +696,14 @@ h1 {
   display: none;
 }
 
+/*
+  开发方式启动时也默认藏：不藏的话，开发时看到的界面底部永远多出四行路径和版本号，
+  和用户拿到的不一样。排查时用 SHADOW_SELFCHECK=1 打开；出问题时照样现身。
+*/
+.selfcheck[data-show='false']:not([data-degraded='true']) {
+  display: none;
+}
+
 .checks {
   list-style: none;
   margin: 0;
