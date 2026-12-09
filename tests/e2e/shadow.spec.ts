@@ -393,7 +393,8 @@ test.describe('快捷键', () => {
     await open(window)
     await replaySentence(window, 2)
     const b = await bounds(window, 2)
-    await seekTo(window, b.start + 2000)
+    // 这一句正好 2000ms 长：挪到句子中间，别挪到句末（落在句末会被认成拖到了下一句）
+    await seekTo(window, b.start + 300)
 
     await window.keyboard.press('Control+m')
     await window.keyboard.press('Control+ArrowRight')
