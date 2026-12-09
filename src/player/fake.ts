@@ -77,13 +77,8 @@ export class FakeAdapter implements PlayerAdapter {
     this.playingSince = Date.now()
     this.opts.onStatus('playing')
 
-    this.timer = setInterval(() => {
-      if (this.currentMs() >= FAKE_DURATION_MS) {
-        this.positionMs = FAKE_DURATION_MS
-        this.stopClock()
-        this.opts.onStatus('ended')
-      }
-    }, 100)
+    // 没人读位置时也要能播完：定时读一次，到头了由 currentMs() 自己收尾
+    this.timer = setInterval(() => this.currentMs(), 100)
   }
 
   pause(): void {
@@ -99,10 +94,22 @@ export class FakeAdapter implements PlayerAdapter {
     if (this.playingSince !== null) this.playingSince = Date.now()
   }
 
+  /**
+   * **读到"已经到头"的那一刻就报播完，不等定时器。**
+   *
+   * 原先只靠 100ms 的定时器发现到头：这中间位置已经是总长、状态却还是 `'playing'`。
+   * 真实播放器没有这个空档。应用的轮询一旦先于定时器跑到（机器一忙就会），
+   * 看到的是"还在播、已过句末"，于是把最后一句当成普通句末暂停掉，
+   * `'ended'` 永远不来——"句末只比总长早 1ms"那组用例测的就不是它想测的那条路了。
+   */
   currentMs(): number {
     if (this.playingSince === null) return Math.round(this.positionMs)
     const elapsed = Date.now() - this.playingSince
-    return Math.round(Math.min(this.positionMs + elapsed, FAKE_DURATION_MS))
+    if (this.positionMs + elapsed < FAKE_DURATION_MS) return Math.round(this.positionMs + elapsed)
+    this.positionMs = FAKE_DURATION_MS
+    this.stopClock()
+    this.opts.onStatus('ended')
+    return FAKE_DURATION_MS
   }
 
   durationMs(): number {
