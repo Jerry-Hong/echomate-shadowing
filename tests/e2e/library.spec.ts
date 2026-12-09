@@ -206,10 +206,10 @@ test('点勾选框只勾选，不会顺手把视频加载起来', async ({ windo
 
 /**
  * 高亮用的强调色，写死在这里是故意的：它要能抓到"CSS 没生效"。
- * 换主题时这个值要跟着改（v2-M5 从 #58a6ff 改成 #2f6fb8），
+ * 换主题时这个值要跟着改（v2-M5 从 #58a6ff 改成 #2f6fb8，v2.2 报纸式排版改成墨色 #121212），
  * 改成读 CSS 变量就等于用实现验实现，那条断言永远不会红。
  */
-const ACCENT_STRONG = 'rgb(47, 111, 184)'
+const ACCENT_STRONG = 'rgb(18, 18, 18)'
 
 test('正在播的那一个在侧栏里高亮，而且高亮在视觉上真的生效', async ({ window }) => {
   await loadFromUrlBar(window, URL_A)
@@ -227,8 +227,7 @@ test('正在播的那一个在侧栏里高亮，而且高亮在视觉上真的�
   const style = (loc: Locator) =>
     loc.evaluate((el) => {
       const s = getComputedStyle(el)
-      const title = el.querySelector('[data-testid="library-open"]')!
-      return { border: s.borderTopColor, title: getComputedStyle(title).color }
+      return { border: s.borderLeftColor, bg: s.backgroundColor }
     })
 
   // 读颜色前先清 hover（BACKLOG #54）：列表项自己有 :hover 样式
@@ -236,11 +235,15 @@ test('正在播的那一个在侧栏里高亮，而且高亮在视觉上真的�
   const hot = await style(current)
   const cold = await style(other)
 
+  /*
+    v2.2 起高亮换了表达方式：全应用的文字都是墨色，标题没法再靠"变色"区分，
+    改成**左边一条墨色竖线 + 浅灰底**。
+    所以这里量的是左边线的颜色和底色，不再是四边描边色和标题色。
+  */
   expect(hot.border).not.toBe(cold.border)
-  expect(hot.title).not.toBe(cold.title)
-  // --accent-strong 是 #2f6fb8（v2-M5 换浅蓝主题前是 --accent #58a6ff）
+  expect(hot.bg).not.toBe(cold.bg)
   expect(hot.border).toBe(ACCENT_STRONG)
-  expect(hot.title).toBe(ACCENT_STRONG)
+  expect(hot.bg).toBe('rgb(244, 244, 244)') // --accent-soft #f4f4f4
 
   // 换视频之后高亮要跟着走，不是钉在第一次那个上
   await other.getByTestId('library-open').click()

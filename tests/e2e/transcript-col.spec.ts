@@ -90,7 +90,7 @@ test('跟读模式开、正在播放：状态说在第几句，「继续」是�
   */
   await expect(window.getByTestId('shadow-continue')).toHaveAttribute('data-primary', 'false')
   const playing = await bg(window, 'shadow-continue')
-  expect(playing, '播放中「继续」就已经是实色主按钮了').not.toBe('rgb(47, 111, 184)')
+  expect(playing, '播放中「继续」就已经是实色主按钮了').not.toBe('rgb(18, 18, 18)')
 
   // 卡片本身还是白底
   await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-paused', 'false')
@@ -159,7 +159,7 @@ test('停在句末且这句有录音：整张卡变色、「继续」变主按�
           return `${getComputedStyle(track).backgroundColor}|${getComputedStyle(knob).left}`
         }),
     )
-    .toBe('rgb(47, 111, 184)|14px')
+    .toBe('rgb(18, 18, 18)|14px')
 
   // 再给麦克风一点时间从「准备中」走到「录音开着」（没有麦的机器上就空着）
   await window.waitForTimeout(2_000)
@@ -191,11 +191,11 @@ test('停在句末且这句有录音：整张卡变色、「继续」变主按�
         }),
       { message: '停在句末时卡片没有换成浅蓝底 + 强调色边框' },
     )
-    .toBe('rgb(230, 240, 251)|rgb(47, 111, 184)')
+    .toBe('rgb(244, 244, 244)|rgb(18, 18, 18)')
 
   // 这时候「继续」才是实色主按钮
   await expect(window.getByTestId('shadow-continue')).toHaveAttribute('data-primary', 'true')
-  expect(await bg(window, 'shadow-continue')).toBe('rgb(47, 111, 184)')
+  expect(await bg(window, 'shadow-continue')).toBe('rgb(18, 18, 18)')
 
   // 第 4 行：回听
   await expect(window.getByTestId('record-review-row')).toBeVisible()

@@ -132,8 +132,8 @@ test.describe('中列空状态（没加载视频）', () => {
       )
       .toEqual({
         style: 'dashed',
-        color: 'rgb(203, 211, 222)', // --line-strong #cbd3de
-        bg: 'rgb(246, 248, 251)', // --surface-sunken #f6f8fb
+        color: 'rgb(143, 143, 143)', // --line-strong #8f8f8f
+        bg: 'rgb(244, 244, 244)', // --surface-sunken #f4f4f4
       })
   })
 
@@ -157,7 +157,7 @@ test.describe('中列空状态（没加载视频）', () => {
           return { style: s.borderTopStyle, color: s.borderTopColor }
         }),
       )
-      .toEqual({ style: 'solid', color: 'rgb(223, 229, 238)' }) // --line #dfe5ee
+      .toEqual({ style: 'solid', color: 'rgb(223, 223, 223)' }) // --line #dfdfdf
 
     // 拦截那一半：靠控件自己的 disabled，不靠 CSS
     await expect(window.getByTestId('play-toggle')).toBeDisabled()

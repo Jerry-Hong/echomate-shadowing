@@ -324,7 +324,7 @@ test.describe('生词本', () => {
       // 按钮默认居中，抹不掉的话这一列的字会莫名其妙居中
       expect(measured.textAlign).toBe('left')
       // 公用类里的 `font: inherit` 不能把这里的字号也一起吃掉
-      expect(measured.fontSize).toBe('14px')
+      expect(measured.fontSize).toBe('18px')
 
       // 完整文本仍然在 DOM 里，读屏拿得到（截断只发生在显示层）
       await expect(term).toHaveAccessibleName(LONG)

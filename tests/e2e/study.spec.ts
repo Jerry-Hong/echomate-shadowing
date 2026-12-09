@@ -1116,22 +1116,37 @@ test.describe('三段式计时器的外观', () => {
   })
 
   /**
-   * ⚠️ **暂停时「开始学习」必须是实色主按钮**（交接包 2-3）：
-   * 那时候整条顶栏里最该点的就是它。计时中则降为次要样式。
+   * ⚠️ **v2.2 起「开始学习」不再是实色主按钮**（原要求见交接包 2-3）。
+   *
+   * 原来的理由是"暂停时整条顶栏里最该点的就是它"。但刚启动时它是**整个窗口**里
+   * 唯一的实色按钮，而它只启动计时：第一次用的人会以为"从这里开始"，点了之后
+   * 什么都没发生——真正的第一步是下面的链接输入框。
+   *
+   * 所以它降成次要按钮，但仍然要和计时中的「暂停」分得开：暂停时**加粗、墨色描边**，
+   * 计时中是常规字重、灰色描边。这条盯的就是"分得开"和"不是实色底"两件事。
    */
-  test('暂停时「开始学习」是实色主按钮，计时中「暂停」不是', async ({ window }) => {
-    const bg = async () => {
+  test('暂停时「开始学习」加粗但不是实色底，计时中「暂停」是常规字重', async ({ window }) => {
+    const look = async () => {
       // BACKLOG #54：这条就是被真实光标咬过的那一条（2026-10-22 读到 --primary-hover）
       await unhover(window)
-      return window.getByTestId('study-toggle').evaluate((el) => getComputedStyle(el).backgroundColor)
+      return window.getByTestId('study-toggle').evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { bg: s.backgroundColor, weight: s.fontWeight, border: s.borderTopColor }
+      })
     }
 
     await expect(window.getByTestId('study-toggle')).toHaveText('开始学习')
-    expect(await bg(), '暂停时「开始学习」不是实色主按钮').toBe('rgb(47, 111, 184)')
+    expect(await look(), '暂停时「开始学习」的长相不对').toEqual({
+      bg: 'rgb(255, 255, 255)',
+      weight: '700',
+      border: 'rgb(18, 18, 18)', // --text #121212
+    })
 
     await window.getByTestId('study-toggle').click()
     await expect(window.getByTestId('study-toggle')).toHaveText('暂停')
-    expect(await bg(), '计时中「暂停」还是实色主按钮，抢了注意力').not.toBe('rgb(47, 111, 184)')
+    const running = await look()
+    expect(running.weight, '计时中「暂停」还加着粗，抢了注意力').not.toBe('700')
+    expect(running.bg, '计时中「暂停」成了实色底').toBe('rgb(255, 255, 255)')
   })
 
   test('暂停时数字变灰，计时中变回正文色', async ({ window }) => {

@@ -433,8 +433,8 @@ test.describe('讲解 · 推理型模型先想', () => {
     await expect(notice).toHaveText(/模型还在思考（已 \d+ 秒）/, { timeout: 10_500 })
     await expect(notice).toHaveAttribute('data-tone', 'thinking')
     // 读计算后的颜色：只断言属性的话，CSS 没生效照样绿（同截断那条的做法）
-    await expect(notice).toHaveCSS('color', 'rgb(93, 107, 124)') // --muted
-    await expect(notice).toHaveCSS('background-color', 'rgb(246, 248, 251)') // --surface-sunken
+    await expect(notice).toHaveCSS('color', 'rgb(90, 90, 90)') // --muted #5a5a5a
+    await expect(notice).toHaveCSS('background-color', 'rgb(244, 244, 244)') // --surface-sunken #f4f4f4
     // 还一个字都没写：正文块根本没渲染（有字才渲染）。⚠️ 别用 toBeEmpty——它会等元素出现，等到的是写完之后
     await expect(window.getByTestId('explain-text')).toHaveCount(0)
 
