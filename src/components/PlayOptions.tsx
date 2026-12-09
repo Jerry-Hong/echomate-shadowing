@@ -15,12 +15,12 @@ const RATE_OPTIONS = PLAY_RATES.map((rate) => ({
 
 /** 浮层和入口之间的缝（像素）。和 play.css 里 `.ep-popt` 的 8px 是同一个数 */
 const GAP = 8
-/** 浮层离左栏下边缘至少留这么多（像素） */
-const EDGE = 12
+/** 浮层离左栏下边缘至少留这么多（像素）。play.css 里 `.ep-shadow` 的 min-height 按它算 */
+const EDGE = 8
 
 /**
  * 「播放选项」（设计稿 PopPlay）：跟读控制状态行最右边的入口 + 点开的小浮层。
- * 里面是单句循环、每句播完停下、速度。
+ * 里面三行：单句循环、每句播完停下、速度。
  *
  * 这三项是偶尔才调的。常驻在按钮下面会分散注意力，所以收起来，
  * 跟读控制只留每一句都要按的键。改了就记住（存进跟读配置），下次打开还是这样。
@@ -76,8 +76,9 @@ function PlayOptionsPopover({
 
   /*
     照设计稿从入口下方弹出，不朝上翻（朝上会盖住视频右下角）。
-    跟读控制贴着窗口底部，入口下面常常装不下三组——能给多高要量了才知道，
-    装不下的在浮层自己里面滚。下边界是左栏（它自己带滚动，伸出去会撑出滚动条）。
+    三行在默认窗口和最小窗口里都整块放得下；这里量一下只是兜底：
+    真装不下时（比如跟读控制下面多了出错说明）在浮层自己里面滚。
+    下边界是左栏（它自己带滚动，伸出去会撑出滚动条）。
   */
   const [maxHeight, setMaxHeight] = useState<number | null>(null)
   useLayoutEffect(() => {
@@ -103,6 +104,7 @@ function PlayOptionsPopover({
       data-testid="play-options"
       style={maxHeight !== null ? { maxHeight: `${maxHeight}px` } : undefined}
     >
+      {/* 每项一行，不带说明（设计稿 PopPlay）：入口下面只有两百像素左右，三行正好放下不用滚 */}
       <div className="ep-options-row">
         <label htmlFor="opt-loop" className="ep-options-row-title">
           单句循环
@@ -114,7 +116,6 @@ function PlayOptionsPopover({
           onToggle={() => void setPlayOption({ loop: !options.loop })}
         />
       </div>
-      <p className="ep-options-note">这一句反复播，按 → 去下一句。</p>
 
       <div className="ep-options-row">
         <label htmlFor="opt-pause" className="ep-options-row-title">
@@ -127,10 +128,9 @@ function PlayOptionsPopover({
           onToggle={() => void setPlayOption({ pauseAtEnd: !options.pauseAtEnd })}
         />
       </div>
-      <p className="ep-options-note">关掉就连续播放，适合先整体听一遍。</p>
 
-      <div className="mask-group ep-popt-rate">
-        <span className="mask-label">速度</span>
+      <div className="ep-options-row">
+        <span className="ep-options-row-title">速度</span>
         <SegGroup
           label="播放速度"
           testId="opt-rate"
@@ -138,7 +138,6 @@ function PlayOptionsPopover({
           value={rate}
           onPick={(value) => void setPlayOption({ rate: value })}
         />
-        <span className="mask-hint">和视频上齿轮里的速度是同一个。</span>
       </div>
     </div>
   )

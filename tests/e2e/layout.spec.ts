@@ -1,8 +1,8 @@
 import type { ElectronApplication, Page } from '@playwright/test'
-import { test, expect, loadVideo, playToEndOf, shoot } from './fixtures'
+import { test, expect, installFakeMic, loadVideo, playToEndOf, shoot } from './fixtures'
 
 /**
- * 播放视图的两栏布局、提示条区域、最小窗口（v2.2，设计稿 Shadow / Loading）。
+ * 播放视图的两栏布局、提示条区域、最小窗口（v2.3，设计稿 Shadow / Loading）。
  *
  * 原来是三列（视频库 220 / 中列 / 字幕列 460 固定）。v2.2 去掉了左侧常驻的视频库
  * （它搬到了首屏的「最近练过」，见 library.spec.ts），剩两栏：
@@ -157,13 +157,15 @@ test.describe('顶栏下面没有全宽的提示条', () => {
     expect(full.y + full.height).toBeLessThanOrEqual(shadow.y + shadow.height + 0.5)
     /*
       **在布局流里**：排在上面那行提示的下面，不压着它；跟读控制的底边跟着它往下长。
-      （它要的高度是视频让出来的——视频缩一点，跟读控制整块仍在可视区里。）
+      （窗口不够高时视频按剩下的高度缩窄，仍是 16:9，跟读控制整块仍在可视区里。）
       浮层的话它会和提示重叠，跟读控制也不会因为它变高。
     */
     const hint = await box(window, 'shadow-hint')
     expect(full.height).toBeGreaterThan(60)
     expect(full.y).toBeGreaterThanOrEqual(hint.y + hint.height)
     expect(shadow.y + shadow.height).toBeLessThanOrEqual(await window.evaluate(() => globalThis.innerHeight))
+    const stage = await box(window, 'player-stage')
+    expect(Math.abs(stage.width / stage.height - 16 / 9), '视频被压扁了').toBeLessThan(0.01)
     // 顶栏和正文的接缝没动
     expect(Math.round((await box(window, 'app-body')).y)).toBe(Math.round(bodyBox.y))
   })
@@ -200,26 +202,29 @@ test('三个宽度的留档截图', async ({ window, app }) => {
   await resize(window, app, 1280, 880)
   await shoot(window, 'layout-1280')
 
-  await resize(window, app, 1100, 700)
-  await shoot(window, 'layout-1100')
+  const [minW, minH] = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].getMinimumSize(),
+  )
+  await resize(window, app, minW, minH)
+  await shoot(window, 'layout-min')
 })
 
 /**
- * 窗口最矮能缩到多少（BACKLOG #38）。
+ * 窗口最小能缩到多少（BACKLOG #38）。
  *
  * 和 `study.spec` 那条 minWidth 用例同一个写法：**从应用自己问**
- * `getMinimumSize()`，不把 700 写死在断言里。写死的话，调小 minHeight 时
- * 红的会是"窗口能缩到比声明更矮"——报的原因是错的，而真正的问题
- * （那个高度下视频被挤小）压根没被量到。
+ * `getMinimumSize()`，不把数字写死在断言里。写死的话，改下限时
+ * 红的会是"窗口能缩到比声明更小"，报的原因是错的，真正的问题（那个尺寸下视频变形、
+ * 控制被挤出去）压根没被量到。
  */
-test.describe('最小窗口高度', () => {
+test.describe('最小窗口', () => {
   test('声明了 minHeight，而且真的钳得住', async ({ window, app }) => {
     const [, declared] = await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].getMinimumSize(),
     )
     expect(declared, 'BrowserWindow 没声明 minHeight，窗口能被拖到任意矮').toBeGreaterThan(0)
 
-    // 按到比它更矮，让 Electron 自己钳回去——钳不住的话那个声明只是装饰
+    // 按到比它更矮，让 Electron 自己钳回去。钳不住的话那个声明只是装饰
     const [, height] = await app.evaluate(({ BrowserWindow }, target) => {
       const win = BrowserWindow.getAllWindows()[0]
       win.setSize(1280, target)
@@ -228,14 +233,41 @@ test.describe('最小窗口高度', () => {
     expect(height, 'minHeight 声明了但没钳住').toBe(declared)
   })
 
+  /** 最小窗口下的几何：两栏不折行、不横向滚动；视频满宽、16:9；跟读控制整块在可视区里，左栏不出滚动条 */
+  async function expectFitsAtMinimum(page: Page, label: string) {
+    const main = await box(page, 'play-main')
+    const col = await box(page, 'transcript-col')
+    expect(col.x, `${label}：字幕栏被挤到了下面`).toBeGreaterThan(main.x + main.width - 1)
+    expect(Math.round(col.y)).toBe(Math.round(main.y + 28))
+
+    const overflow = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="play-main"]') as HTMLElement
+      return {
+        docX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        mainX: el.scrollWidth - el.clientWidth,
+        mainY: el.scrollHeight - el.clientHeight,
+      }
+    })
+    expect(overflow.docX, `${label}：出现了横向滚动`).toBeLessThanOrEqual(0)
+    expect(overflow.mainX).toBeLessThanOrEqual(0)
+    expect(overflow.mainY, `${label}：左栏出现了纵向滚动条`).toBeLessThanOrEqual(0)
+
+    // 视频是 16:9，而且没有为了让高度缩窄：撑满左栏的内容宽度
+    const stage = await box(page, 'player-stage')
+    expect(Math.abs(stage.width / stage.height - 16 / 9), `${label}：视频不是 16:9`).toBeLessThan(0.01)
+    expect(Math.round(stage.width), `${label}：最小窗口下视频没有满宽`).toBe(Math.round(main.width - 48 - 32))
+
+    const controls = await box(page, 'shadow-bar')
+    const vh = await page.evaluate(() => globalThis.innerHeight)
+    expect(controls.y + controls.height, `${label}：跟读控制被挤出了可视区`).toBeLessThanOrEqual(vh)
+  }
+
   /**
-   * 最小窗口（1100 宽 × 声明的最矮高度）下播放视图仍然可用：
-   * 两栏还是两栏、不出横向滚动条，视频下面的跟读控制**整块都在可视区里**。
-   *
-   * 窗口矮到装不下时只有视频让高度（它在深色底上等比缩小），控制区一行都不许被挤出去——
-   * 跟读时要按的键全在那儿。视频被压到比最矮高度还矮才轮到左栏出滚动条。
+   * 最小窗口是按"最窄时视频满宽 16:9 + 跟读控制最高的状态 + 一条出错说明"量出来的
+   * （见 electron/main/index.ts 的 minHeight）。这里把最高的那个状态真的走出来：
+   * 录下一句（多出回听那一行），再在同一句上开麦失败（多出一条说明）。
    */
-  test('在它允许的最小处，两栏不折行、不横向滚动，跟读控制整块都在可视区里', async ({
+  test('在它允许的最小处：视频满宽、16:9；录下 + 一条出错说明时跟读控制也整块看得见', async ({
     window,
     app,
   }) => {
@@ -244,29 +276,50 @@ test.describe('最小窗口高度', () => {
     )
     await resize(window, app, declaredW, declaredH)
     await openVideo(window)
+    await expectFitsAtMinimum(window, '刚打开')
+
+    await installFakeMic(window)
+    await playToEndOf(window, 1)
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-live')).toBeVisible()
+    await window.waitForTimeout(800)
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-review-row')).toBeVisible()
+
+    await installFakeMic(window, 'denied')
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('mic-error')).toBeVisible()
+    await expect(window.getByTestId('record-review-row')).toBeVisible()
+    await expectFitsAtMinimum(window, '录下 + 出错说明')
+    for (const id of ['shadow-state', 'record-toggle', 'record-review-row', 'shadow-hint', 'mic-error']) {
+      await expect(window.getByTestId(id), `${id} 不在可视区里`).toBeInViewport({ ratio: 1 })
+    }
+  })
+
+  /**
+   * 窗口又宽又矮时左栏很宽，满宽的 16:9 视频比窗口能给的还高。
+   * 这时视频按剩下的高度反推宽度：仍是 16:9、靠左，跟读控制照样整块看得见。
+   */
+  test('又宽又矮：视频按高度反推宽度，仍是 16:9、靠左，跟读控制不被挤出去', async ({ window, app }) => {
+    const [, declaredH] = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].getMinimumSize(),
+    )
+    await resize(window, app, 1800, declaredH)
+    await openVideo(window)
 
     const main = await box(window, 'play-main')
-    const col = await box(window, 'transcript-col')
-    expect(col.x, '字幕栏在最小窗口下被挤到了下面').toBeGreaterThan(main.x + main.width - 1)
-    expect(Math.round(col.y)).toBe(Math.round(main.y + 28))
-
-    const overflow = await window.evaluate(() => {
-      const el = document.querySelector('[data-testid="play-main"]') as HTMLElement
-      return {
-        docX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        mainX: el.scrollWidth - el.clientWidth,
-        mainY: el.scrollHeight - el.clientHeight,
-      }
-    })
-    expect(overflow.docX, '最小窗口下出现了横向滚动').toBeLessThanOrEqual(0)
-    expect(overflow.mainX).toBeLessThanOrEqual(0)
-    expect(overflow.mainY, '左栏在最小窗口下出现了纵向滚动条').toBeLessThanOrEqual(0)
-
     const stage = await box(window, 'player-stage')
-    expect(stage.height, '视频被压得太矮了').toBeGreaterThanOrEqual(160)
+    expect(Math.abs(stage.width / stage.height - 16 / 9), '视频不是 16:9').toBeLessThan(0.01)
+    expect(stage.width, '这个尺寸下视频本来就放得下满宽，用例没验到缩窄').toBeLessThan(main.width - 48 - 32 - 20)
+    expect(Math.round(stage.x)).toBe(Math.round(main.x + 48))
 
+    const mainY = await window
+      .getByTestId('play-main')
+      .evaluate((el) => el.scrollHeight - el.clientHeight)
+    expect(mainY, '左栏出现了纵向滚动条').toBeLessThanOrEqual(0)
     const controls = await box(window, 'shadow-bar')
-    const vh = await window.evaluate(() => globalThis.innerHeight)
-    expect(controls.y + controls.height, '跟读控制被挤出了可视区').toBeLessThanOrEqual(vh)
+    expect(controls.y + controls.height).toBeLessThanOrEqual(await window.evaluate(() => globalThis.innerHeight))
+    // 控制区仍然撑满左栏宽度，不跟着视频缩
+    expect(Math.round(controls.width)).toBe(Math.round(main.width - 48 - 32))
   })
 })

@@ -456,23 +456,27 @@
 }
 
 /*
-  视频撑满左栏宽度，按 16:9 定高。窗口矮到装不下时**只有它让高度**（最矮 160px）：
-  下面的跟读控制一行都不能被挤出可视区——跟读时要按的键全在那儿。
-  被压矮时画面在深色底上等比缩小、左右留边。
+  视频撑满左栏宽度，始终 16:9。最小窗口（见 electron/main/index.ts 的 minHeight）
+  量过：最窄时视频满宽，跟读控制最高的状态也整块放得下。
+  窗口又宽又矮时左栏宽、高度却不够，这时外框让出高度，视频按剩下的高度反推宽度，
+  仍是 16:9、靠左，右边留白。跟读控制一行都不能被挤出可视区，那是每句都要按的键。
 */
 .ep-stage-wrap {
   position: relative;
   flex: 0 1 auto;
   width: 100%;
   aspect-ratio: 16 / 9;
-  min-height: 160px;
+  min-height: 0;
 }
 
 .stage.ep-stage {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  height: 100%;
   width: auto;
-  aspect-ratio: auto;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
   border-radius: 0;
   background: var(--text);
 }
@@ -630,6 +634,15 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /*
+    给「播放选项」浮层留地方：入口在第一行，浮层从它下面隔 8px 弹出（约 173 高），
+    底边离左栏下缘留 8px。入口底边离这块顶边约 43，左栏下边距 40，
+    所以这块至少 43 + 8 + 173 + 8 − 40 ≈ 192 高，取 194。
+    不留的话默认窗口（1440×880）里差二十来像素，浮层就得在里面滚。
+    代价是那时视频矮一点（仍是 16:9）。最小窗口下跟读控制本来就比这高，不受影响。
+  */
+  min-height: 194px;
+  box-sizing: border-box;
   padding: 16px 0 0;
   border-top: 2px solid var(--text);
 }
@@ -764,8 +777,8 @@
 
 /*
   「播放选项」（设计稿 PopPlay）：入口在状态行最右、进度的右边；点开是一个小浮层。
-  浮层的边框、内边距、分段选择、每组之间的细线和「遮盖选项」是同一套（.ep-options，见 mask.css），
-  这里只管它自己的那几样：挂在哪、多宽、第一组上面不要线。
+  浮层的边框、内边距、分段选择、行与行之间的细线和「遮盖选项」是同一套（.ep-options，见 mask.css），
+  这里只管它自己的那几样：挂在哪、多宽、三行的间距。
 */
 
 /* 进度 + 入口是一组。换行时整组靠右（margin-left: auto），不会掉到下一行的最左 */
@@ -800,20 +813,23 @@
 }
 
 /* 标签点了也能拨开关 */
-.ep-popt .ep-options-row-title {
+.ep-popt label.ep-options-row-title {
   cursor: pointer;
 }
 
-/* 第一组上面没有分隔线 */
+/* 三行之间一条细线，线下 12px（设计稿 PopPlay）；第一行上面没有线 */
+.ep-popt .ep-options-row {
+  padding-top: 12px;
+}
+
 .ep-popt .ep-options-row:first-child {
   padding-top: 0;
   border-top: none;
 }
 
-/* 「速度」那一组：上面一条分隔线 */
-.ep-popt-rate {
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+/* 速度那一行：分段选择在右边，和标签竖直居中 */
+.ep-popt .seg {
+  align-self: center;
 }
 
 .ep-popt .seg-btn {
@@ -880,7 +896,7 @@
   border: 1px solid var(--text);
   background: var(--surface);
   /*
-    不伸出窗口底边：自动字幕时这里多一段「补标点」，在最矮的窗口（750px）里装不下，
+    不伸出窗口底边：自动字幕时这里多一段「补标点」，在矮窗口里可能装不下，
     那时在浮层自己里面滚。272px ≈ 浮层顶边到窗口顶的距离再留一点余量。
   */
   max-height: calc(100vh - 272px);
