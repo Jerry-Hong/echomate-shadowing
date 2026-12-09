@@ -248,6 +248,9 @@ const api = {
   /** 毫秒入参，界面只给分钟档位（§5.4）；0 = 不设目标 */
   setStudyGoal: (goalMs: number): Promise<StudyResponse> =>
     ipcRenderer.invoke('study:setGoal', goalMs),
+  /** v2.2 达成目标时响不响一声（默认关）。写的那条回落库后的值，界面拿它回显 */
+  getStudyBeep: (): Promise<boolean> => ipcRenderer.invoke('study:getBeep'),
+  setStudyBeep: (on: boolean): Promise<boolean> => ipcRenderer.invoke('study:setBeep', on),
 
   /**
    * v2.1-M6 打卡面板（§9.2 / §9.3）。三条都只碰本地库，一次网络都不打。

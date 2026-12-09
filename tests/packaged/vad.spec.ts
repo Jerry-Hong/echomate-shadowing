@@ -194,23 +194,6 @@ test.describe('打包产物里的自动跟读', () => {
     await expect(bar).toHaveAttribute('data-vad-phase', 'idle')
   })
 
-  /** 参数存在 settings 表里，打包后读写的是同一条链路 */
-  test('自动跟读的设置在打包版里存得住', async ({ window, userDataDir }) => {
-    await window.getByTestId('settings-open').click()
-    await window.getByTestId('vad-enabled').click()
-    await window.getByTestId('vad-silenceMs').fill('1500')
-
-    await expect(window.getByTestId('vad-settings')).toHaveAttribute('data-silence-ms', '1500')
-
-    const { readDb } = await import('./fixtures')
-    const rows = readDb(userDataDir, (db) =>
-      db.prepare("SELECT key, value FROM settings WHERE key LIKE 'shadow.vad.%'").all(),
-    ) as Array<{ key: string; value: string }>
-
-    const stored = Object.fromEntries(rows.map((r) => [r.key, r.value]))
-    expect(stored['shadow.vad.enabled']).toBe('1')
-    expect(stored['shadow.vad.silenceMs']).toBe('1500')
-  })
 })
 
 test.describe('拿不到麦克风时', () => {

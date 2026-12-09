@@ -49,6 +49,8 @@ test.describe('学习计时器（打包版）', () => {
     await waitReady(window)
     await expect(window.getByTestId('study-elapsed')).toHaveText('0:00')
 
+    // 计时的手动入口在「今日已练」浮层里（v2.2）；浮层开着，下面第二次点的还是同一颗按钮
+    await window.getByTestId('today-open').click()
     await window.getByTestId('study-toggle').click()
     await expect(window.locator('[data-testid="study-timer"][data-running="true"]')).toBeVisible()
 

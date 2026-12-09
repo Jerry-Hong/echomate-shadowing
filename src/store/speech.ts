@@ -19,6 +19,8 @@ export type VoiceState =
 
 interface SpeechState {
   voice: VoiceState
+  /** 选中的那个英语语音叫什么（设置页「朗读语音」显示它）。没有就是 null */
+  voiceName: string | null
   speaking: boolean
   /** 启动时调一次。返回退订函数 */
   init(): () => void
@@ -79,6 +81,7 @@ export const useSpeechStore = create<SpeechState>((set, get) => {
 
   return {
     voice: 'loading',
+    voiceName: null,
     speaking: false,
 
     init() {
@@ -97,7 +100,7 @@ export const useSpeechStore = create<SpeechState>((set, get) => {
         const voices = synth.getVoices()
         if (voices.length === 0) return
         chosen = pickVoice(voices)
-        set({ voice: chosen ? 'ready' : 'none' })
+        set({ voice: chosen ? 'ready' : 'none', voiceName: chosen?.name ?? null })
       }
       refresh()
       synth.addEventListener('voiceschanged', refresh)

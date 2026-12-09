@@ -181,6 +181,8 @@ test.describe('打包后的应用 · 功能链路', () => {
     await window.getByTestId('shadow-pauseMs').fill('900')
     await expect(window.getByTestId('shadow-settings')).toHaveAttribute('data-pause-ms', '900')
     await window.getByTestId('shadow-apply').click()
+    // 设置是独立页面（v2.2），跟读页此时是隐藏的：先回去再等字幕
+    await window.getByTestId('settings-close').click()
     await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
 
     // 落库了

@@ -42,14 +42,14 @@ const timerPort: CheckinTimerPort = {
 }
 
 /**
- * 打卡浮层（v2.1-M6-2，TDD §9.2；清零 M6-3，§9.3）。挂在 CheckinButton 里，按它定位。
+ * 打卡日历（v2.1-M6-2，TDD §9.2；清零 M6-3，§9.3）。
+ *
+ * v2.2 起它不再是单独的浮层，而是「今日已练」浮层（TodayPanel）的下半截：
+ * 开关、点外面 / Esc 关闭都由那一层管，这里只画内容。
  *
  * 近 30 天日历（周一在前、7 列）+ 图例 + 总累计；没有任何记录时只给一句话。
  * 今天那格和总累计叠加计时器 store 的今天（§9.0 决定 1），面板开着时每秒跟着走——
  * 订阅 `todayMs` 就是为了这个。
- *
- * 点外面 / Esc 关闭，照 StudyGoalPopover（那边的注释写了为什么是 mousedown）。
- * 确认框开着时这样关掉 = 取消（store 的 `close` 里复位）。
  *
  * ## 清零（§9.3）
  *
@@ -58,8 +58,7 @@ const timerPort: CheckinTimerPort = {
  * 那时候显示的是「已清除 X 天、共 Y。」（2026-12-02 Xixi 定）。
  * 确认框就地展开（同 M5-4），焦点默认在「取消」上（决定 H）。
  */
-export function CheckinPanel({ onClose }: { onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
+export function CheckinPanel() {
   const status = useCheckinStore((s) => s.status)
   const history = useCheckinStore((s) => s.history)
   const total = useCheckinStore((s) => s.total)
@@ -88,44 +87,14 @@ export function CheckinPanel({ onClose }: { onClose: () => void }) {
     syncDay(liveDay)
   }, [liveDay, syncDay])
 
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      const el = ref.current
-      if (!el) return
-      const target = e.target as Node | null
-      // 点在浮层里、或者点在那个开关按钮上，都不关（按钮自己会 toggle）
-      if (target && (el.contains(target) || el.parentElement?.contains(target))) return
-      onClose()
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [onClose])
-
   const view = history && total ? checkinView(history, total, { day: liveDay, ms: liveMs }) : null
   /** 没有可清的记录（决定 F）。和空态同一个判据：叠加计时器今天之后一天都没有 */
   const nothing = view !== null && view.total.days === 0
   const showConfirm = (clearPhase === 'confirm' || clearPhase === 'clearing') && confirm !== null
 
   return (
-    <div
-      className="checkin-pop"
-      data-testid="checkin-panel"
-      data-status={status}
-      ref={ref}
-      role="dialog"
-      aria-label="学习打卡"
-    >
-      <p className="checkin-head">近 30 天</p>
+    <section className="today-checkin" data-testid="checkin-panel" data-status={status} aria-label="学习打卡">
+      <p className="today-label">近 30 天</p>
 
       {status === 'loading' && <p className="checkin-note">读取中…</p>}
       {status === 'error' && (
@@ -136,7 +105,7 @@ export function CheckinPanel({ onClose }: { onClose: () => void }) {
 
       {view && view.empty && (
         <p className="checkin-empty" data-testid="checkin-empty">
-          还没有学习记录。点顶栏的「开始学习」开始计时，学过的每一天会在这里亮起来。
+          还没有学习记录。开始跟读时会自动计时，学过的每一天会在这里亮起来。
         </p>
       )}
 
@@ -258,6 +227,6 @@ export function CheckinPanel({ onClose }: { onClose: () => void }) {
           )}
         </div>
       )}
-    </div>
+    </section>
   )
 }

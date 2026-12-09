@@ -8,6 +8,7 @@ import type {
   StudyTotal,
 } from '@shared/types'
 import type { Db } from '../services/db'
+import { readStudyBeep, writeStudyBeep } from '../services/settings'
 import {
   studyAdd,
   studyClear,
@@ -81,4 +82,19 @@ export function registerStudyIpc(getDb: () => Db | null): void {
   ipcMain.handle('study:total', (): StudyTotal => studyTotal(getDb()))
 
   ipcMain.handle('study:clearAll', (): StudyClearResponse => studyClear(getDb()))
+
+  /**
+   * v2.2「达成目标时响一声」的开关。单独两条，不挂进 `study:today` 的快照：
+   * 那个形状被一组用例钉着，而这个开关只有设置页和到点那一刻会读。
+   * 库没起来时读回"关"、写了也回"关"——界面上开关弹回去，不会显示成存上了。
+   */
+  ipcMain.handle('study:getBeep', (): boolean => {
+    const db = getDb()
+    return db ? readStudyBeep(db) : false
+  })
+
+  ipcMain.handle('study:setBeep', (_e, on: unknown): boolean => {
+    const db = getDb()
+    return db ? writeStudyBeep(db, on) : false
+  })
 }

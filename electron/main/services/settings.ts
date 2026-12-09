@@ -47,6 +47,8 @@ const KEYS = {
   // **只有目标进这张表**：今天累计在 study_days 表里，
   // 而"在不在计时"根本不落库（退出后下次打开一律是暂停，§5.2）
   studyGoalMs: 'study.timer.goalMs',
+  // v2.2 达成目标时响不响一声。**默认关**：没存过 = 关，只有用户在设置页打开过才是 '1'
+  studyBeep: 'study.timer.beep',
   // v2-M4 跟读录音（§6.1 / §6.7）。同样不新增表、不新增 channel。
   // **"停止保存"那个状态不在这里**：它是 占用 ≥ 上限 推出来的（§6.7），
   // 存一个标志位就得在清理、改上限、重启三处记得同步它
@@ -248,6 +250,21 @@ export function writeStudyGoalMs(db: Db, raw: unknown): number {
   const clean = sanitizeStudyGoalMs(raw)
   set(db, KEYS.studyGoalMs, String(clean))
   return clean
+}
+
+/**
+ * 达成目标时响不响一声（v2.2）。只认 `'1'` 是开：没存过、存坏了都当关——
+ * 一个坏值把提示音读成"开"，用户会在毫无准备时听到一声响。
+ */
+export function readStudyBeep(db: Db): boolean {
+  return get(db, KEYS.studyBeep) === '1'
+}
+
+/** 只认严格的 `true`（IPC 入参不可信）。返回落库后的值供界面回显 */
+export function writeStudyBeep(db: Db, raw: unknown): boolean {
+  const on = raw === true
+  set(db, KEYS.studyBeep, on ? '1' : '0')
+  return on
 }
 
 // ---------------------------------------------------------------------------
