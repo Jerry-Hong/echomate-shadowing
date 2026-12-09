@@ -210,10 +210,10 @@ function SkipConfirm({ inGuide }: { inGuide: boolean }) {
 }
 
 /**
- * 上手引导期间锁住的区域：顶栏（换页、设置、今日已练）、提示条、视频画面、字幕栏。
+ * 上手引导期间锁住的区域：顶栏（换页、设置、今日已练）、视频画面、字幕栏。
  * 跟读控制里的按钮是一个一个锁的（见 ShadowControls），不在这里。
  */
-const GUIDE_LOCKED = ['topbar', 'notices', 'player-stage', 'transcript-col']
+const GUIDE_LOCKED = ['topbar', 'player-stage', 'transcript-col']
 
 /**
  * 首次启动引导（设计稿 Onb1 → Onb2 / Onb2ok / Onb2no → Guide1～5）。在 App 里只挂这一处。

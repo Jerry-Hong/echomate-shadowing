@@ -3,7 +3,6 @@ import type { MicFailureKind } from '@shared/mic'
 import { starterUrl } from '@shared/starter-videos'
 import { MicUnavailable } from '../recorder/mic'
 import { useCaptionsStore } from '../store/captions'
-import { usePlayerStore } from '../store/player'
 import { useTipsStore } from '../store/tips'
 import { useVideosStore } from '../store/videos'
 import type { GuideStep } from './guide'
@@ -276,14 +275,3 @@ useTipsStore.getState().setHold(useOnboardingStore.getState().stage !== 'off')
 useOnboardingStore.subscribe((s, prev) => {
   if ((s.stage === 'off') !== (prev.stage === 'off')) useTipsStore.getState().setHold(s.stage !== 'off')
 })
-
-/** 引导是不是正压在界面上面（介绍那几屏）。播放页的快捷键据此让路 */
-export function introShowing(): boolean {
-  const { stage } = useOnboardingStore.getState()
-  return stage !== 'off' && stage !== 'guide'
-}
-
-/** 播放器现在放的是不是示例视频 */
-export function onSampleVideo(): boolean {
-  return usePlayerStore.getState().videoId === GUIDE_VIDEO_ID
-}

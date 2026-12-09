@@ -268,7 +268,7 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
 
   test('引导期间顶栏、字幕栏、视频画面都点不到', async ({ window }) => {
     await enterGuide(window, 'granted')
-    for (const id of ['topbar', 'notices', 'player-stage', 'transcript-col']) {
+    for (const id of ['topbar', 'player-stage', 'transcript-col']) {
       await expect(window.getByTestId(id)).toHaveAttribute('inert', '')
     }
 

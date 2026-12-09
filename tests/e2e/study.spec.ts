@@ -799,8 +799,16 @@ test('达成目标：进度条和数字变绿，不弹横幅、不响，播放�
   await window.reload()
   const beeps = await countBeeps(window)
 
-  const noticesHeight = () => window.getByTestId('notices').evaluate((el) => el.getBoundingClientRect().height)
-  expect(await noticesHeight()).toBe(0)
+  /*
+    "没有横幅"怎么量：顶栏下面紧接着就是页面本身。两者之间只要多出任何一条东西，
+    这个缝就不是 0 了（顶栏下以前有一块专门放提示条的区域，现在整个没有了）。
+  */
+  const gapUnderTopbar = () =>
+    window.evaluate(() => {
+      const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect()
+      return q('app-body').top - q('topbar').bottom
+    })
+  expect(await gapUnderTopbar()).toBe(0)
 
   // 开始播放 → 自动计时 → 两秒后达成
   await loadAndPlay(window)
@@ -814,8 +822,8 @@ test('达成目标：进度条和数字变绿，不弹横幅、不响，播放�
   await expect(window.getByTestId('study-goal-left')).toHaveText('已达成')
   await window.keyboard.press('Escape')
 
-  // 没有横幅：提示条区域没有长出高度，那条旧的提醒也不存在
-  expect(await noticesHeight(), '达成目标时提示条区域长出了高度').toBe(0)
+  // 没有横幅：顶栏和页面之间没有多出东西，那条旧的提醒也不存在
+  expect(await gapUnderTopbar(), '达成目标时顶栏下面多出了一条东西').toBe(0)
   await expect(window.getByTestId('study-reminder')).toHaveCount(0)
 
   // 播放**没停**、计时**没停**

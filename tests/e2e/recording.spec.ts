@@ -335,7 +335,6 @@ test.describe('设置页 · 录音最多占用', () => {
 
     const group = window.getByTestId('record-settings')
     await expect(window.getByTestId('record-enabled')).toHaveCount(0)
-    await expect(group).not.toHaveAttribute('data-enabled', /.*/)
     await expect(group).toHaveAttribute('data-max-bytes', String(500 * 1024 * 1024))
     await expect(group).toContainText('已用 0 MB')
     await expect(window.getByTestId('record-usage')).toHaveText('0 MB')

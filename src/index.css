@@ -103,11 +103,6 @@ body,
   height: 100%;
 }
 
-/* 提示条区域：有提示时才有高度，把下面的三列整体往下推 */
-.notices {
-  flex: none;
-}
-
 /*
   唯一的滚动容器。
 
@@ -270,85 +265,6 @@ h1 {
   letter-spacing: 0.08em;
 }
 
-/* ---- 开关 ---- */
-
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-
-.switch:disabled {
-  cursor: not-allowed;
-}
-
-.switch-track {
-  position: relative;
-  flex: none;
-  width: 30px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--line-strong);
-  transition: background-color 0.15s ease;
-}
-
-.switch.on .switch-track {
-  background: var(--accent-strong);
-}
-
-.switch:disabled .switch-track {
-  opacity: 0.5;
-}
-
-.switch-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
-  transition: left 0.15s ease;
-}
-
-.switch.on .switch-knob {
-  left: 14px;
-}
-
-.switch-label {
-  font-size: 13px;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-.switch.on .switch-label {
-  font-weight: 600;
-}
-
-.switch:disabled .switch-label {
-  color: var(--muted);
-}
-
-.switch:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
-  border-radius: 3px;
-}
-
-/* 动画关掉时轨道和圆点直接跳到位，不做补间 */
-@media (prefers-reduced-motion: reduce) {
-  .switch-track,
-  .switch-knob {
-    transition: none;
-  }
-}
-
 /* ---- 分段控件（页面标签、字幕遮盖）---- */
 
 .seg {
@@ -358,10 +274,6 @@ h1 {
   border: 1px solid var(--line);
   border-radius: 3px;
   background: var(--surface-sunken);
-}
-
-.seg[data-dim='true'] {
-  opacity: 0.45;
 }
 
 .seg-btn {
@@ -388,11 +300,6 @@ h1 {
 }
 
 .seg-btn:disabled {
-  cursor: not-allowed;
-}
-
-.badge.toggle:disabled {
-  opacity: 0.35;
   cursor: not-allowed;
 }
 
@@ -444,17 +351,6 @@ h1 {
   border: 1px solid var(--line);
   color: var(--muted);
   font-size: 11px;
-}
-
-.badge.toggle {
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-}
-
-.badge.toggle.on {
-  border-color: var(--accent-strong);
-  color: var(--accent-strong);
 }
 
 .code {
@@ -1342,73 +1238,6 @@ h1 {
   color: var(--bad);
 }
 
-/*
-  ---- 两条提示条（交接包 3）----
-
-  到点提醒和录音已满共用这一套排版：横跨全宽、**左对齐**、
-  内容之间 gap 12、底边一条线。两者只有底色和开头那个标记不同。
-
-  ⚠️ **都不是浮层**：浮在字幕上会挡住正在练的那一句。它们在布局流里
-  （App 的 .notices），把三列整体往下推。
-*/
-.notice {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text);
-  font-size: 13px;
-}
-
-/* 开头那个标记：一眼看出这条是好消息还是要你做决定 */
-.notice-lead {
-  flex: none;
-  color: var(--bad);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.notice-lead.good {
-  color: var(--good-strong);
-}
-
-/* 把右边的按钮推到行尾 */
-.notice > :last-child {
-  margin-left: auto;
-}
-
-/*
-  录音空间到顶（§6.7）。它要求用户做一个决定（清理 / 不清理），
-  而到点提醒只是告知——所以两条同时出现时它排在上面（见 App.tsx）。
-*/
-.record-limit {
-  /* 浅底上 16% 的红太重，像在报错；交接包定的是 10% */
-  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
-}
-
-/* 「清理」：红色描边，不是实色——它是个要谨慎的动作，不该抢眼成主按钮 */
-.record-limit .badge.danger {
-  border-color: var(--bad);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-}
-
-.record-limit .badge.danger:hover {
-  background: var(--bad-soft);
-}
-
-/* 「取消」和它并排，所以推到行尾的是这两个一起 */
-.record-limit > :nth-last-child(2) {
-  margin-left: auto;
-}
-
-.record-limit > :last-child {
-  margin-left: 0;
-}
-
 /* ---- 字幕遮盖（v2-M2 §4B。控件位置临时，M5 统一挪）---- */
 
 /*
@@ -1429,15 +1258,6 @@ h1 {
 .mask-label {
   color: var(--muted);
   font-size: 12px;
-}
-
-.mask-label[data-dim='true'] {
-  opacity: 0.4;
-}
-
-.mask-bar .badge.toggle[disabled] {
-  opacity: 0.4;
-  cursor: default;
 }
 
 /*
@@ -1966,16 +1786,10 @@ button.badge:disabled {
   cursor: not-allowed;
 }
 
-/* 选中的开关式按钮：墨色实底。原来只是把字和边换成蓝色，和没选中的差别很小 */
-button.badge.toggle.on,
+/* 顶栏上开着浮层的那个按钮：墨色实底 */
 .topbar button.badge[data-open='true'] {
   border-color: var(--text);
   background: var(--text);
-  color: var(--surface);
-}
-
-button.badge.toggle.on:hover:not(:disabled) {
-  background: var(--primary-hover);
   color: var(--surface);
 }
 
