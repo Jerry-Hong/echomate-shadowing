@@ -130,10 +130,12 @@ npm run dev:tmp      # 用临时数据目录启动开发版（带测试种子数
 npm test             # 单元测试（离线）
 npm run e2e          # 端到端测试（离线，用替身字幕，不访问 YouTube）
 npm run dist         # 打包出 dmg（在 dist/ 里）
+npm run shots        # 把每个画面截成图，默认窗口和最小窗口各一套（在 artifacts/shots/ 里）
 ```
 
 - 在中国大陆 `npm install` 下载 Electron 很慢的话，可以先设 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 和 `ELECTRON_CUSTOM_DIR="{{ version }}"`（花括号原样写）。
 - ⚠️ `npm run dev`（不带 `:tmp`）和直接双击 `dist/` 里打出来的 `.app` 都会使用**真实数据目录**；开发和试用请用 `npm run dev:tmp`。
+- `npm run shots` 跑的是 `npm run build` 的产物，要先给产物打"不显示窗口"的补丁，否则它拒绝运行（几十次启动会一直弹窗口）。说明在 `scripts/shots.spec.ts` 文件头。
 
 ## 免责声明
 

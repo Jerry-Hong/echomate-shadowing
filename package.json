@@ -39,7 +39,7 @@
     "e2e:packaged:live": "npm run dist:dir && LIVE=1 playwright test --config playwright.packaged.config.ts",
     "seg:review": "SMOKE=1 vitest run --config vitest.smoke.config.ts tests/smoke/seg-review.test.ts",
     "icon:icns": "node scripts/make-icns.mjs",
-    "shots": "npm run build && node scripts/shoot-cards.mts"
+    "shots": "playwright test --config playwright.shots.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.125.0",
