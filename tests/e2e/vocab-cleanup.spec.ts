@@ -191,13 +191,23 @@ test.describe('查词弹窗里的清理提示（M5-4）', () => {
     }
 
     // 不挡查词结果：标题行在它上面，查词正文在它下面、照常显示
-    const head = (await page.locator('.ep-lookup-head').boundingBox())!
-    const box = (await notice(page).boundingBox())!
-    const body = cardBody(page)
-    await expect(body).toBeVisible()
-    const bodyBox = (await body.boundingBox())!
-    expect(box.y).toBeGreaterThanOrEqual(head.y + head.height)
-    expect(bodyBox.y).toBeGreaterThanOrEqual(box.y + box.height)
+    // 三个位置在同一帧里量：卡片一打开，字幕栏会平滑滚动把它带进视野，
+    // 分三次 boundingBox 量的话，两次之间卡片已经挪了几像素，比出来的上下关系是假的
+    await expect(cardBody(page)).toBeVisible()
+    const { head, box, body } = await page.evaluate(() => {
+      const rect = (sel: string) => {
+        const r = document.querySelector(sel)!.getBoundingClientRect()
+        return { top: r.top, bottom: r.bottom, height: r.height }
+      }
+      return {
+        head: rect('.ep-lookup-head'),
+        box: rect('[data-testid="vocab-cleanup"]'),
+        body: rect('[data-testid="lookup-card"] [data-testid="dict-block"]'),
+      }
+    })
+    expect(box.height).toBeGreaterThan(0)
+    expect(box.top).toBeGreaterThanOrEqual(head.bottom)
+    expect(body.top).toBeGreaterThanOrEqual(box.bottom)
   })
 
   test('稍后再说：不弹确认、一行不删、记下条数；再查词不出现，补到 1,100 条才再提醒', async ({
