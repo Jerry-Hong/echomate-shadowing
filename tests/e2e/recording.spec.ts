@@ -9,6 +9,7 @@ import {
   expectVisibleFocusRing,
   readDb,
   test,
+  fillUrl,
 } from './fixtures'
 import type { RecordingEntry, RecordingSaveResponse, RecordingUsage } from '@shared/types'
 
@@ -440,7 +441,7 @@ test.describe('回听与重录', () => {
    * 验的是另一回事。
    */
   async function pausedWithRecording(window: Page, index = 0) {
-    await window.getByTestId('url-input').fill(URL_A)
+    await fillUrl(window, URL_A)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -450,7 +451,7 @@ test.describe('回听与重录', () => {
     const text = (await el.textContent())?.trim() ?? ''
     await save(window, { unitIndex: index, bytes: toneWav(), text, startMs, endMs })
 
-    await window.getByTestId('url-input').fill(URL_A)
+    await fillUrl(window, URL_A)
     await window.getByTestId('load-button').click()
     // 「读自本地库」= 第二次加载真的走完了（第一次是现抓的，没有这个徽章）
     // v2-M5：它搬进了「更多…」浮层（§7.1 第 7 条），点开验完再收起来
@@ -632,7 +633,7 @@ test.describe('回听与重录', () => {
       await window.getByTestId('record-listen').click()
       await expect.poll(async () => (await audioState(window))?.paused).toBe(false)
 
-      await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=NQSjGEYAbJE')
+      await fillUrl(window, 'https://www.youtube.com/watch?v=NQSjGEYAbJE')
       await window.getByTestId('load-button').click()
       await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -688,7 +689,7 @@ test.describe('全文里的麦克风图标', () => {
     window: Page,
     specs: Array<{ index: number; text?: string; startMs?: number }>,
   ) {
-    await window.getByTestId('url-input').fill(URL_A)
+    await fillUrl(window, URL_A)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -703,7 +704,7 @@ test.describe('全文里的麦克风图标', () => {
       })
     }
 
-    await window.getByTestId('url-input').fill(URL_A)
+    await fillUrl(window, URL_A)
     await window.getByTestId('load-button').click()
     // v2-M5：「读自本地库」搬进了「更多…」浮层（§7.1 第 7 条），点开验完再收起来
     await expectReadFromCache(window)
@@ -856,7 +857,7 @@ test.describe('全文里的麦克风图标', () => {
     await icon(window, 1).click()
     await expect.poll(async () => (await audioLog(window)).playing, { timeout: 10_000 }).toBe(true)
 
-    await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=NQSjGEYAbJE')
+    await fillUrl(window, 'https://www.youtube.com/watch?v=NQSjGEYAbJE')
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -898,7 +899,7 @@ test.describe('录音空间上限', () => {
 
   /** 加载视频 + 开录音 + 开跟读模式。界面那几条用例的起点 */
   async function armRecording(window: Page) {
-    await window.getByTestId('url-input').fill(URL_A)
+    await fillUrl(window, URL_A)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -1105,7 +1106,7 @@ test.describe('录音空间上限', () => {
     userDataDir,
   }) => {
     // A 上塞满录音，B 上也放一条（删 A 不该把 B 的带走）
-    await window.getByTestId('url-input').fill(URL_A)
+    await fillUrl(window, URL_A)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
     // ⚠️ 先存 B 那条小的，再用 A 那条大的把空间顶满——反过来的话
@@ -1115,7 +1116,7 @@ test.describe('录音空间上限', () => {
     await save(window, { unitIndex: 0, bytes: blob(LIMIT_500MB + 500) })
 
     // 换到 B（于是删 A 的时候它不是"正在播的那个"，这条路更简单）
-    await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=NQSjGEYAbJE')
+    await fillUrl(window, 'https://www.youtube.com/watch?v=NQSjGEYAbJE')
     await window.getByTestId('load-button').click()
     await expect(window.getByTestId('library-item')).toHaveCount(2)
 
@@ -1202,7 +1203,7 @@ test.describe('一启动就已经满了', () => {
   })
 
   test('跟读栏的标记一起来就说"已暂停"，不说"正在录"', async ({ window }) => {
-    await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=UF8uR6Z6KLc')
+    await fillUrl(window, 'https://www.youtube.com/watch?v=UF8uR6Z6KLc')
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
     await window.getByTestId('shadow-toggle').click()
@@ -1245,7 +1246,7 @@ test.describe('断句参数改了之后', () => {
   test.use({ punctuate: false })
 
   const openA = async (window: Page) => {
-    await window.getByTestId('url-input').fill(URL_A)
+    await fillUrl(window, URL_A)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
   }
@@ -1410,7 +1411,7 @@ test.describe('文案截图', () => {
     await window.getByTestId('record-limit-cancel').click()
     await expect(notice).toHaveCount(0)
 
-    await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=UF8uR6Z6KLc')
+    await fillUrl(window, 'https://www.youtube.com/watch?v=UF8uR6Z6KLc')
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
     await window.getByTestId('shadow-toggle').click()

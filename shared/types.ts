@@ -100,20 +100,6 @@ export interface ShadowSettings extends ShadowConfig {
   mask: MaskConfig
   /** v2-M4 跟读录音（§6）。同样不新开 channel，挂在这条通道上 */
   record: RecordConfig
-  /** v2-M5 要记住的界面状态（§7.3）。同样不新开 channel */
-  ui: UiConfig
-}
-
-/**
- * 界面状态里需要记住的那一点点（v2-M5 §7.3）。
- *
- * 默认值与清洗在 shared/ui-config.ts，主 / 渲染共用同一份。
- * **自动收起不在这里**——它是从窗口宽度推出来的，存了就等于
- * 把窗口拖窄一次替用户改掉了偏好（理由写在 ui-config.ts）。
- */
-export interface UiConfig {
-  /** 用户**手动**收起了视频库 */
-  libraryCollapsed: boolean
 }
 
 /**
@@ -150,7 +136,6 @@ export interface ShadowSettingsPatch {
   vad?: Partial<ShadowVadConfig>
   mask?: Partial<MaskConfig>
   record?: Partial<RecordConfig>
-  ui?: Partial<UiConfig>
 }
 
 /**
@@ -249,6 +234,14 @@ export interface VideoSummary {
    * 删除确认框要用它说出"生词保留，但回到原句要重新联网抓字幕"。
    */
   vocabCount: number
+  /**
+   * 这份缓存用的是哪种字幕。首屏「最近练过」据此标出"人工字幕"还是
+   * "自动字幕，断句可能不准"——下次一眼看得出哪些视频的断句可靠。
+   * 老库里这一列可能是 NULL。
+   */
+  captionSource: 'manual' | 'auto' | null
+  /** 切成了多少句。0 = 不知道（老库里没存跟读单元） */
+  unitCount: number
 }
 
 /**

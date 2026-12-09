@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { expect, readDb, shoot, test } from './fixtures'
+import { expect, readDb, shoot, test, fillUrl } from './fixtures'
 
 /**
  * @live —— 真实 yt-dlp 抓字幕。默认 verify 不跑，用 npm run e2e:live。
@@ -17,7 +17,7 @@ const AUTO_ONLY = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 const MANUAL = 'https://www.youtube.com/watch?v=8S0FDjFBj8o'
 
 test('@live 真实抓到自动字幕并入库', async ({ window, userDataDir }) => {
-  await window.getByTestId('url-input').fill(AUTO_ONLY)
+  await fillUrl(window, AUTO_ONLY)
   await window.getByTestId('load-button').click()
 
   await window
@@ -66,7 +66,7 @@ test('@live 真实抓到自动字幕并入库', async ({ window, userDataDir }) 
 })
 
 test('@live 有人工字幕时优先用人工字幕', async ({ window }) => {
-  await window.getByTestId('url-input').fill(MANUAL)
+  await fillUrl(window, MANUAL)
   await window.getByTestId('load-button').click()
 
   await window

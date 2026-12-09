@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { expect, positionMs, shoot, test } from './fixtures'
+import { expect, positionMs, shoot, test, fillUrl } from './fixtures'
 
 /**
  * @live —— 真实 YouTube 播放。默认 npm run verify 不跑（慢、要联网、会因别人的故障而红），
@@ -20,7 +20,7 @@ test('@live 真实 YouTube 视频能加载、播放、跳转', async ({ window }
     if (msg.type() === 'error') consoleErrors.push(msg.text())
   })
 
-  await window.getByTestId('url-input').fill(URL)
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
 
   // 加载真播放器要装脚本、建 iframe、握手，给足时间

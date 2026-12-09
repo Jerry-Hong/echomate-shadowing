@@ -9,6 +9,7 @@ import {
   test,
   waitReady,
   writeDb,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -111,7 +112,7 @@ async function start(page: Page, userDataDir: string, opts: BulkVocabOptions) {
   seed(userDataDir, opts)
   await page.reload()
   await waitReady(page)
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 }

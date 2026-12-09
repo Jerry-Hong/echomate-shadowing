@@ -7,6 +7,7 @@ import {
   selectFirstWord,
   shoot,
   test,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -36,7 +37,7 @@ test.describe('换讲话人', () => {
     })
 
   async function open(window: import('@playwright/test').Page) {
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
   }

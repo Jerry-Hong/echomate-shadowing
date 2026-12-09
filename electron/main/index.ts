@@ -244,6 +244,8 @@ function createWindow(): void {
       additionalArguments: [
         ...(process.env.SHADOW_FAKE_PLAYER === '1' ? ['--shadow-fake-player'] : []),
         ...(app.isPackaged ? ['--shadow-packaged'] : []),
+        // 网络闸开着（离线测试）：首屏推荐视频的缩略图不许真的去取，见 preload 的 noNetwork
+        ...(process.env.SHADOW_NO_NETWORK === '1' ? ['--shadow-no-network'] : []),
       ],
     },
   })

@@ -12,6 +12,7 @@ import {
   shoot,
   test,
   writeDb,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -110,7 +111,7 @@ function stampStoredText(userDataDir: string, stamp: string): void {
 
 /** 抓到字幕、全文视图出来为止 */
 async function loadTranscript(page: import('@playwright/test').Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 }

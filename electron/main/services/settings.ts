@@ -4,7 +4,6 @@ import { sanitizeMaskConfig } from '@shared/mask-config'
 import { sanitizeRecordConfig } from '@shared/record-config'
 import { sanitizeStudyGoalMs } from '@shared/study-config'
 import { sanitizeShadowConfig } from '@shared/shadow-config'
-import { sanitizeUiConfig } from '@shared/ui-config'
 import { sanitizeVadConfig } from '@shared/vad-config'
 import type {
   LlmSettings,
@@ -15,7 +14,6 @@ import type {
   ShadowSettings,
   ShadowSettingsPatch,
   ShadowVadConfig,
-  UiConfig,
 } from '@shared/types'
 import { isProviderKind } from './llm/config'
 import type { Db } from './db'
@@ -52,9 +50,6 @@ const KEYS = {
   // 存一个标志位就得在清理、改上限、重启三处记得同步它
   recordEnabled: 'shadow.record.enabled',
   recordMaxBytes: 'shadow.record.maxBytes',
-  // v2-M5 界面状态。**只记手动收起**——自动收起是从窗口宽度推出来的，
-  // 存了就等于把窗口拖窄一次替用户改掉了偏好（理由见 shared/ui-config.ts）
-  libraryCollapsed: 'ui.library.collapsed',
   /*
     ⚠️ 这里曾有 `dictOnlineAudio: 'dict.onlineAudio'`（v2.1-M2-5 在线真人发音），
     **v2.1-M7-5e 随功能一起删了**（ADR-8）。用过 2.1 开发版的库里可能还留着这个键，
@@ -281,22 +276,6 @@ export function writeRecordConfig(db: Db, patch: Partial<RecordConfig>): RecordC
 // v2-M5 界面状态
 // ---------------------------------------------------------------------------
 
-/**
- * 视频库收起状态。和前面几组一样**读写分开两个函数**：
- * 收一下视频库不该顺手把断句、VAD、遮盖、录音的键都写进库里。
- */
-export function readUiConfig(db: Db): UiConfig {
-  return sanitizeUiConfig({ libraryCollapsed: get(db, KEYS.libraryCollapsed) })
-}
-
-/** 传进来的是**补丁**：没提到的字段保持库里原值，而不是被默认值刷掉 */
-export function writeUiConfig(db: Db, patch: Partial<UiConfig>): UiConfig {
-  const clean = sanitizeUiConfig({ ...readUiConfig(db), ...patch })
-  // 布尔存 '1'/'0'，沿用 v1 约定（读的那侧两种写法都认）
-  set(db, KEYS.libraryCollapsed, clean.libraryCollapsed ? '1' : '0')
-  return clean
-}
-
 /** `shadow:getConfig` 的完整视图：断句 + VAD + 遮盖 + 录音 + 界面 */
 export function readShadowSettings(db: Db): ShadowSettings {
   return {
@@ -304,7 +283,6 @@ export function readShadowSettings(db: Db): ShadowSettings {
     vad: readVadConfig(db),
     mask: readMaskConfig(db),
     record: readRecordConfig(db),
-    ui: readUiConfig(db),
   }
 }
 
@@ -321,7 +299,6 @@ export function writeShadowSettings(db: Db, patch: ShadowSettingsPatch): ShadowS
     if (patch.vad !== undefined) writeVadConfig(db, patch.vad)
     if (patch.mask !== undefined) writeMaskConfig(db, patch.mask)
     if (patch.record !== undefined) writeRecordConfig(db, patch.record)
-    if (patch.ui !== undefined) writeUiConfig(db, patch.ui)
   })
   tx()
   return readShadowSettings(db)

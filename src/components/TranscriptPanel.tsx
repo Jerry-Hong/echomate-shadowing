@@ -4,7 +4,7 @@ import { hasOwnPunctuation } from '@shared/punctuation-rule'
 import { hasValidRecording } from '@shared/recording'
 import { findActiveUnitIndex } from '@shared/transcript'
 import { formatTime } from '@shared/youtube'
-import { isYtDlpError } from './YtDlpNotice'
+import { CaptionsProgress } from './CaptionsProgress'
 import { useCaptionsStore } from '../store/captions'
 import { useLookupStore } from '../store/lookup'
 import { useMaskStore } from '../store/mask'
@@ -196,7 +196,7 @@ function TranscriptInfoPopover({
  * 挤成一整段时当前句的高亮会横跨好几行、还和前后半句黏在一起，
  * 找行、回切、划词全都变难。
  */
-export function TranscriptPanel() {
+export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }) {
   const status = useCaptionsStore((s) => s.status)
   const units = useCaptionsStore((s) => s.units)
   const cueCount = useCaptionsStore((s) => s.cues.length)
@@ -214,7 +214,7 @@ export function TranscriptPanel() {
   const punctuationError = useCaptionsStore((s) => s.punctuationError)
   const repunctuate = useCaptionsStore((s) => s.repunctuate)
   const cached = useCaptionsStore((s) => s.cached)
-  const error = useCaptionsStore((s) => s.error)
+  const title = useCaptionsStore((s) => s.title)
   /** 这份字幕属于哪个视频（取自返回结果，v2.1-M7-5b）。e2e 靠它分辨「字幕有没有串台」 */
   const captionsVideoId = useCaptionsStore((s) => s.videoId)
 
@@ -308,30 +308,22 @@ export function TranscriptPanel() {
   }, [activeIndex, follow])
 
   /**
-   * 还没加载视频（交接包 6b 最后一条）。
+   * 字幕还没好（或没抓到）：这一栏显示「正在准备字幕」的三步（v2.2）。
    *
-   * 以前这里直接 `return null`，于是整条字幕列是一片空白——用户看不出
-   * 这一列是干什么的，也看不出"加载之后会有什么"。现在在正中说清楚
-   * 这里会显示什么、能怎么用。
-   *
-   * 仍然渲染 `<section data-testid="transcript">`（data-status="idle"），
-   * 这样"字幕区在不在"和"里面有没有东西"是两件能分开验的事。
+   * 仍然渲染 `<section data-testid="transcript">` 并带上 data-status，
+   * 这样"字幕区在不在"和"里面是什么"是两件能分开验的事。
+   * 还没加载视频（idle）时整个播放视图是藏着的，这里只留一个空壳。
    */
-  if (status === 'idle') {
+  if (status !== 'ready') {
     return (
       <section
-        className="transcript"
-        aria-label="全文"
+        className="ep-transcript"
+        aria-label="字幕"
         data-testid="transcript"
         data-status={status}
         data-video-id={captionsVideoId ?? ''}
       >
-        <div className="transcript-empty" data-testid="transcript-empty">
-          <p className="transcript-empty-title">字幕会显示在这里</p>
-          <p className="transcript-empty-hint">
-            每句一段。点句子从这句重播，划选文字可以查词。
-          </p>
-        </div>
+        {status !== 'idle' && <CaptionsProgress onChangeVideo={onChangeVideo} />}
       </section>
     )
   }
@@ -407,8 +399,8 @@ export function TranscriptPanel() {
 
   return (
     <section
-      className="transcript"
-      aria-label="全文"
+      className="transcript ep-transcript"
+      aria-label="字幕"
       data-testid="transcript"
       data-status={status}
       data-video-id={captionsVideoId ?? ''}
@@ -416,19 +408,21 @@ export function TranscriptPanel() {
       data-cue-count={cueCount}
       data-active-index={activeIndex}
     >
-      <header className="transcript-head" data-testid="transcript-head">
+      {/*
+        字幕栏的头（v2.2）：小标签、视频标题、两个文字按钮。
+        「换一个视频」回首屏——播放视图里没有链接输入框，这是换视频的唯一入口。
+      */}
+      <div className="ep-transcript-title">
+        <span className="ep-label">字幕</span>
+        <h1 data-testid="transcript-title">{title}</h1>
+        <div className="ep-head-links">
+          <button type="button" className="ep-link" data-testid="change-video" onClick={onChangeVideo}>
+            换一个视频
+          </button>
+        </div>
+      </div>
 
-        {status === 'loading' && (
-          <span
-            className="badge"
-            data-testid="transcript-loading"
-            // 自动字幕第一次要多跑一轮补标点（按视频缓存，只这一次）。
-            // 不说的话，用户只会觉得"这次怎么这么久"。
-            title="自动字幕第一次加载会先补标点，可能要等十几秒；补完按视频存本地，之后不再等"
-          >
-            抓取中…
-          </span>
-        )}
+      <header className="transcript-head" data-testid="transcript-head">
 
         {status === 'ready' && (
           <>
@@ -486,19 +480,6 @@ export function TranscriptPanel() {
           </>
         )}
       </header>
-
-      {/*
-        ⚠️ yt-dlp 首次下载的三个码（NETWORK / YTDLP_DOWNLOAD / YTDLP_CHECKSUM）
-        **故意不在这里显示**：它们由 YtDlpNotice 管（v2.1-M1 §4.4），那边还要说
-        重试和"已缓存的视频照常可以回播"。两处都画的话同一条错误会说两遍，
-        而且两段文案迟早会分叉。
-      */}
-      {status === 'error' && error && !isYtDlpError(error.code) && (
-        <p className="alert" data-testid="transcript-error" role="alert">
-          {error.message}
-          <span className="code"> [{error.code}]</span>
-        </p>
-      )}
 
       {/*
         补标点失败是**可用降级**，不是错误：字幕还在、跟读照常。

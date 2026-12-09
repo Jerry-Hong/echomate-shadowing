@@ -10,20 +10,17 @@ import {
   readShadowConfig,
   readShadowSettings,
   readStudyGoalMs,
-  readUiConfig,
   readVadConfig,
   writeLlmSettings,
   writeRecordConfig,
   writeShadowConfig,
   writeShadowSettings,
   writeStudyGoalMs,
-  writeUiConfig,
   writeVadConfig,
 } from '../../electron/main/services/settings'
 import { DEFAULT_MASK_CONFIG } from '@shared/mask-config'
 import { DEFAULT_RECORD_CONFIG, RECORD_MAX_BYTES_OPTIONS } from '@shared/record-config'
 import { DEFAULT_SHADOW_CONFIG, SHADOW_LIMITS } from '@shared/shadow-config'
-import { DEFAULT_UI_CONFIG } from '@shared/ui-config'
 import { STUDY_GOAL_MAX_MS } from '@shared/study-config'
 import { DEFAULT_VAD_CONFIG, VAD_LIMITS } from '@shared/vad-config'
 
@@ -220,66 +217,8 @@ describe('自动跟读参数（v1-M5）', () => {
   })
 })
 
-describe('v2-M5 界面状态（视频库收起）', () => {
-  it('没存过时是展开的', () => {
-    expect(readUiConfig(db)).toEqual(DEFAULT_UI_CONFIG)
-    expect(readUiConfig(db).libraryCollapsed).toBe(false)
-  })
-
-  it('收起 / 展开都存得住，布尔落成 1 / 0', () => {
-    expect(writeUiConfig(db, { libraryCollapsed: true }).libraryCollapsed).toBe(true)
-    expect(readUiConfig(db).libraryCollapsed).toBe(true)
-    expect(
-      (db.prepare("SELECT value FROM settings WHERE key = 'ui.library.collapsed'").get() as {
-        value: string
-      }).value,
-    ).toBe('1')
-
-    expect(writeUiConfig(db, { libraryCollapsed: false }).libraryCollapsed).toBe(false)
-    expect(readUiConfig(db).libraryCollapsed).toBe(false)
-  })
-
-  /**
-   * 老库升级：这个键从来没存过，读出来必须是"展开"，
-   * 而不是把 null 当成某种 truthy 值。
-   */
-  it('老库里没有这个键时不会读成收起', () => {
-    db.prepare("INSERT INTO settings (key, value) VALUES ('review.pace', 'relaxed')").run()
-    expect(readUiConfig(db).libraryCollapsed).toBe(false)
-  })
-
-  it('库里是脏值时回落到默认', () => {
-    for (const v of ['maybe', '', 'NaN']) {
-      db.prepare(
-        "INSERT INTO settings (key, value) VALUES ('ui.library.collapsed', ?) " +
-          'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-      ).run(v)
-      expect(readUiConfig(db).libraryCollapsed).toBe(false)
-    }
-    // 'false' 这种字符串也必须当成关——Boolean('false') 是 true
-    db.prepare(
-      "INSERT INTO settings (key, value) VALUES ('ui.library.collapsed', 'false') " +
-        'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    ).run()
-    expect(readUiConfig(db).libraryCollapsed).toBe(false)
-  })
-
-  /**
-   * 和 vad / mask / record 同一条约束：收一下视频库不该顺手把别的组
-   * 也写进库里（设置页"一打开不往库里写东西"靠的就是这个）。
-   */
-  it('收视频库不会顺手落断句 / VAD / 遮盖 / 录音的键', () => {
-    writeShadowSettings(db, { ui: { libraryCollapsed: true } })
-
-    const keys = (
-      db.prepare('SELECT key FROM settings').all() as Array<{ key: string }>
-    ).map((r) => r.key)
-    expect(keys).toEqual(['ui.library.collapsed'])
-  })
-})
-
 describe('shadow:getConfig / setConfig 的完整载荷', () => {
-  it('读出来是断句 + VAD + 遮盖 + 录音 + 界面一份对象', () => {
+  it('读出来是断句 + VAD + 遮盖 + 录音一份对象', () => {
     expect(readShadowSettings(db)).toEqual({
       ...DEFAULT_SHADOW_CONFIG,
       vad: DEFAULT_VAD_CONFIG,
@@ -287,8 +226,6 @@ describe('shadow:getConfig / setConfig 的完整载荷', () => {
       mask: DEFAULT_MASK_CONFIG,
       // v2-M4 录音按同一条路再加一个字段（§6.1），前面三段一个字没动
       record: DEFAULT_RECORD_CONFIG,
-      // v2-M5 界面状态同样走这条路（§7.3），前面四段一个字没动
-      ui: DEFAULT_UI_CONFIG,
     })
   })
 

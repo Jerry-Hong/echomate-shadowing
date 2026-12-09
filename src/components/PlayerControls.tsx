@@ -81,6 +81,57 @@ export function PlayerControls() {
 }
 
 /**
+ * 「先看一遍」（v2.2，Loading 画面）：字幕还没好时视频下面的那一行。
+ *
+ * 视频 0.4 秒就能播，字幕要等二十多秒——这段时间让用户先看着，而不是干等。
+ * 所以这里只有普通的播放 / 暂停和时间，**没有进度条**：字幕一就绪，
+ * 这一行就整个换成跟读控制，逐句往下走。
+ *
+ * testid 沿用播放条那一套（controls / play-toggle / time-*）：它就是那条播放条
+ * 在这个画面里的样子，同一时刻只会渲染其中一个。
+ */
+export function WatchFirstBar({ waiting }: { waiting: boolean }) {
+  const status = usePlayerStore((s) => s.status)
+  const currentMs = usePlayerStore((s) => s.currentMs)
+  const durationMs = usePlayerStore((s) => s.durationMs)
+  const toggle = usePlayerStore((s) => s.toggle)
+
+  const playing = status === 'playing'
+  // 播放器还没就绪时不让操作，避免点了没反应又不知道为什么
+  const disabled = status === 'idle' || status === 'loading' || status === 'error'
+
+  return (
+    <div className="ep-watch" data-testid="controls" data-current-ms={currentMs}>
+      <button
+        type="button"
+        className="ep-btn"
+        data-testid="play-toggle"
+        data-playing={playing}
+        disabled={disabled}
+        onClick={toggle}
+      >
+        {playing ? (
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+            <path d="M2.5 2h2.5v8H2.5zM7 2h2.5v8H7z" />
+          </svg>
+        ) : (
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+            <path d="M3.5 2v8l6.5-4z" />
+          </svg>
+        )}
+        {playing ? '暂停' : '先看一遍'}
+      </button>
+      <span className="ep-watch-time">
+        <time data-testid="time-current">{formatTime(currentMs)}</time>
+        {' / '}
+        <time data-testid="time-duration">{formatTime(durationMs)}</time>
+      </span>
+      {waiting && <span className="ep-watch-note">字幕准备好后，这里会换成跟读控制</span>}
+    </div>
+  )
+}
+
+/**
  * 自动跟读（VAD）当下在做什么。
  *
  * 这一行是**唯一**告诉用户"它到底有没有在听"的地方。没有它的话，

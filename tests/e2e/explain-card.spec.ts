@@ -7,6 +7,7 @@ import {
   selectText,
   test,
   writeDb,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -32,7 +33,7 @@ const VIDEO_ID = 'UF8uR6Z6KLc'
 test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
 
 async function loadTranscript(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 }

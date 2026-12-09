@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { insertBulkVocab } from '../fixtures/bulk-vocab'
-import { SCREENSHOT_DIR, test, expect, selectFirstWord, shoot, writeDb } from './fixtures'
+import { SCREENSHOT_DIR, test, expect, selectFirstWord, shoot, writeDb, fillUrl } from './fixtures'
 
 /**
  * 顶栏（v2-M5 §7.1 第 1 条 / §7.3）。
@@ -129,7 +129,7 @@ test('顶栏的样子（留档截图）', async ({ window, app }) => {
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].setSize(1440, 900)
   })
-  await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=UF8uR6Z6KLc')
+  await fillUrl(window, 'https://www.youtube.com/watch?v=UF8uR6Z6KLc')
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
   await window.getByTestId('study-toggle').click()
@@ -147,7 +147,7 @@ test('顶栏的样子（留档截图）', async ({ window, app }) => {
 test('冷启动停在播放页，复习角标也有数（不用先去生词本）', async ({ window }) => {
   // 收藏一个词。**全程待在播放页**——不碰生词本、不碰复习页，
   // 也就没有任何一处会替我们调 vocab 的 load()
-  await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=UF8uR6Z6KLc')
+  await fillUrl(window, 'https://www.youtube.com/watch?v=UF8uR6Z6KLc')
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
   await selectFirstWord(window)
@@ -276,7 +276,7 @@ test('最窄窗口下顶栏不重叠、不换行，并量出临界宽度', async
   await expect(window.getByTestId('tab-due-count')).toHaveText('1200')
 
   // 播放页要"已加载视频"那个样子
-  await window.getByTestId('url-input').fill('https://www.youtube.com/watch?v=UF8uR6Z6KLc')
+  await fillUrl(window, 'https://www.youtube.com/watch?v=UF8uR6Z6KLc')
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 

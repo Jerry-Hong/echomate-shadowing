@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { PUNCTUATED_CAPTIONS_FIXTURE, expect, selectText, test } from './fixtures'
+import { PUNCTUATED_CAPTIONS_FIXTURE, expect, selectText, test, fillUrl } from './fixtures'
 
 /**
  * 「在这个视频里」的上下文真的从渲染进程带到了主进程（v2.1-M4-5，TDD §7.5）。
@@ -24,7 +24,7 @@ const NEIGHBORS_ECHO = '（替身收到了【前后】：'
 test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE, fixtureTitle: TITLE })
 
 async function loadTranscript(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 }

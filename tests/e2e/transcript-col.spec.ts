@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, openTranscriptInfo, shoot, test, unhover } from './fixtures'
+import { expect, openTranscriptInfo, shoot, test, unhover, fillUrl } from './fixtures'
 
 /**
  * 字幕列：跟读卡片、遮盖分段控件、字幕信息行与「更多…」浮层
@@ -18,7 +18,7 @@ import { expect, openTranscriptInfo, shoot, test, unhover } from './fixtures'
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
 async function openVideo(page: Page) {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 }
@@ -304,52 +304,4 @@ test('从本地缓存加载时，浮层里多一条「读自本地库」', async
   await expect(window.getByTestId('from-cache')).toHaveText('读自本地库')
 
   await shoot(window, 'col-5-info-popover-cached')
-})
-
-/**
- * 还没加载视频时的右列（交接包 01 号状态）。
- *
- * v2-M5 第 4 步漏了这个：那时三样东西都写成 `{videoId && ...}`，于是没视频时
- * 整条字幕列是一片空白——用户看不出这一列是干什么的，也看不出
- * "加载之后会有什么"。这一组钉住"空着的时候也要说话"。
- */
-test('没加载视频时，右列三段各自有空状态', async ({ window }) => {
-  // 跟读卡片：两个开关都在、都点不动，外加一句说明
-  const card = window.getByTestId('shadow-bar')
-  await expect(card).toBeVisible()
-  await expect(card).toHaveAttribute('data-has-units', 'false')
-  await expect(window.getByTestId('shadow-toggle')).toBeDisabled()
-  await expect(window.getByTestId('auto-shadow-toggle')).toBeDisabled()
-  await expect(window.getByTestId('shadow-off-hint')).toHaveText('加载视频后可以开启跟读。')
-  // 整张卡压暗
-  expect(
-    await card.evaluate((el) => Number(getComputedStyle(el).opacity)),
-    '没视频时跟读卡片没有压暗',
-  ).toBeLessThan(1)
-
-  // 字幕遮盖：看得见，但点不动
-  await expect(window.getByTestId('mask-bar')).toBeVisible()
-  await expect(window.getByTestId('mask-mode-all')).toBeDisabled()
-  await expect(window.getByTestId('mask-ratio-100')).toBeDisabled()
-
-  // 字幕区：正中两行字
-  const empty = window.getByTestId('transcript-empty')
-  await expect(empty).toBeVisible()
-  await expect(empty).toContainText('字幕会显示在这里')
-  await expect(empty).toContainText('每句一段。点句子从这句重播，划选文字可以查词。')
-
-  // 字幕信息行这时候**不该**出现：一条字幕都没有，没什么可报的
-  await expect(window.getByTestId('transcript-summary')).toHaveCount(0)
-  await expect(window.getByTestId('transcript-more')).toHaveCount(0)
-
-  await shoot(window, 'col-6-empty-state')
-})
-
-test('加载视频之后空状态让位给真内容', async ({ window }) => {
-  await expect(window.getByTestId('transcript-empty')).toBeVisible()
-  await openVideo(window)
-  await expect(window.getByTestId('transcript-empty')).toHaveCount(0)
-  await expect(window.getByTestId('transcript-summary')).toBeVisible()
-  await expect(window.getByTestId('shadow-toggle')).toBeEnabled()
-  await expect(window.getByTestId('mask-mode-all')).toBeEnabled()
 })

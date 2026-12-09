@@ -9,6 +9,7 @@ import {
   shoot,
   test,
   writeDb,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -43,7 +44,7 @@ async function aiExplain(page: Page) {
 }
 
 async function saveWord(page: Page, index = 0): Promise<string> {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -259,7 +260,7 @@ test.describe('生词本', () => {
      * M3-5 之后可以改回划选整句。
      */
     test('长词条在列表里单行省略，不折行也不撑爆', async ({ window: page }) => {
-      await page.getByTestId('url-input').fill(URL)
+      await fillUrl(page, URL)
       await page.getByTestId('load-button').click()
       await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -341,7 +342,7 @@ test.describe('生词本', () => {
     test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
 
     test('点「回到原句」跳回播放页，并定位到那一句', async ({ window }) => {
-      await window.getByTestId('url-input').fill(URL)
+      await fillUrl(window, URL)
       await window.getByTestId('load-button').click()
       await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
@@ -633,7 +634,7 @@ test.describe('复习 · 显示什么（M5-2）', () => {
     const aiStarts = await countAiStarts(app)
 
     // 划词 → 查词典 → **不点 AI 解词**直接收藏
-    await window.getByTestId('url-input').fill(URL)
+    await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
     const term = await selectFirstWord(window, 0)
@@ -723,7 +724,7 @@ test.describe('复习设置', () => {
 })
 
 test('切到生词本再切回来，播放页的状态还在（播放器没被重建）', async ({ window }) => {
-  await window.getByTestId('url-input').fill(URL)
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
   const units = await window.getByTestId('sentence').count()

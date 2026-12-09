@@ -343,6 +343,15 @@ const api = {
    * 真要防的东西不能靠它。
    */
   isPackaged: process.argv.includes('--shadow-packaged'),
+
+  /**
+   * 网络闸开着（`SHADOW_NO_NETWORK=1`，离线测试）。
+   *
+   * 渲染层只有一处会自己发外网请求：首屏推荐视频的缩略图（`<img>` 指向 i.ytimg.com）。
+   * 主进程那几个出口有 no-network.ts 拦着，`<img>` 拦不到——所以把闸的状态递过来，
+   * 界面据此直接画占位块、不渲染那个 `<img>`。
+   */
+  noNetwork: process.argv.includes('--shadow-no-network'),
 }
 
 contextBridge.exposeInMainWorld('api', api)

@@ -828,9 +828,29 @@ export async function selectText(page: Page, needle: string): Promise<string> {
   return (await trigger.getAttribute('data-term')) ?? ''
 }
 
-/** 粘贴链接并加载，等到播放器可操作为止 */
-export async function loadVideo(page: Page, url: string, timeout = 15_000): Promise<void> {
+/**
+ * 回到首屏（v2.2）。播放视图里没有链接输入框，换视频要先点字幕栏的「换一个视频」。
+ * 已经在首屏就什么都不做。
+ */
+export async function goHome(page: Page): Promise<void> {
+  const input = page.getByTestId('url-input')
+  if (await input.isVisible()) return
+  await page.getByTestId('change-video').click()
+  await input.waitFor()
+}
+
+/**
+ * 在首屏填链接。**不点加载**——调用方自己决定点按钮还是按回车。
+ * 人在播放视图里时先回首屏（等同用户点「换一个视频」）。
+ */
+export async function fillUrl(page: Page, url: string): Promise<void> {
+  await goHome(page)
   await page.getByTestId('url-input').fill(url)
+}
+
+/** 加载一个视频并等到播放器就绪。换视频时会先回首屏 */
+export async function loadVideo(page: Page, url: string, timeout = 15_000): Promise<void> {
+  await fillUrl(page, url)
   await page.getByTestId('load-button').click()
   await page
     .locator('[data-testid="player-status"][data-status="ready"]')

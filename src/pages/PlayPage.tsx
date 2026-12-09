@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { DictSearch } from '../components/DictSearch'
 import { LookupCard } from '../components/LookupCard'
 import { MaskControls } from '../components/MaskControls'
-import { PlayerControls, ShadowControls } from '../components/PlayerControls'
+import { PlayerControls, ShadowControls, WatchFirstBar } from '../components/PlayerControls'
 import { SelfCheck } from '../components/SelfCheck'
+import { StarterVideos } from '../components/StarterVideos'
 import { TranscriptPanel } from '../components/TranscriptPanel'
-import { VideoLibrary } from '../components/VideoLibrary'
-import { YtDlpNotice } from '../components/YtDlpNotice'
+import { RecentVideos } from '../components/VideoLibrary'
 import { findUnitByText } from '@shared/transcript'
 import { parseVideoId } from '@shared/youtube'
 import { useCaptionsStore } from '../store/captions'
@@ -14,16 +14,6 @@ import { useMaskStore } from '../store/mask'
 import { usePlayerStore } from '../store/player'
 import { useVideosStore } from '../store/videos'
 import { useVocabStore } from '../store/vocab'
-
-const STATUS_LABEL: Record<string, string> = {
-  idle: '等待链接',
-  loading: '加载中…',
-  ready: '就绪',
-  playing: '播放中',
-  paused: '已暂停',
-  ended: '已播完',
-  error: '出错了',
-}
 
 /**
  * 两个链接是不是同一个视频。按视频 id 比（`watch?v=` / `youtu.be/` / 带 `&t=` 都算同一个）；
@@ -40,6 +30,7 @@ export function PlayPage() {
   const [url, setUrl] = useState('')
   const [checkDone, setCheckDone] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
+  const urlRef = useRef<HTMLInputElement>(null)
 
   const videoId = usePlayerStore((s) => s.videoId)
   const status = usePlayerStore((s) => s.status)
@@ -73,8 +64,8 @@ export function PlayPage() {
   }, [loadShadowConfig])
 
   /**
-   * **加载一个视频的唯一入口。** URL 栏的「加载」、视频库里点标题、
-   * 生词本「回到原句」三条路全走它。
+   * **加载一个视频的唯一入口。** 首屏的「加载」、「最近练过」里点标题、
+   * 「从这些开始」的卡片、生词本「回到原句」四条路全走它。
    *
    * 为什么非得是一个函数：跟读 / 麦克风的重置全由 `load()` 内部负责
    * （销毁旧 adapter、停 ticker、清 shadowIndex / pausedForShadow / stickyUnit、
@@ -113,8 +104,11 @@ export function PlayPage() {
   )
 
   /**
-   * 回到"等待链接"：停播、放掉麦克风、清空全文和 URL 栏。
-   * 现在只有一个调用方——视频库删掉了正在播的那个视频（§4A.1）。
+   * 回到首屏：停播、放掉麦克风、清空全文和 URL 栏。
+   * 调用方是「换一个视频」（字幕栏的头、以及字幕还没好时的那一栏）。
+   *
+   * **不销毁任何已缓存的东西**：字幕缓存、录音、生词都在库里原样留着，
+   * 回头从「最近练过」点开还是秒开。收掉的只是屏幕上这一个播放器。
    *
    * 全是现成的 store 动作，没有新路径。多出来的那句 `setShadowMode(false)`
    * 是必须的：`teardown()` 会把 VAD 引擎拆掉并把 vadStatus 置回 'off'，
@@ -189,86 +183,105 @@ export function PlayPage() {
 
   const onCheckReady = useCallback(() => setCheckDone(true), [])
 
+  /**
+   * 首屏一出来，光标就落在链接输入框里（评估报告 A2）：这一屏要做的只有一件事——贴链接。
+   * 回到首屏（「换一个视频」）时同样落回去。
+   */
+  const atHome = videoId === null
+  useEffect(() => {
+    if (atHome) urlRef.current?.focus()
+  }, [atHome])
+
+  const captionsReady = captionsStatus === 'ready' && units.length > 0
+
   return (
-    <main className="page play-page" data-testid="play-page" data-ready={checkDone}>
+    <main
+      className="page play-page"
+      data-testid="play-page"
+      data-ready={checkDone}
+      data-view={atHome ? 'home' : captionsReady ? 'shadow' : 'loading'}
+    >
       {/*
-        原来这儿有个「影子跟读」大标题和一个「设置」按钮。v2-M5 第 2 步都删了：
-        标题的位置被顶栏左上角的 EchoMate 接管，设置入口挪到了顶栏右侧
-        （三个页面都点得到），面板本身挂在 App 那一层。
+        「跟读」页有两个视图（v2.2）：**首屏**和**播放视图**。
+
+        原来是三列常驻（视频库 / 视频 / 字幕），没加载视频时三列各自画一个空状态。
+        现在没视频时整页只回答一个问题——"练哪个"：贴链接、接着练上次的、或者挑一个推荐的。
+
+        ⚠️ 两个视图**都一直挂着**，用 `hidden` 切换，不用条件渲染：
+          · 播放器的挂载点在播放视图里，`load()` 被调用的那一刻它必须已经在 DOM 里；
+          · 首屏的输入框、最近练过的列表切回来时不该重新挂载一遍。
       */}
-
-      {/*
-        三列（v2-M5 §7.1 第 1 条）：视频库 220 / 中列 flex:1 / 字幕列 460 固定。
-        整块**只在播放页**（§4A.1），切到生词本 / 复习时被 hidden 掉。
-
-        三列之间不留间隙，用 1px 竖线分开（视频库 border-right、字幕列
-        border-left）——交接包的要求，中列透出 --bg、两侧是白面板。
-      */}
-      <div className="play-body" data-testid="play-body">
-        <VideoLibrary onOpen={(target) => void openVideo(target)} onCurrentRemoved={resetToIdle} />
-
-        <div className="play-main" data-testid="play-main" data-empty={!videoId}>
-          {/*
-            首屏的大标题（v2.2）。**只在没加载视频时出现**：这时候用户要做的只有一件事——
-            贴链接。原来首屏最显眼的是顶栏的「开始学习」，而它只启动计时。
-            第二句是在回答"去哪找合适的视频"：人工字幕的视频断句才准，
-            而这件事要等加载完才看得出来，所以提前说。
-          */}
-          {!videoId && (
-            <div className="hero" data-testid="hero">
-              <h1>贴一个 YouTube 链接，开始跟读</h1>
-              <p>
-                选有人工字幕的视频，句子切得更准。在 YouTube 搜索结果的「筛选」里勾选「字幕」就能找到。
+      <div className="ep-home" data-testid="home" hidden={!atHome}>
+        <div className="ep-home-top">
+          <section className="ep-start" aria-label="开始">
+            <span className="ep-label">开始</span>
+            <h1 className="ep-start-title" data-testid="hero">
+              贴一个 YouTube 链接，开始跟读
+            </h1>
+            {/*
+              第二句是在回答"去哪找合适的视频"：人工字幕的视频断句才准，
+              而这件事要等加载完才看得出来，所以提前说。
+            */}
+            <p className="ep-start-lead">
+              选有人工字幕的视频，句子切得更准。在 YouTube 搜索结果的「筛选」里勾选「字幕」就能找到。
+            </p>
+            <form className="ep-url" onSubmit={submit}>
+              <input
+                ref={urlRef}
+                type="text"
+                className="ep-url-input"
+                data-testid="url-input"
+                placeholder="https://www.youtube.com/watch?v=..."
+                aria-label="YouTube 链接"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+              {/* 这一屏唯一的主要按钮 */}
+              <button
+                type="submit"
+                className="ep-btn primary ep-url-go"
+                data-testid="load-button"
+                disabled={url.trim() === ''}
+              >
+                加载
+              </button>
+            </form>
+            {/* 链接不像 YouTube 的：视频没加载起来，人还在首屏，所以错误也说在这儿 */}
+            {atHome && error && (
+              <p className="alert" data-testid="player-error" role="alert">
+                {error}
               </p>
-            </div>
-          )}
+            )}
+          </section>
 
-          <form className="url-bar" onSubmit={submit}>
-            <input
-              type="text"
-              className="url-input"
-              data-testid="url-input"
-              placeholder="粘贴 YouTube 链接，例如 https://www.youtube.com/watch?v=..."
-              aria-label="YouTube 链接"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-            <button type="submit" data-testid="load-button" disabled={url.trim() === ''}>
-              加载
-            </button>
-          </form>
+          <RecentVideos onOpen={(target) => void openVideo(target)} />
+        </div>
 
-          {error && (
+        <StarterVideos onOpen={(target) => void openVideo(target)} />
+
+        {/*
+          自检条在首屏最底下——它是排查用的，不进设计稿的视觉范围，
+          但**必须留在 DOM 里**（skeleton.spec 有三条用例盯着它）。打包版里它是藏着的。
+          放在首屏而不是整页底部：播放视图要把高度全留给视频和跟读控制。
+        */}
+        <SelfCheck onReady={onCheckReady} />
+      </div>
+
+      <div className="ep-play" data-testid="play-body" hidden={atHome}>
+        <div className="ep-play-main" data-testid="play-main">
+          {!atHome && error && (
             <p className="alert" data-testid="player-error" role="alert">
               {error}
             </p>
           )}
 
-          {/*
-            yt-dlp 首次下载的进度与失败（v2.1-M1 §4.4）。
-            放在布局流里、url 栏正下面——用户刚贴完链接就在这儿等着。
-          */}
-          <YtDlpNotice />
-
           <section
-            className="stage-wrap"
+            className="ep-stage-wrap"
             data-testid="player-status"
             data-status={status}
             data-video-id={videoId ?? ''}
           >
-            {/*
-              没加载视频时是个**虚线空框**（交接包 §5）：1px dashed + 下沉底色 +
-              两行字。实心块看起来像"视频加载失败了"，虚线框才读得出
-              "这儿将来会有东西"。有视频时这些样式全部撤掉——
-              `data-empty` 一个属性管住，播放器挂上来之后不留任何残留边框。
-            */}
-            <div className="stage" data-testid="player-stage" data-empty={!videoId}>
-              {!videoId && (
-                <div className="stage-empty" data-testid="stage-empty">
-                  <p className="stage-empty-title">粘贴链接后在这里播放</p>
-                  <p className="stage-empty-hint">不下载视频，只抓字幕</p>
-                </div>
-              )}
+            <div className="stage ep-stage" data-testid="player-stage">
               {/*
                 播放器挂载点必须是 React 永远不放子节点的空节点。
                 之前把适配器直接挂在 .stage 上，适配器 replaceChildren 抹掉了
@@ -277,73 +290,35 @@ export function PlayPage() {
               */}
               <div className="mount" ref={stageRef} />
             </div>
-            <p className="status-line">
-              <span data-testid="status-label">{STATUS_LABEL[status] ?? status}</span>
-              {videoId && <span className="vid"> · {videoId}</span>}
-            </p>
           </section>
 
           {/*
-            播放条**一直画出来**（交接包 §5 / 01 号状态：没视频时整条压暗、
-            全部禁用）。原来是 `videoId && <PlayerControls/>`，整条不渲染——
-            空状态下中列只剩一个空框，用户看不出这应用长什么样、有哪些操作。
-
-            "压暗 + 禁用"而不是"藏起来"也有一条实际好处：禁用态是**看得见的
-            不可用**，而消失是"这功能不存在"。两者对用户是不同的意思。
-
-            ⚠️ 禁用不能只靠 CSS：按钮自己 `disabled`、输入框 `disabled`，
-            点了在 DOM 层面就到不了 onClick。`.controls[data-empty]` 的
-            opacity 只是让人看出来，不承担拦截。
+            视频正下方：字幕没好之前是「先看一遍」，好了之后换成跟读控制。
+            跟读时眼睛在视频和字幕之间来回，要按的键就该在视频下面，而不是右上角。
           */}
-          {/*
-            跟读控制**紧贴在视频下面**（v2.2，原来在右列顶上）。
-            跟读时眼睛在视频和字幕之间来回，手要按的「继续」「重复本句」却在右上角，
-            三处来回看。放到视频正下方之后，"听"和"接下来按什么"在同一处。
-            它排在普通播放条**上面**：开着跟读时，要用的是它，不是进度条。
-          */}
-          <ShadowControls />
-
-          <PlayerControls />
-
-
-          {/*
-            自检条留在中列最底下——它是排查用的，不进设计稿的视觉范围，
-            但**必须留在 DOM 里**（skeleton.spec 有三条用例盯着它）。
-          */}
-          <SelfCheck onReady={onCheckReady} />
+          {captionsReady ? (
+            <>
+              <ShadowControls />
+              <PlayerControls />
+            </>
+          ) : (
+            <WatchFirstBar waiting={captionsStatus === 'loading'} />
+          )}
         </div>
 
-        {/*
-          右列：字幕列。固定 460px、不做拖拽调宽（§7.2）。
-
-          这一步只把跟读条、遮盖控件、全文整体搬进来，**它们内部还是旧样子**
-          （跟读卡片、遮盖分段控件、「更多…」浮层是下一步的事）。
-          所以这一列现在看起来挤，是预期中的中间状态。
-        */}
-        <aside className="transcript-col" data-testid="transcript-col">
-          {/*
-            ⚠️ 这三样**没加载视频时也渲染**（交接包 01 号状态）。
-
-            v2-M4 之前是 `{videoId && ...}`，于是没视频时整个右列是一片空白——
-            用户看不出这一列是干什么的，也看不出"加载之后会有什么"。
-            现在它们各自有空状态：卡片说"加载视频后可以开启跟读"、
-            遮盖那一行置灰、字幕区正中告诉你这里会显示什么。
-          */}
-          <div className="transcript-tools">
-            <MaskControls />
-          </div>
-          <TranscriptPanel />
-          {/*
-            查词在字幕列的底部（v2.2，原来在中列最底下）。
-            划词发生在这一列，结果也在这一列：原来结果出现在另一列的最下面，
-            排在视频、播放条之后，1440×880 的窗口里「收藏」按钮在可视区域之外。
-            它自己限高、自己滚，查词结果再长也不会把字幕挤没。
-            搜索框在卡片**上面**：它是"发起一次查词"的入口，卡片是结果。
-          */}
-          <div className="lookup-dock" data-testid="lookup-dock">
-            <DictSearch />
-            <LookupCard />
-          </div>
+        <aside className="ep-play-side" data-testid="transcript-col">
+          {captionsReady && (
+            <div className="transcript-tools">
+              <MaskControls />
+            </div>
+          )}
+          <TranscriptPanel onChangeVideo={resetToIdle} />
+          {captionsReady && (
+            <div className="lookup-dock" data-testid="lookup-dock">
+              <DictSearch />
+              <LookupCard />
+            </div>
+          )}
         </aside>
       </div>
     </main>

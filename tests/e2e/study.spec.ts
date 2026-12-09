@@ -1,6 +1,6 @@
 import { _electron, type ElectronApplication } from '@playwright/test'
 import { resolve } from 'node:path'
-import { CAPTIONS_FIXTURE, expect, readDb, shoot, test, unhover } from './fixtures'
+import { CAPTIONS_FIXTURE, expect, readDb, shoot, test, unhover, fillUrl } from './fixtures'
 import type { StudyResponse, StudyToday } from '@shared/types'
 
 /**
@@ -340,7 +340,7 @@ test('切到生词本、视频暂停时，数字仍在走', async ({ window }) =
 
   // ② 回播放页，加载一个视频并暂停它
   await window.getByTestId('tab-play').click()
-  await window.getByTestId('url-input').fill(VIDEO_URL)
+  await fillUrl(window, VIDEO_URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
 
@@ -619,7 +619,7 @@ test('到点出现提示条，播放没停、计时没停，不会出现第二�
   await setGoal(window, 2_000)
   await window.reload()
 
-  await window.getByTestId('url-input').fill(VIDEO_URL)
+  await fillUrl(window, VIDEO_URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
   await window.getByTestId('play-toggle').click()
@@ -663,7 +663,7 @@ test('提示条不遮挡字幕', async ({ window }) => {
   await setGoal(window, 1_000)
   await window.reload()
 
-  await window.getByTestId('url-input').fill(VIDEO_URL)
+  await fillUrl(window, VIDEO_URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 

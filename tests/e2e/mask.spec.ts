@@ -12,6 +12,7 @@ import {
   shoot,
   test,
   unhover,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -26,7 +27,7 @@ const ROOT = resolve(import.meta.dirname, '../..')
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
 async function load(page: Page): Promise<void> {
-  await page.getByTestId('url-input').fill(URL)
+  await fillUrl(page, URL)
   await page.getByTestId('load-button').click()
   await expect(page.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 }

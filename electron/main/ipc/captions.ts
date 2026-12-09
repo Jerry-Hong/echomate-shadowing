@@ -8,7 +8,6 @@ import { createCaptionsSource } from '../services/captions-source'
 import { fetchCaptionsCached } from '../services/captions-service'
 import type { Db } from '../services/db'
 import { LlmAccess } from '../services/llm/access'
-import { DEFAULT_UI_CONFIG } from '@shared/ui-config'
 import { readShadowConfig, readShadowSettings, writeShadowSettings } from '../services/settings'
 
 /** 数据库还没起来时给的东西。给默认值而不是抛错——设置页宁可显示默认值也不该白屏 */
@@ -17,7 +16,6 @@ const FALLBACK: ShadowSettings = {
   vad: DEFAULT_VAD_CONFIG,
   mask: DEFAULT_MASK_CONFIG,
   record: DEFAULT_RECORD_CONFIG,
-  ui: DEFAULT_UI_CONFIG,
 }
 
 /**

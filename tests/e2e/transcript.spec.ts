@@ -7,6 +7,7 @@ import {
   seekTo,
   shoot,
   test,
+  fillUrl,
 } from './fixtures'
 
 /**
@@ -164,7 +165,7 @@ test.describe('长文本的滚动', () => {
 
 test('没加载视频时点句子不会崩', async ({ window }) => {
   // 只抓字幕、不进播放器：直接调 IPC 填充全文视图
-  await window.getByTestId('url-input').fill(URL)
+  await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
   await window.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
 
