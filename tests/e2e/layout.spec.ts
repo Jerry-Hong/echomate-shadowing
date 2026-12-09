@@ -146,32 +146,30 @@ test.describe('提示条区域', () => {
     )
   })
 
-  test('两条提示同时出现时，录音已满排在到点提醒上面', async ({ window, app }) => {
+  /**
+   * v2.2 去掉了"达到今日目标"的全宽横幅（进度环变绿就是反馈）。
+   * 原来这里验的是两条提示的先后；现在验的是**达成目标时提示条区域不会多出一条**。
+   */
+  test('达到今日目标时不再多一条提示：提示条区域只有录音已满那一条', async ({ window, app }) => {
     await resize(window, app, 1440)
     await expect(window.getByTestId('record-limit-notice')).toBeVisible()
 
-    /*
-      2 秒的目标 + 开表 → 到点提醒很快就来。
-
-      ⚠️ 这一段**等的是真实时间**：计时器要真的走够 2 秒、ticker 要跳到，
-      提醒才会出现。整套 e2e 串行跑的时候机器上同时有别的 Electron 在起、
-      在写盘，这里偶尔会比平时慢（2026-10-20 整套跑时红过一次，
-      单跑五遍都绿、之后整套再跑也绿）。给够时间，断言本身一个字没动。
-    */
+    // 2 秒的目标 + 开表 → 很快就达成。等的是真实时间，给够余量
     await window.evaluate(() => globalThis.window.api.setStudyGoal(2_000))
     await window.reload()
     await expect(window.getByTestId('record-limit-notice')).toBeVisible({ timeout: 20_000 })
+    const before = await box(window, 'notices')
+
+    await window.getByTestId('today-open').click()
     await window.getByTestId('study-toggle').click()
-    await expect(window.getByTestId('study-reminder')).toBeVisible({ timeout: 20_000 })
+    await expect(window.locator('[data-testid="study-timer"][data-reached="true"]')).toBeVisible({
+      timeout: 20_000,
+    })
+    await window.keyboard.press('Escape')
 
-    const full = await box(window, 'record-limit-notice')
-    const remind = await box(window, 'study-reminder')
-    expect(
-      full.y,
-      '到点提醒排在了录音已满上面——要用户做决定的那条应该在上',
-    ).toBeLessThan(remind.y)
-
-    await shoot(window, 'timer-5-two-notices')
+    await expect(window.getByTestId('study-reminder')).toHaveCount(0)
+    expect(await window.getByTestId('notices').evaluate((el) => el.children.length)).toBe(1)
+    expect((await box(window, 'notices')).height, '达成目标把提示条区域撑高了').toBe(before.height)
   })
 })
 

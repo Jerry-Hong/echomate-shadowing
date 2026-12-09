@@ -123,9 +123,10 @@ test('停在句末且这句有录音：整张卡变色、「继续」变主按�
   await openVideo(window)
 
   // 开录音，让第 1 行右端那个「录音开着」也出现
+  // 设置页已经没有录音开关（v2.2）：直接改配置，进一次设置页让 store 把它读回来
+  await window.evaluate(() => globalThis.window.api.setShadowConfig({ record: { enabled: true } }))
   await window.getByTestId('settings-open').click()
-  await window.getByTestId('record-enabled').click()
-  await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'true')
+  await expect(window.getByTestId('record-settings')).toHaveAttribute('data-enabled', 'true')
   await window.getByTestId('settings-close').click()
 
   await window.getByTestId('shadow-toggle').click()

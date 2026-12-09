@@ -311,26 +311,40 @@ test('删除全部：表清空、目录没了、占用归零，返回删掉的�
 })
 
 /**
+ * 把录音打开，并停在设置页上（原来这一步是点设置页的「开启跟读录音」）。
+ *
+ * v2.2 设置页去掉了那个开关——录音改成跟读时手动开始和结束。store 里的标志这时还在
+ * 起作用，所以直接改配置，再进设置页让 store 把它读回来（那一行挂载时会读一次）。
+ */
+async function enableRecording(page: import('@playwright/test').Page): Promise<void> {
+  await page.evaluate(() => globalThis.window.api.setShadowConfig({ record: { enabled: true } }))
+  await page.getByTestId('settings-open').click()
+  await expect(page.getByTestId('record-settings')).toHaveAttribute('data-enabled', 'true')
+}
+
+/**
  * 设置页那一组（§6.1 / §6.5 / §6.7）。
  *
  * **默认关**是隐私承诺的一部分，所以正面钉住；隐私文案也钉——
  * 它和 electron-builder.yml 里那句是一对，改一处漏一处的话，
  * 应用里说"只在本机保存"而系统弹窗还写着"不会保存"。
  */
-test.describe('设置页 · 跟读录音', () => {
+test.describe('设置页 · 录音最多占用', () => {
   const open = async (window: Page) => {
     await window.getByTestId('settings-open').click()
     await expect(window.getByTestId('record-settings')).toBeVisible()
   }
 
-  test('默认关着、上限默认 500MB，占用显示 0', async ({ window }) => {
+  test('上限默认 500MB，占用显示 0；没有录音开关', async ({ window }) => {
     await open(window)
 
     const group = window.getByTestId('record-settings')
     await expect(group).toHaveAttribute('data-enabled', 'false')
     await expect(group).toHaveAttribute('data-max-bytes', String(500 * 1024 * 1024))
-    await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'false')
-    await expect(window.getByTestId('record-usage')).toContainText('0 MB')
+    // v2.2：录音改成跟读时手动开始和结束，设置页不再有「开启跟读录音」
+    await expect(window.getByTestId('record-enabled')).toHaveCount(0)
+    await expect(group).toContainText('已用 0 MB')
+    await expect(window.getByTestId('record-usage')).toHaveText('0 MB')
     await expect(window.getByTestId(`record-max-${500 * 1024 * 1024}`)).toHaveAttribute(
       'data-selected',
       'true',
@@ -338,19 +352,19 @@ test.describe('设置页 · 跟读录音', () => {
   })
 
   /** §6.5：开启录音就违背了"不会保存"，所以这一段必须说清存在哪、会不会上传 */
-  test('隐私文案说清楚了：只保存在本机、不上传、能一键删除', async ({ window }) => {
+  test('隐私文案说清楚了：只保存在本机、不上传，旁边就能一键清理', async ({ window }) => {
     await open(window)
 
     const privacy = window.getByTestId('record-privacy')
     await expect(privacy).toContainText('只保存在本机')
     await expect(privacy).toContainText('不会上传')
-    await expect(privacy).toContainText('删除全部录音')
+    // "怎么删"由同一行里的按钮回答
+    await expect(window.getByTestId('record-settings').getByTestId('record-clear')).toHaveText('清理全部录音')
   })
 
-  test('开关与档位存得住：关掉再打开设置页还是刚选的那一档', async ({ window }) => {
+  test('档位存得住：关掉再打开设置页还是刚选的那一档', async ({ window }) => {
     await open(window)
 
-    await window.getByTestId('record-enabled').click()
     await window.getByTestId(`record-max-${100 * 1024 * 1024}`).click()
     await expect(window.getByTestId('record-settings')).toHaveAttribute(
       'data-max-bytes',
@@ -360,18 +374,17 @@ test.describe('设置页 · 跟读录音', () => {
     await window.getByTestId('settings-close').click()
     await open(window)
 
-    await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'true')
     await expect(window.getByTestId(`record-max-${100 * 1024 * 1024}`)).toHaveAttribute(
       'data-selected',
       'true',
     )
   })
 
-  /** 开一下录音不该顺手把 VAD 的四个键也写进库（§9 的补丁式写入） */
-  test('只开录音时，库里只多两行 shadow.record.*', async ({ window, userDataDir }) => {
+  /** 改一下上限不该顺手把 VAD 的四个键也写进库（§9 的补丁式写入） */
+  test('只改上限时，库里只多两行 shadow.record.*', async ({ window, userDataDir }) => {
     await open(window)
-    await window.getByTestId('record-enabled').click()
-    await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'true')
+    await window.getByTestId('record-max-0').click()
+    await expect(window.getByTestId('record-settings')).toHaveAttribute('data-max-bytes', '0')
 
     const keys = readDb(userDataDir, (db) =>
       (
@@ -390,10 +403,12 @@ test.describe('设置页 · 跟读录音', () => {
     await open(window)
     // 读回来的占用是真实字节数（3KB → 显示 3 KB）
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-used-bytes', '3072')
-    await expect(window.getByTestId('record-usage')).toContainText('2 句')
+    await expect(window.getByTestId('record-settings')).toHaveAttribute('data-count', '2')
 
     // 不可恢复的操作：先确认
     await window.getByTestId('record-clear').click()
+    // 句数在确认框里说（那一行的说明只写占了多大）
+    await expect(window.getByTestId('record-confirm-text')).toContainText('全部 2 句录音')
     await expect(window.getByTestId('record-confirm-text')).toContainText('找不回来')
 
     // 先点取消：什么都不该少
@@ -902,9 +917,7 @@ test.describe('录音空间上限', () => {
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
 
-    await window.getByTestId('settings-open').click()
-    await window.getByTestId('record-enabled').click()
-    await expect(window.getByTestId('record-enabled')).toHaveAttribute('data-on', 'true')
+    await enableRecording(window)
   }
 
   /**
@@ -1119,8 +1132,7 @@ test.describe('录音空间上限', () => {
     await window.getByTestId('load-button').click()
     await expect(window.getByTestId('library-item')).toHaveCount(2)
 
-    await window.getByTestId('settings-open').click()
-    await window.getByTestId('record-enabled').click()
+    await enableRecording(window)
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'true')
     await window.getByTestId('settings-close').click()
     await expect(window.getByTestId('record-limit-notice')).toBeVisible()
@@ -1160,8 +1172,9 @@ test.describe('录音空间上限', () => {
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-enabled', 'false')
 
     await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
-    // §6.7 最后一行：占用和「删除全部录音」始终显示，和上限、和开关都无关
-    await expect(window.getByTestId('record-usage')).toContainText('1 句')
+    // §6.7 最后一行：占用和「清理全部录音」始终显示，和上限、和录不录都无关
+    await expect(window.getByTestId('record-usage')).toBeVisible()
+    await expect(window.getByTestId('record-settings')).toHaveAttribute('data-count', '1')
     await expect(window.getByTestId('record-clear')).toBeEnabled()
   })
 })
@@ -1377,14 +1390,15 @@ test.describe('文案截图', () => {
     await expect(window.getByTestId('record-limit-text')).toContainText('需要清理后才能继续录音')
     await shotOf(window, 'record-limit-notice', 'record-limit-notice')
 
-    // ── 2. 设置页「跟读录音」那一组 ──
+    // ── 2. 设置页「录音最多占用」那一行 ──
     await window.getByTestId('settings-open').click()
     const group = window.getByTestId('record-settings')
     await expect(group).toBeVisible()
     // 隐私承诺（§6.5）：存在哪、会不会上传、怎么删，三件事都要说到
     await expect(window.getByTestId('record-privacy')).toContainText('只保存在本机')
     await expect(window.getByTestId('record-privacy')).toContainText('不会上传')
-    await expect(window.getByTestId('record-usage')).toContainText('105 MB（21 句）')
+    await expect(window.getByTestId('record-usage')).toHaveText('105 MB')
+    await expect(group).toHaveAttribute('data-count', '21')
     await expect(window.getByTestId('record-full-hint')).toContainText('新录音不会再保存')
     await expect(window.getByTestId(`record-max-${100 * 1024 * 1024}`)).toHaveAttribute(
       'data-selected',

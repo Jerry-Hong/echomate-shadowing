@@ -78,6 +78,8 @@ export function RecordSettings() {
         </>
       }
       attrs={{
+        /* 界面上已经没有这个开关，但 store 里的标志还在起作用（提示条、徽标都看它），用例要读得到 */
+        'data-enabled': record.enabled,
         'data-max-bytes': record.maxBytes,
         'data-used-bytes': usage.bytes,
         'data-count': usage.count,

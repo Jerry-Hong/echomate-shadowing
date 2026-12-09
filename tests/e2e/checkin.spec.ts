@@ -23,11 +23,15 @@ import type {
  * 一次网络都不打，也不加载视频。种数据走 `window.api.addStudy`——`study_days` 不受升级清库影响，
  * 不需要先确认 `migration.v21.purged`（§9.4）。
  *
- * ## 后半：顶栏按钮 + 面板（M6-2）
+ * ## 后半：面板（M6-2）
+ *
+ * v2.2 起打卡不再有单独的顶栏按钮和浮层：它是「今日已练」浮层的下半截
+ * （入口 `today-open`，浮层 `today-panel`，日历那一段仍是 `checkin-panel`）。
+ * 计时的手动入口「暂停 / 继续」也在同一个浮层里。
  *
  * 种子和 dev:tmp 同一份形状（最近 12 天里 7 天有记录、留两个空档、今日目标 30 分钟），
  * 但走 IPC 种、日期按本地日历往回数（不照抄 seed-dev-db 的 `now − N × 24h`，BACKLOG #71）。
- * 1100px 的几何实测在 topbar.spec。
+ * 最窄窗口下浮层在不在视口里，在 topbar.spec。
  *
  * ## 清零（M6-3，§9.3）
  *
@@ -231,9 +235,16 @@ async function seedLikeDevTmp(page: Page): Promise<void> {
 }
 
 async function openPanel(page: Page): Promise<void> {
-  await page.getByTestId('checkin-open').click()
-  await expect(page.getByTestId('checkin-open')).toHaveAttribute('data-open', 'true')
+  await page.getByTestId('today-open').click()
+  await expect(page.getByTestId('today-open')).toHaveAttribute('data-open', 'true')
   await expect(page.locator('[data-testid="checkin-panel"][data-status="ready"]')).toBeVisible()
+}
+
+/** 打开浮层并手动开表（浮层里的「继续」）。浮层留着，后面的步骤接着用 */
+async function openPanelAndStart(page: Page): Promise<void> {
+  await openPanel(page)
+  await page.getByTestId('study-toggle').click()
+  await expect(page.getByTestId('study-timer')).toHaveAttribute('data-running', 'true')
 }
 
 const cell = (page: Page, back: number) => page.locator(`[data-testid="checkin-cell"][data-day="${localDay(back)}"]`)
@@ -299,9 +310,7 @@ test.describe('M6-2 面板', () => {
    * 面板只读库的话今天那格是空的（D3 那一刀在这里红）。
    */
   test('计时中打开面板，今天那格跟着走，而库里今天仍是 0 行', async ({ window, userDataDir }) => {
-    await window.getByTestId('study-toggle').click()
-    await expect(window.getByTestId('study-timer')).toHaveAttribute('data-running', 'true')
-    await openPanel(window)
+    await openPanelAndStart(window)
 
     const today = cell(window, 0)
     await expect
@@ -317,12 +326,13 @@ test.describe('M6-2 面板', () => {
   })
 
   test('按钮再点一下、Esc、点外面都能关', async ({ window }) => {
-    const panel = window.getByTestId('checkin-panel')
+    const panel = window.getByTestId('today-panel')
 
     await openPanel(window)
-    await window.getByTestId('checkin-open').click()
+    await window.getByTestId('today-open').click()
     await expect(panel).toHaveCount(0)
-    await expect(window.getByTestId('checkin-open')).toHaveAttribute('data-open', 'false')
+    await expect(window.getByTestId('checkin-panel')).toHaveCount(0)
+    await expect(window.getByTestId('today-open')).toHaveAttribute('data-open', 'false')
 
     await openPanel(window)
     await window.keyboard.press('Escape')
@@ -380,7 +390,7 @@ test.describe('M6-3 清零', () => {
    * C2（连目标一起删）、C5（清完不调 load）、C11（刚清完也显示灰字）在这里红。
    * 结果直接读库。
    */
-  test('确认清除：库里 0 行、目标还在、顶栏 0:00 + / 30 分钟，面板原地变空态 + 已清除', async ({
+  test('确认清除：库里 0 行、目标还在、顶栏 0:00、浮层里目标照旧，面板原地变空态 + 已清除', async ({
     window,
     userDataDir,
   }) => {
@@ -396,7 +406,7 @@ test.describe('M6-3 清零', () => {
     expect(goalRow(userDataDir)).toEqual(goalBefore)
 
     await expect(window.getByTestId('study-elapsed')).toHaveText('0:00')
-    await expect(window.getByTestId('study-timer')).toContainText('/ 30 分钟')
+    await expect(window.getByTestId('study-goal')).toHaveText('目标 30 分钟 · 还差 30 分钟')
 
     // 面板没关，原地变空态（决定 12）
     await expect(window.getByTestId('checkin-panel')).toBeVisible()
@@ -411,10 +421,8 @@ test.describe('M6-3 清零', () => {
 
   /** C1（去掉 pause）在这里红：计时器不会变暂停 */
   test('计时中清零：确认框多一行，确认后计时器先暂停、库里清空且不被写回', async ({ window, userDataDir }) => {
-    await window.getByTestId('study-toggle').click()
-    await expect(window.getByTestId('study-timer')).toHaveAttribute('data-running', 'true')
+    await openPanelAndStart(window)
     await window.waitForTimeout(1_500)
-    await openPanel(window)
     await askClear(window)
 
     await expect(window.getByTestId('checkin-confirm-running')).toHaveText('正在计时，确认后会先暂停再清除。')
@@ -448,9 +456,7 @@ test.describe('M6-3 清零', () => {
 
   test('取消：库没动，计时中取消照样在计时', async ({ window, userDataDir }) => {
     await seedLikeDevTmp(window)
-    await window.getByTestId('study-toggle').click()
-    await expect(window.getByTestId('study-timer')).toHaveAttribute('data-running', 'true')
-    await openPanel(window)
+    await openPanelAndStart(window)
     await askClear(window)
     await expect(window.getByTestId('checkin-confirm-running')).toBeVisible()
 
@@ -491,15 +497,19 @@ test.describe('M6-3 清零', () => {
     expect(b.y).toBeGreaterThanOrEqual(grid.y + grid.height)
     expect(b.y).toBeGreaterThanOrEqual(total.y + total.height)
 
-    expect(await btn.evaluate((el) => el.classList.contains('primary'))).toBe(false)
-    const primary = window.locator('[data-testid="study-toggle"][data-primary="true"]')
-    await expect(primary).toBeVisible()
-    const primaryBg = await primary.evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(await btn.evaluate((el) => /primary/.test(el.className))).toBe(false)
     const mine = await btn.evaluate((el) => ({
       bg: getComputedStyle(el).backgroundColor,
+      border: getComputedStyle(el).borderTopWidth,
       font: parseFloat(getComputedStyle(el).fontSize),
     }))
-    expect(mine.bg).not.toBe(primaryBg)
+    // 没有底色也没有边框：比同一个浮层里的次要按钮「继续」还要轻，更不是墨色实底
+    expect(mine.bg, '「清零」有了底色').toBe('rgba(0, 0, 0, 0)')
+    expect(mine.border, '「清零」有了边框').toBe('0px')
+    const secondary = await window
+      .getByTestId('study-toggle')
+      .evaluate((el) => getComputedStyle(el).borderTopWidth)
+    expect(secondary, '对照：次要按钮是有描边的').toBe('1px')
     const panelFont = await window
       .getByTestId('checkin-panel')
       .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))

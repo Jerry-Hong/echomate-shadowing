@@ -881,8 +881,8 @@ test.describe('查词 · 词典优先', () => {
       await window.getByTestId('settings-open').click()
       const audio = window.getByTestId('audio-settings')
       await expect(audio).toBeVisible()
-      // 阳性对照：「发音」这一节还在，说的是系统朗读
-      await expect(audio).toContainText('系统朗读')
+      // 阳性对照：「朗读语音」这一行还在，说的是系统自带的语音
+      await expect(audio).toContainText('系统自带的英语语音')
 
       await expect(window.getByTestId('online-audio-enabled')).toHaveCount(0)
       await expect(window.getByTestId('settings-panel')).not.toContainText('在线真人发音')
@@ -1184,8 +1184,10 @@ test.describe('设置页', () => {
 
   test('切到 Anthropic 原生模式并保存，配置能留下来', async ({ window, userDataDir }) => {
     await window.getByTestId('settings-open').click()
-    await window.getByTestId('provider-anthropic').check()
-    await expect(window.getByTestId('settings-panel')).toHaveAttribute('data-provider', 'anthropic')
+    // 服务商是分段选择（v2.2），不是单选框
+    await window.getByTestId('provider-anthropic').click()
+    await expect(window.getByTestId('provider-anthropic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(window.getByTestId('llm-settings')).toHaveAttribute('data-provider', 'anthropic')
 
     // Anthropic 模式不需要填地址，模型名自动给一个默认值
     await expect(window.getByTestId('base-url-input')).toHaveCount(0)

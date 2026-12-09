@@ -29,7 +29,11 @@ import { SegmentSettings } from './SegmentSettings'
  */
 export function SettingsPage({ onBack }: { onBack: () => void }) {
   return (
-    <div className="settings-page" data-testid="settings-panel">
+    /*
+      data-ready 是各页面共用的"可以截图了"的标记（见 tests/e2e/fixtures.ts 的 waitReady）。
+      设置页的骨架是同步画出来的，各行的值各自读回来、读到之前有自己的「读取中…」，所以一挂载就算就绪。
+    */
+    <div className="settings-page" data-testid="settings-panel" data-ready="true">
       <button type="button" className="text-btn settings-back" data-testid="settings-close" onClick={onBack}>
         返回跟读
       </button>

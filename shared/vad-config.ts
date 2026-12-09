@@ -66,12 +66,6 @@ export const VAD_LIMITS = {
   sensitivity: { min: 0, max: 100, step: 5 },
 } as const satisfies Record<VadKnob, { min: number; max: number; step: number }>
 
-export const VAD_LABEL = {
-  silenceMs: '静多久算读完',
-  speechTimeoutMs: '等你开口最多等',
-  sensitivity: '灵敏度',
-} as const satisfies Record<VadKnob, string>
-
 /** 数值型旋钮（enabled 是开关，不走钳制那条路） */
 export type VadKnob = Exclude<keyof ShadowVadConfig, 'enabled'>
 

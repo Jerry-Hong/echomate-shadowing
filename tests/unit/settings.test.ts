@@ -9,6 +9,7 @@ import {
   readRecordConfig,
   readShadowConfig,
   readShadowSettings,
+  readStudyBeep,
   readStudyGoalMs,
   readUiConfig,
   readVadConfig,
@@ -16,6 +17,7 @@ import {
   writeRecordConfig,
   writeShadowConfig,
   writeShadowSettings,
+  writeStudyBeep,
   writeStudyGoalMs,
   writeUiConfig,
   writeVadConfig,
@@ -465,6 +467,48 @@ describe('录音设置（v2-M4）', () => {
     expect(writeRecordConfig(db, { maxBytes: 99 * 1024 * 1024 * 1024 }).maxBytes).toBe(
       1024 * 1024 * 1024,
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// v2.2 达成目标时响不响一声
+// ---------------------------------------------------------------------------
+
+describe('达成目标时响一声（v2.2）', () => {
+  /** 默认关：没存过就是关，老用户升级之后也不会突然开始响 */
+  it('没存过 = 关', () => {
+    expect(readStudyBeep(db)).toBe(false)
+  })
+
+  it('开了读回来是开，关了读回来是关', () => {
+    expect(writeStudyBeep(db, true)).toBe(true)
+    expect(readStudyBeep(db)).toBe(true)
+    expect(writeStudyBeep(db, false)).toBe(false)
+    expect(readStudyBeep(db)).toBe(false)
+  })
+
+  /** 只认严格的 true：IPC 入参不可信，一个坏值不该把提示音打开 */
+  it("脏值一律当关：'true' / 1 / null / 对象", () => {
+    for (const dirty of ['true', 1, null, undefined, {}]) {
+      writeStudyBeep(db, true)
+      expect(writeStudyBeep(db, dirty)).toBe(false)
+      expect(readStudyBeep(db)).toBe(false)
+    }
+  })
+
+  it('库里的值被改坏了也当关', () => {
+    db.prepare("INSERT INTO settings (key, value) VALUES ('study.timer.beep', 'yes')").run()
+    expect(readStudyBeep(db)).toBe(false)
+  })
+
+  it('只落 study.timer.beep 这一行，不动今日目标', () => {
+    writeStudyGoalMs(db, 30 * 60_000)
+    writeStudyBeep(db, true)
+    const rows = db.prepare('SELECT key, value FROM settings ORDER BY key').all()
+    expect(rows).toEqual([
+      { key: 'study.timer.beep', value: '1' },
+      { key: 'study.timer.goalMs', value: String(30 * 60_000) },
+    ])
   })
 })
 
