@@ -1005,7 +1005,28 @@
 }
 
 .ep-lookup-ipa {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--muted);
+}
+
+/*
+  词和词组：标题行不折行，关闭按钮始终在右上角——挤的时候让音标那一格自己折。
+  （整句的标题独占一行，其余的排在它下面，所以整句仍然允许折。）
+*/
+.ep-lookup-head:not(:has([data-kind='sentence'])) {
+  flex-wrap: nowrap;
+}
+
+.ep-lookup-head > button,
+.ep-lookup-kind {
+  flex: none;
+}
+
+/* 词本身不从中间断开（anywhere 会让它在挤的时候先被拆成两行） */
+.ep-lookup-term:not([data-kind='sentence']) {
+  min-width: min-content;
+  overflow-wrap: break-word;
 }
 
 .ep-lookup-gap {
