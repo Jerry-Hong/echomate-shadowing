@@ -153,6 +153,14 @@ interface Options {
    */
   llmConfigured: boolean
   /**
+   * 环境变量里放一个（假的）API key。默认不放。
+   *
+   * 默认的替身模型不需要 key 就能答，所以设置里看到的仍是"没配 key"。
+   * 要验"配了 key 之后界面怎么说"（查词卡片不再提示去配置）时打开它。
+   * 值是假的，而且开着替身模型时它哪儿都不会被发出去。
+   */
+  llmKeyInEnv: boolean
+  /**
    * 自动字幕是否补标点。默认 true——真实运行就是这样。
    * 设 false 等于"用户没配 LLM"，用来验离线回退那条路。
    */
@@ -397,6 +405,7 @@ export const test = base.extend<
   fakeDict: [true, { option: true }],
   dictPath: [null, { option: true }],
   llmConfigured: [true, { option: true }],
+  llmKeyInEnv: [false, { option: true }],
   punctuate: [true, { option: true }],
   fixtureSource: [null, { option: true }],
   fixtureTitle: [null, { option: true }],
@@ -440,6 +449,7 @@ export const test = base.extend<
       recordMaxBytes,
       seedRecordings,
       seedLegacyVocab,
+      llmKeyInEnv,
       seedV20Library,
       dictPath,
       llmConfigured,
@@ -500,6 +510,8 @@ export const test = base.extend<
 
     if (dictPath === null) delete env.SHADOW_DICT_PATH
     else env.SHADOW_DICT_PATH = dictPath
+
+    if (llmKeyInEnv) env.SHADOW_LLM_API_KEY = 'sk-test-not-a-real-key'
 
     // 见 llmConfigured 的注释：必须显式删，不能只是"不设"
     if (!llmConfigured) {
@@ -763,6 +775,22 @@ export async function nativePause(page: Page): Promise<void> {
   await page.getByTestId('fake-player').evaluate((el) => el.dispatchEvent(new CustomEvent('fake-pause')))
 }
 
+/**
+ * 用鼠标点一下视频画面，并等应用把键盘焦点要回来。
+ *
+ * 假播放器的画面是一个真的 iframe（和 YouTube 的播放器一样），点它焦点就进 iframe——
+ * 外层页面的快捷键这时一个都收不到，要等应用把焦点要回来（PlayPage）。
+ * 应用不要的话这里会超时：这正是要抓的缺陷。
+ */
+export async function clickVideo(page: Page): Promise<void> {
+  await page.getByTestId('fake-player-frame').click()
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.tagName ?? ''), {
+      message: '点过视频之后键盘焦点一直留在 iframe 里',
+    })
+    .not.toBe('IFRAME')
+}
+
 /** 等查词卡片出来，返回卡片标题上的那个词（就是实际被查的词） */
 async function lookedUpTerm(page: Page): Promise<string> {
   const card = page.getByTestId('lookup-card')
@@ -777,12 +805,27 @@ async function lookedUpTerm(page: Page): Promise<string> {
 export async function selectFirstWord(page: Page, index = 0): Promise<string> {
   const loc = page.getByTestId('sentence-text').nth(index)
   await loc.scrollIntoViewIfNeeded()
-  const position = await loc.evaluate((el) => {
-    const box = el.getBoundingClientRect()
-    const first = el.getClientRects()[0]
-    return { x: first.left - box.left + 4, y: first.top - box.top + first.height / 2 }
+  /*
+    量的是第一个**没被遮的词**自己的矩形，点它的正中间。
+    不能按"这一句的左上角往里几个像素"算：换讲话人的句子开头有一个样式画的 `>>`，
+    那几个像素落在记号上，不在任何一个词上。
+  */
+  const point = await loc.evaluate((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    let node: Node | null
+    while ((node = walker.nextNode())) {
+      if (node.parentElement?.closest('.mask')) continue
+      const m = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/u.exec(node.textContent ?? '')
+      if (!m) continue
+      const range = document.createRange()
+      range.setStart(node, m.index)
+      range.setEnd(node, m.index + m[0].length)
+      const r = range.getClientRects()[0]
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    }
+    throw new Error('这一句里没有可点的词')
   })
-  await loc.click({ position })
+  await page.mouse.click(point.x, point.y)
   return lookedUpTerm(page)
 }
 
@@ -804,7 +847,8 @@ export async function clickWord(page: Page, word: string): Promise<string> {
       const range = document.createRange()
       range.setStart(node, m.index)
       range.setEnd(node, m.index + w.length)
-      node.parentElement.scrollIntoView({ block: 'center' })
+      // 字幕列表是平滑滚动的：这里要立刻滚到位，不然量到的是滚到一半时的位置
+      node.parentElement.scrollIntoView({ block: 'center', behavior: 'instant' })
       const r = range.getClientRects()[0]
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
     }

@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test'
 import {
   expect,
   loadVideo,
+  nativePause,
+  nativePlay,
   playToEndOf,
   positionMs,
   replaySentence,
@@ -20,8 +22,9 @@ import {
  * ## 和 v2.1 的区别
  *
  * 没有「跟读模式」开关了：**字幕就绪后就是逐句暂停**。「自动跟读」整个删掉。
- * 跟读控制在视频正下方，每个按钮上标着自己的快捷键；普通的播放键和进度条
- * 只在字幕还没好时以「先看一遍」的形式出现（见 player.spec.ts）。
+ * 跟读控制在视频正下方，每个按钮上标着自己的快捷键。应用自己**不画**播放键和进度条：
+ * 播放和进度用视频上的 YouTube 原生控件，用户在那边拖进度、点播放 / 暂停时
+ * 跟读要接得上（最后一组）。
  * 换句靠 上一句 / 下一句 / 句尾的重播按钮——点句子的文字不再重播。
  */
 
@@ -119,11 +122,16 @@ test.describe('字幕就绪就是跟读', () => {
   test.describe('没有字幕', () => {
     test.use({ fixtureCaptions: 'none' })
 
-    test('没有跟读控制，视频下面还是「先看一遍」', async ({ window }) => {
+    test('没有跟读控制，应用也不另画播放键：视频下面什么按钮都没有', async ({ window }) => {
       await loadVideo(window, URL)
       await expect(window.getByTestId('transcript-error')).toBeVisible()
       await expect(bar(window)).toHaveCount(0)
-      await expect(window.getByTestId('play-toggle')).toBeVisible()
+      await expect(window.getByTestId('play-toggle')).toHaveCount(0)
+      await expect(window.locator('[data-testid="play-main"] button')).toHaveCount(0)
+      // 右栏告诉用户视频还能看、用什么看
+      await expect(window.getByTestId('captions-progress')).toContainText(
+        '视频本身不受影响，仍然可以用视频上的控件播放。',
+      )
     })
   })
 })
@@ -468,5 +476,183 @@ test.describe('句尾的重播按钮', () => {
         .first()
         .evaluate((el) => getComputedStyle(el).cursor),
     ).toBe('text')
+  })
+})
+
+/**
+ * 播放和进度用的是视频上的 YouTube 原生控件，用户会**绕过应用**直接操作播放器。
+ * 应用那一侧只看得到两种现象：位置跳了、状态变了。这一组用假播放器的测试缝
+ * （fixtures 的 seekTo / nativePlay / nativePause）造出这两种现象，验跟读接得上。
+ *
+ * ⚠️ 验到的是"应用看到这些现象之后怎么反应"。真实的 YouTube 播放器在这些操作下
+ * 报状态的先后和时机，假播放器学不了——那一半只能真机上手点。
+ */
+test.describe('用视频上的原生控件操作时跟读接得上', () => {
+  test('播放中拖进度条到另一句：当前句切到落点那一句，从落点接着播，到句末照常停', async ({
+    window,
+  }) => {
+    await open(window)
+    await replaySentence(window, 1)
+    await expect(playing(window)).toBeVisible()
+
+    // 往后拖：落在第 6 句的后半段
+    const target = await bounds(window, 5)
+    const landing = Math.max(target.start + 200, target.end - 1500)
+    await seekTo(window, landing)
+
+    await expect(bar(window)).toHaveAttribute('data-index', '5')
+    await expect(bar(window)).toHaveAttribute('data-paused', 'false')
+    await expect(window.getByTestId('shadow-state')).toHaveText('第 6 句 · 正在播原声')
+    await expect(window.getByTestId('sentence').nth(5)).toHaveAttribute('data-active', 'true')
+    await expect(playing(window)).toBeVisible()
+    // 是从落点接着播的，没有被拉回这一句的开头
+    expect(await positionMs(window)).toBeGreaterThanOrEqual(landing)
+
+    // 到这一句的句末照常停下等用户
+    await expect(
+      window.locator('[data-testid="shadow-bar"][data-paused="true"][data-index="5"]'),
+    ).toBeVisible({ timeout: 6000 })
+    await expect(window.getByTestId('shadow-state')).toHaveText('第 6 句 · 轮到你了')
+    const at = await positionMs(window)
+    expect(at).toBeGreaterThanOrEqual(target.end)
+    expect(at).toBeLessThan(target.end + 1500)
+  })
+
+  test('停在句末时往回拖进度条：切到落点那一句并播起来，不算「继续」', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 4)
+
+    const target = await bounds(window, 2)
+    const landing = target.start + 200
+    await seekTo(window, landing)
+
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    await expect(bar(window)).toHaveAttribute('data-paused', 'false')
+    await expect(playing(window)).toBeVisible()
+    const at = await positionMs(window)
+    expect(at).toBeGreaterThanOrEqual(landing)
+    expect(at).toBeLessThan(target.end + 1500)
+    // 拖到哪句就练哪句：是用户点名的那一句
+    await expect(bar(window)).toHaveAttribute('data-sticky', '2')
+  })
+
+  test('拖到两句之间的空隙里：当前句是接下来要听到的那一句', async ({ window }) => {
+    await open(window)
+    await replaySentence(window, 1)
+
+    // 找一处前一句已经结束、后一句还没开始的空隙；这份字幕里没有就拖到某一句的正开头
+    const rows = await window.getByTestId('sentence').evaluateAll((els) =>
+      els.map((el) => ({
+        start: Number((el as HTMLElement).dataset.startMs),
+        end: Number((el as HTMLElement).dataset.endMs),
+      })),
+    )
+    let k = rows.findIndex((r, i) => i >= 3 && r.start - rows[i - 1].end >= 100)
+    const inGap = k >= 0
+    if (!inGap) k = 6
+    const landing = inGap ? Math.round((rows[k - 1].end + rows[k].start) / 2) : rows[k].start
+    await seekTo(window, landing)
+
+    await expect(bar(window)).toHaveAttribute('data-index', String(k))
+    await expect(playing(window)).toBeVisible()
+  })
+
+  test('停在句末时点原生的播放键：等同「继续」，从下一句的开头播，和空格一致', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 1)
+    const next = await bounds(window, 2)
+
+    await nativePlay(window)
+
+    await expect(playing(window)).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    await expect(bar(window)).toHaveAttribute('data-paused', 'false')
+    await expect(window.getByTestId('shadow-state')).toHaveText('第 3 句 · 正在播原声')
+    // 和「继续」一样是自动推进，不是用户点名
+    await expect(bar(window)).toHaveAttribute('data-sticky', '')
+    const at = await positionMs(window)
+    expect(at).toBeGreaterThanOrEqual(next.start)
+    expect(at).toBeLessThan(next.start + 2000)
+
+    // 没有一路播下去：下一句的句末照常停
+    await seekTo(window, next.end - 600)
+    await expect(
+      window.locator('[data-testid="shadow-bar"][data-paused="true"][data-index="2"]'),
+    ).toBeVisible({ timeout: 6000 })
+  })
+
+  test('播放中点原生的暂停是普通暂停；再点播放从原位置接着播，到句末照常停', async ({ window }) => {
+    await open(window)
+
+    // 挑一句够长的（4 秒以上），中途停得住
+    const rows = await window.getByTestId('sentence').evaluateAll((els) =>
+      els.map((el) => Number((el as HTMLElement).dataset.endMs) - Number((el as HTMLElement).dataset.startMs)),
+    )
+    const i = rows.findIndex((ms, k) => k >= 1 && ms >= 4000)
+    expect(i, '这份字幕里没有 4 秒以上的句子，这条用例验不了').toBeGreaterThan(0)
+    const b = await bounds(window, i)
+
+    await replaySentence(window, i)
+    await expect.poll(() => positionMs(window)).toBeGreaterThan(b.start + 300)
+
+    await nativePause(window)
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'paused')
+    // 不是"轮到你了"：这一句还没听完
+    await expect(bar(window)).toHaveAttribute('data-paused', 'false')
+    await expect(bar(window)).toHaveAttribute('data-index', String(i))
+    await expect(bar(window)).toHaveAttribute('data-phase', 'waiting')
+    // 界面上的位置是轮询写回的，等它追上暂停那一刻的真实位置再记
+    await window.waitForTimeout(450)
+    const atPause = await positionMs(window)
+    expect(atPause).toBeLessThan(b.end)
+    await window.waitForTimeout(600)
+    expect(await positionMs(window)).toBe(atPause)
+
+    await nativePlay(window)
+    await expect(playing(window)).toBeVisible()
+    // 还是这一句，从停下的地方接着播——没有跳到下一句，也没有回到句首
+    await expect(bar(window)).toHaveAttribute('data-index', String(i))
+    const resumed = await positionMs(window)
+    expect(resumed).toBeGreaterThanOrEqual(atPause)
+    expect(resumed).toBeLessThan(atPause + 1500)
+
+    // 不快进，等它自己播到句末：照常停
+    await expect(
+      window.locator(`[data-testid="shadow-bar"][data-paused="true"][data-index="${i}"]`),
+    ).toBeVisible({ timeout: b.end - resumed + 4000 })
+  })
+
+  /**
+   * 视频是一个 iframe：鼠标点它之后键盘焦点进到 iframe 里，外层页面的快捷键收不到。
+   * 应用要把焦点要回来（PlayPage）。假播放器的画面也是一个真的 iframe，
+   * 所以"点下去焦点真的被拿走"这一步是真的发生了的——用例先确认这一点，再验要得回来。
+   */
+  test('点过视频画面（焦点进了 iframe）之后按空格仍是「继续下一句」', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 1)
+
+    // 记下焦点落进过哪些元素：iframe 拿走焦点时，外层的 activeElement 就是它
+    await window.evaluate(() => {
+      const seen: string[] = []
+      ;(globalThis as unknown as { __focusSeen: string[] }).__focusSeen = seen
+      const timer = setInterval(() => seen.push(document.activeElement?.tagName ?? ''), 20)
+      setTimeout(() => clearInterval(timer), 3000)
+    })
+    await window.getByTestId('fake-player-frame').click()
+
+    // 前提：焦点确实进过 iframe（否则下面那一步怎么写都会过）
+    await expect
+      .poll(() =>
+        window.evaluate(() => (globalThis as unknown as { __focusSeen: string[] }).__focusSeen.includes('IFRAME')),
+      )
+      .toBe(true)
+    // 应用把它要回来了
+    await expect.poll(() => window.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME')
+
+    await window.keyboard.press('Space')
+
+    await expect(playing(window)).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    await expect(window.getByTestId('shadow-state')).toHaveText('第 3 句 · 正在播原声')
   })
 })

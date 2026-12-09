@@ -278,7 +278,42 @@ async function selectWholeSentence(page: Page, index = 0): Promise<string> {
   }, index)
 }
 
-test('选区包含被遮的词时不出查词按钮，同句没被遮的词照常能查', async ({ window }) => {
+/**
+ * 第 index 句里第一个被遮的词（色块）/ 第一个没被遮的词在屏幕上的矩形。
+ * 给真的鼠标操作用：v2.2 起查词是单击 / 拖选，不再经过浏览器的选区。
+ */
+async function wordBox(
+  page: Page,
+  pick: 'masked' | 'plain',
+  index = 0,
+): Promise<{ left: number; right: number; y: number; text: string }> {
+  return page
+    .getByTestId('sentence-text')
+    .nth(index)
+    .evaluate((el, pick) => {
+      const range = document.createRange()
+      let text = ''
+      if (pick === 'masked') {
+        const mask = el.querySelector('.mask')
+        if (!mask) throw new Error('这一句里没有被遮的词')
+        range.selectNodeContents(mask)
+        text = mask.textContent ?? ''
+      } else {
+        const node = [...el.childNodes].find(
+          (n) => n.nodeType === Node.TEXT_NODE && /[\p{L}\p{N}]{2,}/u.test(n.textContent ?? ''),
+        )
+        if (!node) throw new Error('这一句里没有没被遮的词')
+        const m = /[\p{L}\p{N}]{2,}(?:['’\-][\p{L}\p{N}]+)*/u.exec(node.textContent ?? '')!
+        range.setStart(node, m.index)
+        range.setEnd(node, m.index + m[0].length)
+        text = m[0]
+      }
+      const r = range.getClientRects()[0]
+      return { left: r.left, right: r.right, y: r.top + r.height / 2, text }
+    }, pick)
+}
+
+test('选区包含被遮的词时不查，同句没被遮的词照常能查', async ({ window }) => {
   await load(window)
   await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
@@ -289,29 +324,75 @@ test('选区包含被遮的词时不出查词按钮，同句没被遮的词照�
   expect(states.some((w) => w.masked)).toBe(true)
   expect(states.some((w) => !w.masked)).toBe(true)
 
-  const trigger = window.getByTestId('lookup-trigger')
+  const card = window.getByTestId('lookup-card')
+  const close = async () => {
+    await window.getByTestId('lookup-close').click()
+    await expect(card).toHaveCount(0)
+  }
 
-  // 先让按钮真的出现一次：否则"没出现"可能只是因为选区根本没建起来
+  // 先让卡片真的出现一次：否则"没出现"可能只是因为选区根本没建起来
   await selectWord(window, 'plain')
-  await expect(trigger).toBeVisible()
+  await expect(card).toBeVisible()
+  await close()
 
   /**
    * **跨过色块的选区**：选区文本非空（能读到那几个没被遮的词），
-   * 但里面盖着答案 —— 按钮必须消失。
+   * 但里面盖着答案 —— 不查。
    */
   const spanning = await selectWholeSentence(window, 0)
   expect(spanning.trim().length, '整句选区是空的，这条用例什么都没验到').toBeGreaterThan(0)
-  await expect(trigger).toHaveCount(0)
+  await window.waitForTimeout(300)
+  await expect(card).toHaveCount(0)
 
-  // 只选一个色块同样不出按钮（这条走的是"选区文本为空"那条路）
-  await selectWord(window, 'plain')
-  await expect(trigger).toBeVisible()
+  // 只选一个色块同样不查（这条走的是"选区文本为空"那条路）
   await selectWord(window, 'masked')
-  await expect(trigger).toHaveCount(0)
+  await window.waitForTimeout(300)
+  await expect(card).toHaveCount(0)
 
   // 回到没被遮的词，又能查了
   await selectWord(window, 'plain')
-  await expect(trigger).toBeVisible()
+  await expect(card).toBeVisible()
+})
+
+/**
+ * 同一条规矩，用**真的鼠标**再验一遍（v2.2：查词是单击 / 拖选，选区由应用自己算）。
+ * 遮盖状态下被遮的词是"幽灵文字"——看不见但占着位置，算词的下标时不能把它漏掉或算错。
+ */
+test('真的用鼠标：点色块不查，拖过色块不查，点没被遮的词查到的就是那个词', async ({ window }) => {
+  await load(window)
+  await openTranscriptInfo(window)
+  await window.getByTestId('mask-mode-all').click()
+  await window.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(window)
+
+  const card = window.getByTestId('lookup-card')
+  const masked = await wordBox(window, 'masked')
+  const plain = await wordBox(window, 'plain')
+  const mid = (r: { left: number; right: number }) => (r.left + r.right) / 2
+
+  // 点色块：不查，也不把它标成蓝底
+  await window.mouse.click(mid(masked), masked.y)
+  await window.waitForTimeout(300)
+  await expect(card).toHaveCount(0)
+  await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
+
+  // 从没被遮的词拖到色块上：选区里盖着答案，不查
+  await window.mouse.move(mid(plain), plain.y)
+  await window.mouse.down()
+  await window.mouse.move(mid(masked), masked.y, { steps: 6 })
+  await window.mouse.up()
+  await window.waitForTimeout(300)
+  await expect(card).toHaveCount(0)
+  // 被遮的词仍然看不见
+  await expectMasked(window, 0)
+
+  // 点没被遮的词：查到的正是它（前面有几个被遮的词都不影响下标）
+  await window.mouse.click(mid(plain), plain.y)
+  await expect(card).toBeVisible()
+  await expect(window.getByTestId('lookup-term')).toHaveText(plain.text)
+  await expect(window.getByTestId('lookup-hit')).toHaveText(plain.text)
+  // 标出被查的词不改这一句的原文，被遮的词也还遮着
+  await expectMasked(window, 0)
 })
 
 test('不遮盖时整句照常能查（遮盖的判断没有误伤 v1 行为）', async ({ window }) => {
@@ -319,10 +400,17 @@ test('不遮盖时整句照常能查（遮盖的判断没有误伤 v1 行为）'
   await expect(window.getByTestId('masked-word')).toHaveCount(0)
 
   await selectWholeSentence(window, 0)
-  await expect(window.getByTestId('lookup-trigger')).toBeVisible()
+  await expect(window.getByTestId('lookup-card')).toBeVisible()
 })
 
-test('遮盖开着时查一个没被遮的词，卡片里的「原句」也盖住同句被遮的词', async ({ window }) => {
+/**
+ * 遮盖开着时查词，答案不能从查词卡片里漏出去。
+ *
+ * v2.1 卡片上有一行「原句」，要专门把同句里被遮的词再盖一遍。
+ * v2.2 卡片紧贴在那一句下面，「原句」那一行整个去掉了——这个口子在结构上就没有了。
+ * 这里钉住的是：卡片上没有那一行，上面那一句也还遮着。
+ */
+test('遮盖开着时查一个没被遮的词：卡片里不重复原句，那一句还遮着', async ({ window }) => {
   await load(window)
   await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
@@ -332,38 +420,19 @@ test('遮盖开着时查一个没被遮的词，卡片里的「原句」也盖�
   const masked = await maskedWordsOf(window, 0)
   expect(masked.length).toBeGreaterThan(0)
 
-  await selectWord(window, 'plain')
-  await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+  const plain = await wordBox(window, 'plain')
+  await window.mouse.click((plain.left + plain.right) / 2, plain.y)
+  const card = window.getByTestId('lookup-card')
+  await expect(card).toHaveAttribute('data-status', 'ready')
+  await expect(window.getByTestId('lookup-term')).toHaveText(plain.text)
 
-  const context = window.getByTestId('lookup-context')
-  await expect(context).toBeVisible()
+  // 卡片里没有「原句」，也没有任何一块遮盖（没有东西需要遮）
+  await expect(window.getByTestId('lookup-context')).toHaveCount(0)
+  expect(await card.evaluate((el) => el.querySelectorAll('.mask, .mask-ghost').length)).toBe(0)
 
-  // 原句里那几个词同样是盖住的：ghost 隐藏、色块可见
-  const inCard = await context.evaluate((el) =>
-    [...el.querySelectorAll('.mask-ghost')].map((g) => ({
-      text: g.textContent ?? '',
-      visibility: getComputedStyle(g).visibility,
-    })),
-  )
-  expect(inCard.length).toBeGreaterThan(0)
-  expect(inCard.map((g) => g.text).sort()).toEqual([...masked].sort())
-  for (const g of inCard) expect(g.visibility).toBe('hidden')
-
-  // 用户能从卡片上"读"到的文字（去掉藏起来的 ghost）里，被遮的词一个都没有。
-  // 按词元比，不按子串——可见的 This 里有 is，子串匹配会误报
-  const visibleText = await context.evaluate((el) => {
-    const clone = el.cloneNode(true) as HTMLElement
-    clone.querySelectorAll('.mask-ghost').forEach((g) => g.remove())
-    return clone.textContent ?? ''
-  })
-  const visibleTokens = tokens(visibleText)
-  const states = await wordStatesOf(window, 0)
-  for (const w of states.filter((x) => x.masked)) {
-    // 这个词在句子里被遮了几次，可见文字里就该少几次
-    const maskedTimes = states.filter((x) => x.masked && x.text === w.text).length
-    const totalTimes = states.filter((x) => x.text === w.text).length
-    expect(visibleTokens.filter((t) => t === w.text)).toHaveLength(totalTimes - maskedTimes)
-  }
+  // 卡片正上方就是那一句：被遮的还是那几个词，一个都没因为查词露出来
+  expect(await maskedWordsOf(window, 0)).toEqual(masked)
+  await expectMasked(window, 0)
 })
 
 /**
@@ -986,31 +1055,69 @@ test.describe('边听边揭 · 揭开记录', () => {
     await expectMasked(window, 1)
   })
 
-  test('已揭开的句子整句可查词，没揭开的仍然不出按钮', async ({ window }) => {
+  test('已揭开的句子整句可查词，没揭开的仍然不查', async ({ window }) => {
     await openReveal(window, 50)
     await revealFirst(window)
 
-    const trigger = window.getByTestId('lookup-trigger')
+    const card = window.getByTestId('lookup-card')
 
-    // 揭开了的那一句：整句选中照常出按钮
+    // 揭开了的那一句：整句选中照常查
     await selectWholeSentence(window, 0)
-    await expect(trigger).toBeVisible()
+    await expect(card).toBeVisible()
+    await window.getByTestId('lookup-close').click()
+    await expect(card).toHaveCount(0)
 
-    // 还遮着的那一句：跨过色块的选区不出按钮
+    // 还遮着的那一句：跨过色块的选区不查
     await selectWholeSentence(window, 2)
-    await expect(trigger).toHaveCount(0)
+    await window.waitForTimeout(300)
+    await expect(card).toHaveCount(0)
   })
 
-  test('揭开的句子在卡片「原句」里也是完整的', async ({ window }) => {
+  test('真的用鼠标：揭开的句子从头拖到尾能查整句；还遮着的句子拖过色块不查', async ({ window }) => {
     await openReveal(window, 50)
     await revealFirst(window)
 
-    await selectWord(window, 'plain', 0)
-    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    const card = window.getByTestId('lookup-card')
+    /** 第 index 句第一个词的左边缘、最后一个词的右边缘 */
+    const ends = (index: number) =>
+      window
+        .getByTestId('sentence-text')
+        .nth(index)
+        .evaluate((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+          const first = rects[0]
+          const last = rects[rects.length - 1]
+          return {
+            x1: first.left + 3,
+            y1: first.top + first.height / 2,
+            x2: last.right - 12,
+            y2: last.top + last.height / 2,
+            text: el.textContent ?? '',
+          }
+        })
 
-    const context = window.getByTestId('lookup-context')
-    await expect(context).toBeVisible()
-    // 这一句已经揭开了，卡片上不该还盖着
-    expect(await context.evaluate((el) => el.querySelectorAll('.mask').length)).toBe(0)
+    // 揭开了的那一句：这一句已经没有色块，整句拖选就是这一句
+    const open = await ends(0)
+    await window.mouse.move(open.x1, open.y1)
+    await window.mouse.down()
+    await window.mouse.move(open.x2, open.y2, { steps: 8 })
+    await window.mouse.up()
+    await expect(card).toBeVisible()
+    await expect(window.getByTestId('lookup-term')).toHaveText(open.text.trim())
+    await window.getByTestId('lookup-close').click()
+    await expect(card).toHaveCount(0)
+
+    // 还遮着的那一句：同样的拖法，选区里盖着答案 → 不查
+    await window.getByTestId('sentence').nth(2).scrollIntoViewIfNeeded()
+    const shut = await ends(2)
+    await window.mouse.move(shut.x1, shut.y1)
+    await window.mouse.down()
+    await window.mouse.move(shut.x2, shut.y2, { steps: 8 })
+    await window.mouse.up()
+    await window.waitForTimeout(300)
+    await expect(card).toHaveCount(0)
+    await expectMasked(window, 2)
   })
 })

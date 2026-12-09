@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DictSearch } from '../components/DictSearch'
 import { LookupCard } from '../components/LookupCard'
-import { ShadowControls } from '../components/PlayerControls'
+import { ShadowControls } from '../components/ShadowControls'
 import { SelfCheck } from '../components/SelfCheck'
 import { StarterVideos } from '../components/StarterVideos'
 import { TranscriptPanel } from '../components/TranscriptPanel'
@@ -11,7 +11,7 @@ import { parseVideoId } from '@shared/youtube'
 import { useCaptionsStore } from '../store/captions'
 import { useLookupStore } from '../store/lookup'
 import { useMaskStore } from '../store/mask'
-import { usePlayerStore } from '../store/player'
+import { playerFound, usePlayerStore } from '../store/player'
 import { useUiStore } from '../store/ui'
 import { useVideosStore } from '../store/videos'
 import { useVocabStore } from '../store/vocab'
@@ -274,9 +274,11 @@ export function PlayPage() {
    *
    * iframe 拿走焦点时，外层窗口会收到一次 blur，而 `document.activeElement` 就是那个 iframe。
    * 认出这种情况后把焦点还给页面。两个时机：
-   *   · blur 之后稍等一下（让这一下点击在 iframe 里走完）；
+   *   · blur 之后紧接着（只让出这一轮事件，等按下那一下在 iframe 里落定。
+   *     不能等久：点完视频马上按空格是很自然的动作）；
    *   · 鼠标回到 iframe 外面的时候（只有落在我们自己文档上的鼠标事件才到得了这里）。
-   * 鼠标操作不受影响：点原生控件靠的是鼠标事件，不需要键盘焦点。
+   *     这是兜底：窗口本身不在前台时点进 iframe，外层收不到 blur。
+   * 鼠标操作不受影响：点原生控件、拖进度条靠的是鼠标事件，不需要键盘焦点。
    */
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -288,7 +290,7 @@ export function PlayPage() {
     }
     const onBlur = () => {
       if (timer) clearTimeout(timer)
-      timer = setTimeout(reclaim, 250)
+      timer = setTimeout(reclaim, 50)
     }
     window.addEventListener('blur', onBlur)
     document.addEventListener('pointermove', reclaim)
@@ -316,6 +318,8 @@ export function PlayPage() {
   }, [atHome])
 
   const captionsReady = captionsStatus === 'ready' && units.length > 0
+  // 和右栏「找到视频」打勾是同一条判据
+  const playerReady = usePlayerStore(playerFound)
 
   return (
     <main
@@ -423,6 +427,17 @@ export function PlayPage() {
             YouTube 原生控件——字幕还没好时，用户就用它先看一遍。
           */}
           {captionsReady && <ShadowControls />}
+
+          {/*
+            字幕还在抓：视频下面先放一句话占住跟读控制的位置（设计稿 Loading），
+            免得用户以为这一屏就长这样。只在两件事都成立时说——视频真的能播、字幕真的还在路上；
+            字幕抓失败了右栏自己会说，这里不再许诺"准备好之后"。
+          */}
+          {!atHome && captionsStatus === 'loading' && playerReady && (
+            <p className="ep-play-note" data-testid="loading-note">
+              视频已经可以播放。字幕准备好之后，这里会出现跟读的按钮。
+            </p>
+          )}
         </div>
 
         <aside className="ep-play-side" data-testid="transcript-col">

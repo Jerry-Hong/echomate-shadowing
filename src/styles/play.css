@@ -460,6 +460,15 @@
   background: var(--text);
 }
 
+/* 字幕还在抓时视频下面那句话（Loading）：占着跟读控制将来的位置 */
+.ep-play-note {
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .ep-transcript {
   flex: 1;
   min-height: 0;
@@ -983,7 +992,7 @@
   min-width: 0;
   font-family: var(--serif);
   font-size: 24px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }

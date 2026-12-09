@@ -20,11 +20,16 @@ import { classifyMicError, startMicRecording, type MicRecording } from '../recor
 export const TICK_MS = 200
 
 /**
- * 我们自己发出暂停指令之后，这么久以内到的"开始播放"不算用户点的。
+ * 我们自己发出暂停指令之后、播放器**还没回报"停了"**的这段时间里，
+ * 到的"开始播放"不算用户点的。最多等这么久。
  *
  * 真实的 YouTube 播放器状态是异步回报的：句末那一下 `pauseVideo()` 发出去的时候，
  * 路上可能还有一个迟到的 PLAYING（比如刚从缓冲里出来）。把它当成"用户点了播放"
  * 会直接跳到下一句——用户一个键都没按，句子自己走了。
+ *
+ * 判据是"暂停确认了没有"而不是单纯数时间：播放器一回报 PAUSED，之后的 PLAYING
+ * 就只可能是用户点的——句子一停就马上点原生播放键的人不该被这段宽限吞掉。
+ * 时间只是兜底（万一那个 PAUSED 一直不来）。
  */
 const SELF_PAUSE_GRACE_MS = 500
 
@@ -81,6 +86,18 @@ export type RecPhase =
  * 内存和磁盘被悄悄吃掉。到点会照常保存并说明原因。
  */
 export const MAX_RECORDING_MS = 10 * 60_000
+
+/**
+ * 视频找到了、能播了吗（加载中那一屏的「找到视频」和视频下面那句话都问它）。
+ *
+ * 不能只看 `status`：真实播放器**缓冲**时报的也是 `loading`，
+ * 用户拖一下原生进度条，「找到视频」的勾就会闪掉一下。
+ * 所以 `loading` 时再看一眼"是不是已经播过 / 已经知道总长"——那就只是在缓冲。
+ */
+export function playerFound(s: { status: PlayerStatus; currentMs: number; durationMs: number }): boolean {
+  if (s.status === 'idle' || s.status === 'error') return false
+  return s.status !== 'loading' || s.currentMs > 0 || s.durationMs > 0
+}
 interface PlayerState {
   videoId: string | null
   status: PlayerStatus
@@ -194,24 +211,28 @@ interface PlayerState {
 let adapter: PlayerAdapter | null = null
 let ticker: ReturnType<typeof setInterval> | null = null
 /**
- * 上一跳读到的播放位置和时刻，-1 = "下一跳不拿来比"。
+ * 上一跳读到的播放位置和时刻，-1 = "还没读过"（刚换视频）。
  *
  * 用来认出**位置被外面改了**（见上面"播放和进度用的是 YouTube 自己的控件"）。
- * 我们自己每次跳转（换句、原声接我的、换视频）都要把它打回 -1，
- * 漏一处的后果是自己的跳转被当成用户拖了进度。
+ * 我们自己的跳转（换句、原声接我的）不靠改它来豁免，靠下面的 `selfSeek`。
  */
 let lastTickMs = -1
 let lastTickAt = 0
-/** 我们上一次发出暂停指令的时刻（见 SELF_PAUSE_GRACE_MS） */
+/** 我们上一次发出暂停指令的时刻，以及播放器回报"停了"没有（见 SELF_PAUSE_GRACE_MS） */
 let selfPausedAt = 0
+let selfPausePending = false
 /**
- * 我们自己上一次跳到了哪儿、什么时候跳的。
+ * 我们自己发出、**还没在轮询里看到落定**的那次跳转：要去哪儿、从哪儿出发、什么时候发的。
  *
  * 真实播放器的跳转是异步的：`seekTo()` 之后的一两跳里读到的可能还是旧位置，
- * 然后才"跳"到新位置——看起来和用户拖了进度一模一样。
- * 所以跳转发出后的几秒里，落在目标附近的那一跳不算外面改的。
+ * 然后才"跳"到新位置——看起来和用户拖了进度一模一样。所以在它落定之前：
+ *   · 读到的位置在**目标**附近 → 落定了，从此恢复正常的比对；
+ *   · 还在**出发点**附近 → 播放器还没动，再等一跳；
+ *   · 两边都不沾 → 这不是我们那次跳转，是用户紧跟着拖了进度。
+ *
+ * 以前的做法是"跳转之后跳过一跳不比"，于是那 200ms 里用户拖的进度会被整个漏掉。
  */
-let selfSeek: { ms: number; at: number } | null = null
+let selfSeek: { ms: number; from: number; at: number } | null = null
 const SELF_SEEK_GRACE_MS = 3000
 /**
  * 回听用的 `<audio>` 元素与它当前那个 `blob:` URL（v2-M4 §6.3）。
@@ -362,6 +383,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     stopReview()
   }
 
+  /** 我们要发暂停指令了。⚠️ 要在 `adapter.pause()` **之前**调：假播放器是同步回报状态的 */
+  const markSelfPause = () => {
+    selfPausedAt = Date.now()
+    selfPausePending = true
+  }
+
+  /** 我们要跳转了（同样要在 `adapter.seekTo()` 之前调：出发点得是跳之前的位置） */
+  const markSelfSeek = (ms: number) => {
+    selfSeek = { ms, from: adapter?.currentMs() ?? 0, at: Date.now() }
+  }
+
   const startTicker = () => {
     stopTicker()
     ticker = setInterval(() => {
@@ -380,14 +412,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
        * 误判的代价是当前句被莫名其妙换掉，漏判的代价只是晚一跳才发现。
        */
       const now = Date.now()
-      if (lastTickMs >= 0 && get().units.length > 0) {
-        const moved = currentMs - lastTickMs
-        const allowed = get().status === 'playing' ? (now - lastTickAt) * 2.5 + 500 : 600
-        const ours =
-          selfSeek !== null &&
-          now - selfSeek.at < SELF_SEEK_GRACE_MS &&
-          Math.abs(currentMs - selfSeek.ms) < SELF_SEEK_GRACE_MS
-        if ((moved < -300 || moved > allowed) && !ours) onExternalSeek(currentMs)
+      // 等了这么久还没落定就不等了：按正常的比对来（最坏是把它当成一次拖进度，落点是同一句）
+      if (selfSeek && now - selfSeek.at >= SELF_SEEK_GRACE_MS) selfSeek = null
+      if (get().units.length > 0) {
+        if (selfSeek) {
+          // 我们自己的跳转还没落定（见 selfSeek 的注释）
+          const slack = (now - selfSeek.at) * 2.5 + 500
+          const near = (base: number) => currentMs >= base - 300 && currentMs <= base + slack
+          if (near(selfSeek.ms)) {
+            selfSeek = null
+          } else if (!near(selfSeek.from)) {
+            selfSeek = null
+            onExternalSeek(currentMs)
+          }
+        } else if (lastTickMs >= 0) {
+          const moved = currentMs - lastTickMs
+          const allowed = get().status === 'playing' ? (now - lastTickAt) * 2.5 + 500 : 600
+          if (moved < -300 || moved > allowed) onExternalSeek(currentMs)
+        }
       }
       lastTickMs = currentMs
       lastTickAt = now
@@ -434,7 +476,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
          * ⚠️ 不推进 `shadowIndex` 的话这个分支每 200ms 触发一次，播放器会卡在原地。
          */
         if (shouldPauseForUnit(s.units[s.shadowIndex], s.shadowIndex === s.stickyUnit)) {
-          selfPausedAt = Date.now()
+          markSelfPause()
           adapter.pause()
           set({ pausedForShadow: true })
         } else {
@@ -458,7 +500,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (review?.stage === 'original') {
         const reviewUnit = s.units[review.unit]
         if (!reviewUnit || currentMs >= reviewUnit.endMs || s.status === 'ended') {
-          selfPausedAt = Date.now()
+          markSelfPause()
           adapter.pause()
           set({ review: { ...review, stage: 'mine' } })
           playReviewAudio()
@@ -508,14 +550,30 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   const onStatus = (status: PlayerStatus) => {
     const prev = get()
     set({ status })
+    // 我们发的那次暂停被确认了：之后再出现的"开始播放"就是用户点的
+    const lateEcho = selfPausePending && Date.now() - selfPausedAt <= SELF_PAUSE_GRACE_MS
+    if (status === 'paused' || status === 'ended') selfPausePending = false
     if (
       status === 'playing' &&
       prev.status !== 'playing' &&
       prev.pausedForShadow &&
       prev.review?.stage !== 'original' &&
-      Date.now() - selfPausedAt > SELF_PAUSE_GRACE_MS
+      !lateEcho
     ) {
-      get().shadowContinue()
+      /**
+       * 停在句末时点的是**进度条**而不是播放键：有的情况下播放器先报"开始播了"，
+       * 位置的变化要到下一跳轮询才看得到。这时当成「继续」会跳去下一句的开头，
+       * 把用户刚选的落点盖掉——所以先看一眼位置，跳了就按拖进度处理。
+       */
+      const at = adapter?.currentMs() ?? prev.currentMs
+      const moved = lastTickMs >= 0 ? at - lastTickMs : 0
+      if (moved < -300 || moved > 600) {
+        lastTickMs = at
+        lastTickAt = Date.now()
+        onExternalSeek(at)
+      } else {
+        get().shadowContinue()
+      }
     }
   }
 
@@ -544,8 +602,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     })
     reconcileReview()
     // 这是我们自己的跳转，不是用户拖的
-    lastTickMs = -1
-    selfSeek = { ms: unit.startMs, at: Date.now() }
+    markSelfSeek(unit.startMs)
     adapter.seekTo(unit.startMs)
     adapter.play()
   }
@@ -645,8 +702,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
        * 于是 ticker 里那个"到句末就暂停"的分支整段跳过，不会在原声播到句末时
        * 又把这一句重新"停"一遍、也不会推进 shadowIndex。
        */
-      lastTickMs = -1
-      selfSeek = { ms: unit.startMs, at: Date.now() }
+      markSelfSeek(unit.startMs)
       adapter.seekTo(unit.startMs)
       adapter.play()
     },
@@ -658,7 +714,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     recordStopReview() {
       const r = get().review
       if (r?.stage === 'original') {
-        selfPausedAt = Date.now()
+        markSelfPause()
         adapter?.pause()
       }
       stopReview()
@@ -734,6 +790,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       adapter?.destroy()
       stopTicker()
       lastTickMs = -1
+      selfSeek = null
+      selfPausePending = false
       // 重新加载同一个视频时 videoId 不变，reconcileReview 那条推导抓不到它，
       // 所以这里显式停一下：换的是哪个视频都一样，回听不该跨过"重新加载"
       stopReview()
@@ -898,6 +956,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     teardown() {
       lastTickMs = -1
+      selfSeek = null
+      selfPausePending = false
       // 麦克风不能跟着页面一起漏掉：不关的话系统状态栏的"正在使用麦克风"会一直亮着。
       // 正在录的那一句照常存下来（要在清 videoId 之前）
       finishRecording()

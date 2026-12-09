@@ -295,7 +295,7 @@ test.describe('句子', () => {
   test('底部一行小字说明怎么查词、怎么重播', async ({ window }) => {
     await openVideo(window)
     await expect(window.getByTestId('transcript-foot')).toHaveText(
-      '点一个词查词典，拖选查词组。鼠标移到某一句上，句尾会出现重播按钮。',
+      '点一个词查词典，拖选查词组，双击一句从这句播放。鼠标移到某一句上，句尾会出现重播按钮。',
     )
   })
 

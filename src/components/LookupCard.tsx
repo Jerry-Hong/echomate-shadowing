@@ -176,6 +176,8 @@ export function LookupCard({ docked }: { docked: boolean }) {
       data-testid="lookup-card"
       data-status={status}
       data-docked={docked}
+      /* 配没配 AI 服务，问到了才有值（'' = 还在问） */
+      data-ai-configured={aiConfigured ?? ''}
     >
       <div className="ep-lookup-head">
         {/* 整句太长，放不进 24px 的标题位：小一号、允许折行 */}

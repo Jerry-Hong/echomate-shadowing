@@ -11,8 +11,26 @@ import { useMaskStore } from '../store/mask'
 import { usePlayerStore } from '../store/player'
 import { useUiStore } from '../store/ui'
 
-/** 一个词的样子：字母数字，中间允许撇号和连字符（don't、well-known）。和 shared/mask 切词的口径一致 */
-const WORD = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu
+/** 一个词在这一句原文里的起止下标（左闭右开） */
+interface WordSpan {
+  start: number
+  end: number
+}
+
+/**
+ * 这一句里的词，按顺序。切词用的就是遮盖那一套（`splitWords`）：
+ * don't、well-known 算一个词，两端的标点不算——所以这里的第 k 个词
+ * 和遮盖说的"第 k 个词"是同一个，不用另外对下标。
+ */
+function wordsOf(text: string): WordSpan[] {
+  const out: WordSpan[] = []
+  let offset = 0
+  for (const seg of splitWords(text)) {
+    if (seg.wordIndex >= 0) out.push({ start: offset, end: offset + seg.text.length })
+    offset += seg.text.length
+  }
+  return out
+}
 
 /**
  * 把一句话铺成可渲染的片段：遮盖的色块（v2-M2 §4B）+ 被查的词的高亮（v2.2）。
@@ -48,6 +66,22 @@ export function renderSentence(
     : new Set<number>()
 
   const out: ReactNode[] = []
+  /*
+    高亮攒成**一整块**再输出：一个词组是一个 <mark>，中间的空格也在里面，
+    不是"词、空格、词"三块拼起来（那样蓝底在词之间会有缝）。只有被遮的词会把它断开。
+  */
+  let marked = ''
+  let markKey = 0
+  const flush = () => {
+    if (!marked) return
+    out.push(
+      <mark key={`hit-${markKey}`} className="ep-hit" data-testid="lookup-hit">
+        {marked}
+      </mark>,
+    )
+    marked = ''
+  }
+
   let offset = 0
   segments.forEach((seg, k) => {
     const start = offset
@@ -55,6 +89,7 @@ export function renderSentence(
     offset = end
 
     if (seg.wordIndex >= 0 && masked.has(seg.wordIndex)) {
+      flush()
       out.push(
         <span key={k} className="mask" data-testid="masked-word">
           <span className="mask-ghost">{seg.text}</span>
@@ -67,17 +102,22 @@ export function renderSentence(
     const from = hit ? Math.max(start, hit.start) : end
     const to = hit ? Math.min(end, hit.end) : end
     if (from >= to) {
+      flush()
       out.push(seg.text)
       return
     }
-    if (from > start) out.push(seg.text.slice(0, from - start))
-    out.push(
-      <mark key={k} className="ep-hit" data-testid="lookup-hit">
-        {seg.text.slice(from - start, to - start)}
-      </mark>,
-    )
-    if (to < end) out.push(seg.text.slice(to - start))
+    if (from > start) {
+      flush()
+      out.push(seg.text.slice(0, from - start))
+    }
+    if (!marked) markKey = k
+    marked += seg.text.slice(from - start, to - start)
+    if (to < end) {
+      flush()
+      out.push(seg.text.slice(to - start))
+    }
   })
+  flush()
   return out
 }
 
@@ -110,6 +150,55 @@ function rectsOfSpan(root: Node, start: number, end: number): DOMRect[] {
     seen += len
   }
   return []
+}
+
+/**
+ * 鼠标在一句里的位置，按阅读顺序排成一条线上的一个格子：
+ * 第 k 个词占 `2k + 1`，它前面的空隙占 `2k`（最后一个词后面是 `2n`）。
+ *
+ * 拖选靠它**按整词对齐**：按下的格子和当前的格子之间夹着哪些词，选区就是哪些词——
+ * 鼠标碰到一个词的任何位置，这个词就整个进来；停在两个词之间的空隙里，哪个都不多带。
+ * 鼠标跑到这一句的上面 / 下面（拖出了这一句）就是句首 / 句尾：选区出不了这一句。
+ *
+ * 量的是每个词在屏幕上的矩形，不问浏览器"光标在第几个字符"：
+ * 被遮的词（幽灵文字）一样有矩形，换行、折行的词（well-known 断在连字符上）也都对。
+ */
+function pointerSlot(el: HTMLElement, words: WordSpan[], x: number, y: number): number {
+  const box = el.getBoundingClientRect()
+  if (y < box.top) return 0
+  if (y > box.bottom) return words.length * 2
+
+  const rects = words.map((w) => rectsOfSpan(el, w.start, w.end))
+  // 鼠标在哪一行。行高比字高大，行与行之间有缝：取竖直方向上最近的那一行
+  let lineTop = 0
+  let lineBottom = 0
+  let nearest = Infinity
+  for (const r of rects.flat()) {
+    const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0
+    if (d < nearest) {
+      nearest = d
+      lineTop = r.top
+      lineBottom = r.bottom
+    }
+  }
+  const onLine = (r: DOMRect) => r.bottom > lineTop + 1 && r.top < lineBottom - 1
+
+  let before = 0
+  for (let k = 0; k < rects.length; k++) {
+    if (rects[k].some((r) => onLine(r) && x >= r.left && x <= r.right)) return 2 * k + 1
+    const last = rects[k][rects[k].length - 1]
+    if (!last) continue
+    // 整个词都在鼠标前面：在更上面的行，或者同一行的左边
+    if (last.bottom <= lineTop + 1 || (onLine(last) && last.right < x)) before = k + 1
+  }
+  return before * 2
+}
+
+/** 两个格子之间夹着的词：第一个和最后一个的序号。一个词都没有就是 null */
+function wordsBetween(a: number, b: number): { first: number; last: number } | null {
+  const first = Math.ceil((Math.min(a, b) - 1) / 2)
+  const last = Math.floor((Math.max(a, b) - 1) / 2)
+  return first <= last ? { first, last } : null
 }
 
 /**
@@ -175,9 +264,15 @@ function OptionsPopover({
         onClose()
       }
     }
+    /**
+     * 点视频也算"点外面"。视频是一个 iframe，点在它里面的鼠标事件到不了这个文档——
+     * 能看到的只有窗口失去焦点（焦点进了 iframe）。切到别的应用时也会收起，无妨。
+     */
+    window.addEventListener('blur', onClose)
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
+      window.removeEventListener('blur', onClose)
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
@@ -277,7 +372,7 @@ function OptionsPopover({
 
 /**
  * 字幕栏（v2.2，设计稿 Shadow 的右栏）：头部 + 按句排的全文 + 底部一行提示。
- * 跟着播放标出当前句；每句句尾有一个重播按钮；文字可以划选查词。
+ * 跟着播放标出当前句；每句句尾有一个重播按钮；单击 / 拖选查词，双击一句从这句播放。
  */
 export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }) {
   const status = useCaptionsStore((s) => s.status)
@@ -342,6 +437,20 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
   /** 正开着查词卡片的那一句里，被查的那一段（要标成蓝底白字）。没有就是 null */
   const hitSpan = lookupOpen && pending && pending.unitIndex >= 0 ? pending.span : null
 
+  const closeLookup = useLookupStore((s) => s.close)
+
+  /**
+   * 正在拖选的那一段（原文下标），只用来**画高亮**；松手才真的去查。
+   * 高亮是自己画的（和被查的词同一个蓝底），不用浏览器的文字选区——
+   * 原生选区按字符走，会停在一个词的中间。
+   */
+  const [dragSpan, setDragSpan] = useState<{ unit: number; start: number; end: number } | null>(null)
+  /** 拖选进行中：松手 / 卸载时要做的收尾（摘掉挂在 document 上的监听）。没在拖就是 null */
+  const dragEnd = useRef<(() => void) | null>(null)
+  /** 这一串连击的第一下按在第几句上（双击时用它，不用第二下落在哪儿）。-1 = 没按在句子上 */
+  const clickUnit = useRef(-1)
+  useEffect(() => () => dragEnd.current?.(), [])
+
   const [follow, setFollow] = useState(true)
   /** 「遮盖选项」浮层开着吗。纯界面状态，**不存** */
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -403,10 +512,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
     )
   }
 
-  /**
-   * 查这一段。已经在查同一句里的同一段就不重复查——双击一个词时，
-   * 第一下点击已经查过了，第二下松手时浏览器又选中了同一个词。
-   */
+  /** 查这一段。已经在查同一句里的同一段就不重复查（在同一个词上又点了一下） */
   const lookUp = (text: string, unitIndex: number, span: { start: number; end: number }) => {
     const cur = useLookupStore.getState()
     if (
@@ -435,16 +541,17 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
   }
 
   /**
-   * 拖选（或键盘选区）：查选中的那一段，词组或整句。
-   * 返回"这次是不是一个选区"——是的话就不再当成单击处理。
+   * 不是鼠标拖出来的选区（键盘 Shift + 方向键、辅助技术）：查选中的那一段。
+   *
+   * 鼠标不走这里——字幕区里的鼠标按下已经被 `onMouseDown` 接管，根本不会产生原生选区。
    */
-  const lookUpSelection = (): boolean => {
+  const lookUpSelection = () => {
     const sel = window.getSelection()
     const body = bodyRef.current
-    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !body) return false
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !body) return
 
     const range = sel.getRangeAt(0)
-    if (!body.contains(range.commonAncestorContainer)) return false
+    if (!body.contains(range.commonAncestorContainer)) return
 
     /**
      * 选区碰到任何一个被遮的词 → **不查**（§4B.4）。否则一选中就把答案泄出去了。
@@ -454,12 +561,12 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
      * 按文本判永远为假，等于没判。
      */
     for (const m of body.querySelectorAll('.mask')) {
-      if (range.intersectsNode(m)) return true
+      if (range.intersectsNode(m)) return
     }
 
     // 上下文取选区**起点**所在的那一句
     const at = sentenceOf(range.startContainer)
-    if (!at || at.index < 0) return true
+    if (!at || at.index < 0) return
 
     const start = textOffsetIn(at.el, range.startContainer, range.startOffset)
     // 选区拖出了这一句：高亮只标到这一句的句末
@@ -467,55 +574,114 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
       ? textOffsetIn(at.el, range.endContainer, range.endOffset)
       : (at.el.textContent?.length ?? start)
     lookUp(sel.toString(), at.index, { start, end })
-    return true
   }
 
   /**
-   * **单击一个词就查这个词**（v2.2，评估报告 E1）。
+   * 字幕区里的鼠标：**单击一个词查这个词，拖选查词组，双击一句从这句播放**（v2.2）。
    *
-   * 以前要先划选、再点冒出来的「查『xxx』」气泡，而且整句是个"点一下重播"的按钮，
-   * 选词的第一下点击会先把视频跳走。现在文字区域只管查词，重播在句尾那个小按钮上。
+   * 以前整句是个"点一下重播"的按钮，选词的第一下点击会先把视频跳走（评估报告 E1）；
+   * 中间一版改成"文字只管查词"，但拖选用的是浏览器原生选区，会停在一个词的中间。
+   * 现在按下那一刻起就由这里接管：
    *
-   * 怎么知道点的是哪个词：问浏览器"这个坐标落在第几个字符上"，换算成原文下标，
-   * 再在原文里找盖住这个下标的那个词。点在空白、标点、被遮的色块上都不查。
+   *   · **选区按整词对齐**，而且是拖的过程中就对齐（见 `pointerSlot`）：
+   *     从词中间按下，起点就是这个词的开头；划过一个词的任何位置，这个词整个进来。
+   *     词后面的标点不进选区。唯一的例外是把一句的词从头到尾全选上——那就是"这一句"，
+   *     连句末标点一起交出去，这样它才会被判成句子而不是一个很长的词组。
+   *   · **选区出不了按下时的那一句**：拖到别的句子上就停在这一句的头或尾。
+   *   · 单击是它的特例：按下和松手在同一个词上。按在空白、标点上再松手，什么都不查。
+   *   · 选区里有被遮的词 → 不查（§4B.4，和上面键盘那条路同一条规矩）。
+   *
+   * `preventDefault` 关掉了原生的拖选和"双击选中一个词"，也顺带拦住了
+   * "点别处让输入框失焦"——所以手动把输入框的焦点放掉，不然快捷键还被它吞着。
    */
-  const onPointerUp = (e: React.MouseEvent) => {
-    if (lookUpSelection()) return
-
+  const onMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return
     const target = e.target as HTMLElement
-    // 色块（被遮的词）和句尾的重播按钮都不是"点了一个词"
-    if (target.closest('.mask, button')) return
-    const at = sentenceOf(target)
-    if (!at || at.index < 0) return
-    const text = units[at.index]?.text
-    if (!text) return
+    // 句尾的重播按钮、查词卡片（它也在字幕流里）照常用：卡片里的字要能选能复制
+    if (target.closest('button, .ep-lookup')) return
 
-    const caret = document.caretRangeFromPoint(e.clientX, e.clientY)
-    if (!caret || !at.el.contains(caret.startContainer)) return
-    const offset = textOffsetIn(at.el, caret.startContainer, caret.startOffset)
+    e.preventDefault()
+    window.getSelection()?.removeAllRanges()
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && focused.matches('input, textarea')) focused.blur()
 
-    for (const m of text.matchAll(WORD)) {
-      const start = m.index
-      const end = start + m[0].length
-      if (offset < start || offset > end) continue
-      /**
-       * 光标位置落在词的边界上时（两个词之间的空白、句尾的空白处），
-       * "离得最近的字符位置"会是某个词的头或尾，但其实没点在它上面。
-       * 所以再量一次：点的坐标真的在这个词的矩形里才算。
-       */
-      const inside = rectsOfSpan(at.el, start, end).some(
-        (r) =>
-          e.clientX >= r.left - 1 &&
-          e.clientX <= r.right + 1 &&
-          e.clientY >= r.top &&
-          e.clientY <= r.bottom,
-      )
-      if (inside) {
-        lookUp(m[0], at.index, { start, end })
-        return
-      }
+    const row = target.closest<HTMLElement>('[data-testid="sentence"]')
+    const el = row?.querySelector<HTMLElement>('[data-testid="sentence-text"]') ?? null
+    const index = row && el ? Number(row.dataset.index ?? -1) : -1
+
+    /**
+     * 连击的第二下（双击）不开始新的选择：它属于"双击一句"，由 `onDoubleClick` 处理。
+     * 不拦的话，第一下弹出的卡片可能让列表滚了一下，第二下落在另一个词上又查一次。
+     */
+    if (e.detail >= 2) return
+    clickUnit.current = index
+
+    const text = units[index]?.text
+    if (!el || !text) return
+    const words = wordsOf(text)
+    if (words.length === 0) return
+
+    const anchor = pointerSlot(el, words, e.clientX, e.clientY)
+    let picked = wordsBetween(anchor, anchor)
+
+    /** 这几个词在原文里的起止。从头选到尾 = 整句（见上面的说明） */
+    const spanOf = (r: { first: number; last: number }) =>
+      r.first === 0 && r.last === words.length - 1 && words.length > 1
+        ? { start: 0, end: text.length }
+        : { start: words[r.first].start, end: words[r.last].end }
+
+    const show = () => setDragSpan(picked ? { unit: index, ...spanOf(picked) } : null)
+    show()
+
+    const onMove = (ev: MouseEvent) => {
+      const next = wordsBetween(anchor, pointerSlot(el, words, ev.clientX, ev.clientY))
+      if (next?.first === picked?.first && next?.last === picked?.last) return
+      picked = next
+      show()
     }
+    const stop = () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      dragEnd.current = null
+      setDragSpan(null)
+    }
+    const onUp = (ev: MouseEvent) => {
+      onMove(ev)
+      stop()
+      if (!picked) return
+      if (isMasked(index)) {
+        const hidden = maskedWordIndices(maskSeed, index, words.length, maskRatio)
+        for (let k = picked.first; k <= picked.last; k++) if (hidden.has(k)) return
+      }
+      const span = spanOf(picked)
+      lookUp(text.slice(span.start, span.end), index, span)
+    }
+    dragEnd.current?.()
+    dragEnd.current = stop
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
   }
+
+  /**
+   * **双击一句 = 跳到这一句并从头播放。**
+   *
+   * 播放放在双击上而不是单击上：单击和拖选都是查词，手一滑就把视频带走是最烦人的误触。
+   * 单击仍然是立刻查词（不为了等"会不会是双击"而拖延），所以双击的第一下会先弹出卡片——
+   * 这里把它收掉：用户要的是播放，不是查词。
+   *
+   * 认的是**第一下按在哪一句**：第一下弹出的卡片可能让列表滚动，第二下落在别处也不改主意。
+   */
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button, .ep-lookup')) return
+    const index = clickUnit.current
+    if (index < 0 || !units[index]) return
+    closeLookup()
+    playUnit(index)
+  }
+
+  /** 第 i 句里要画成蓝底的那一段：正在拖的优先，其次是正开着卡片的那个词 */
+  const markOf = (i: number) =>
+    dragSpan?.unit === i ? dragSpan : hitSpan && lookupIndex === i ? hitSpan : null
 
   return (
     <section
@@ -622,9 +788,16 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
             className="ep-transcript-body"
             data-testid="transcript-body"
             ref={bodyRef}
-            onMouseUp={onPointerUp}
-            // 键盘也能选（Shift + 方向键）：松手时按选区查
-            onKeyUp={() => void lookUpSelection()}
+            onMouseDown={onMouseDown}
+            onDoubleClick={onDoubleClick}
+            /*
+              不是鼠标拖出来的选区（键盘 Shift + 方向键、辅助技术）：松手时按选区查。
+              鼠标自己的那次松手挂在 document 上（拖到字幕区外面松手也要收得到），不走这里。
+            */
+            onMouseUp={() => {
+              if (!dragEnd.current) lookUpSelection()
+            }}
+            onKeyUp={lookUpSelection}
           >
             {units.map((unit, i) => (
               <Fragment key={i}>
@@ -659,15 +832,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
                       既不遮盖、也没有被查的词时原样铺一个字符串，不走分段渲染——
                       一百多句里绝大多数都是这种，没必要每句切一遍词。
                     */}
-                    {isMasked(i) || (hitSpan && lookupIndex === i)
-                      ? renderSentence(
-                          unit.text,
-                          i,
-                          maskSeed,
-                          maskRatio,
-                          isMasked(i),
-                          lookupIndex === i ? hitSpan : null,
-                        )
+                    {isMasked(i) || markOf(i)
+                      ? renderSentence(unit.text, i, maskSeed, maskRatio, isMasked(i), markOf(i))
                       : unit.text}
                   </span>
                   {/*
@@ -702,7 +868,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
       )}
 
       <p className="ep-transcript-foot" data-testid="transcript-foot">
-        点一个词查词典，拖选查词组。鼠标移到某一句上，句尾会出现重播按钮。
+        点一个词查词典，拖选查词组，双击一句从这句播放。鼠标移到某一句上，句尾会出现重播按钮。
       </p>
     </section>
   )

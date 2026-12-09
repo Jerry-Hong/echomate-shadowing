@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import {
+  clickVideo,
   expect,
   fillUrl,
   loadVideo,
@@ -129,13 +130,13 @@ test.describe('字幕还没好时：用视频上的原生控件看', () => {
    * 用鼠标点过视频之后，快捷键仍然有效。
    *
    * 真实的播放器是一个 iframe，点它之后键盘焦点会进到 iframe 里；
-   * 应用会把焦点要回来（PlayPage 里那段）。这里跑的是假播放器，没有 iframe，
-   * 所以验到的只是"焦点落在播放区之后快捷键仍然生效"这一半——
-   * 真实 iframe 抢焦点再还回来那一半自动化测不到。
+   * 应用会把焦点要回来（PlayPage 里那段）。假播放器的画面也是一个真的 iframe，
+   * 所以"焦点被拿走、再要回来"在这里是真的发生了的（clickVideo 等的就是这个）。
+   * 跟读状态下的同一件事见 shadow.spec.ts 最后一组。
    */
-  test('点过视频区之后按空格仍然有效', async ({ window }) => {
+  test('点过视频画面之后按空格仍然有效', async ({ window }) => {
     await loadVideo(window, URL)
-    await window.getByTestId('player-stage').click()
+    await clickVideo(window)
 
     await window.keyboard.press('Space')
     await expect(status(window)).toHaveAttribute('data-status', 'playing')
@@ -149,7 +150,7 @@ test.describe('字幕还没好时：用视频上的原生控件看', () => {
    */
   test('对照：有视频时空格键确实被应用接管', async ({ window }) => {
     await loadVideo(window, URL)
-    await window.getByTestId('player-stage').click()
+    await clickVideo(window)
 
     await window.evaluate(() => {
       const seen: boolean[] = []

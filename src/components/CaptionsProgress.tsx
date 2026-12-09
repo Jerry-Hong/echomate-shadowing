@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { YtDlpNotice, isYtDlpError, useYtdlpProgress, ytdlpSizeText } from './YtDlpNotice'
 import { useCaptionsStore } from '../store/captions'
-import { usePlayerStore } from '../store/player'
+import { playerFound, usePlayerStore } from '../store/player'
 
 type StepState = 'done' | 'current' | 'todo'
 
@@ -52,12 +52,11 @@ export function CaptionsProgress({ onChangeVideo }: { onChangeVideo: () => void 
   const error = useCaptionsStore((s) => s.error)
   const url = useCaptionsStore((s) => s.url)
   const fetchCaptions = useCaptionsStore((s) => s.fetch)
-  const playerStatus = usePlayerStore((s) => s.status)
   const progress = useYtdlpProgress()
 
   const failed = status === 'error'
   // 播放器就绪 = 视频找到了。播放器出错（比如禁止嵌入）不算，也不打勾
-  const found = playerStatus !== 'idle' && playerStatus !== 'loading' && playerStatus !== 'error'
+  const found = usePlayerStore(playerFound)
 
   const pct =
     progress && progress.totalBytes !== null
