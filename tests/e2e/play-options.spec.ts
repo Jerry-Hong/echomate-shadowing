@@ -15,6 +15,7 @@ import {
   replaySentence,
   seekTo,
   setPlayOption,
+  shoot,
   SPEAKER_CHANGE_FIXTURE,
   test,
 } from './fixtures'
@@ -160,7 +161,7 @@ test.describe('入口和浮层的长相', () => {
     expect(saved(userDataDir)).toEqual({})
   })
 
-  test('点开：三组内容照设计稿，贴着入口弹出、右边和入口对齐', async ({ window }) => {
+  test('点开：三行照设计稿，贴着入口弹出、右边和入口对齐；整块露出来不用滚', async ({ window }) => {
     await open(window)
     await toggle(window).click()
 
@@ -179,26 +180,18 @@ test.describe('入口和浮层的长相', () => {
     await expect(window.getByTestId('opt-rate-1.25')).toHaveAttribute('aria-pressed', 'false')
     await expect(player(window)).toHaveAttribute('data-rate', '1')
 
-    // 每一组下面那行灰字
-    await expect(pop).toContainText('这一句反复播，按 → 去下一句。')
-    await expect(pop).toContainText('关掉就连续播放，适合先整体听一遍。')
-    await expect(pop).toContainText('和视频上齿轮里的速度是同一个。')
+    // 每项一行，不带说明文字
     expect(
       await pop.evaluate((el) => [...el.children].map((c) => (c.textContent ?? '').replace(/\s+/g, ''))),
-    ).toEqual([
-      '单句循环',
-      '这一句反复播，按→去下一句。',
-      '每句播完停下',
-      '关掉就连续播放，适合先整体听一遍。',
-      '速度0.75×1×1.25×和视频上齿轮里的速度是同一个。',
-    ])
+    ).toEqual(['单句循环', '每句播完停下', '速度0.75×1×1.25×'])
+    await expect(pop.locator('p')).toHaveCount(0)
 
     // 读屏念得出每个控件叫什么：开关的名字来自旁边那个 label
     await expect(pop.getByRole('switch', { name: '单句循环' })).toBeVisible()
     await expect(pop.getByRole('switch', { name: '每句播完停下' })).toBeVisible()
     await expect(pop.getByRole('group', { name: '播放速度' })).toBeVisible()
 
-    // 位置：从入口下方弹出（隔 8px），右边对齐；宽 340～380；整个在窗口里。装不下怎么办见「窗口大小」那一组
+    // 位置：从入口下方弹出（隔 8px），右边对齐；宽 340～380；整个在窗口里，不用在里面滚
     const entry = (await toggle(window).boundingBox())!
     const box = (await pop.boundingBox())!
     const vw = await window.evaluate(() => [globalThis.innerWidth, globalThis.innerHeight])
@@ -209,8 +202,11 @@ test.describe('入口和浮层的长相', () => {
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.y).toBeGreaterThanOrEqual(0)
     expect(box.y + box.height).toBeLessThanOrEqual(vw[1])
+    expect(await pop.evaluate((el) => el.scrollHeight - el.clientHeight), '默认窗口下浮层要在里面滚').toBeLessThanOrEqual(0)
+    // 三行加起来很矮：入口下面两百像素左右就放得下
+    expect(box.height).toBeLessThanOrEqual(190)
 
-    // 长相和「遮盖选项」浮层一致：墨色细边、18px 内边距、白底；组和组之间 1px 细线
+    // 长相和「遮盖选项」浮层一致：墨色细边、18px 内边距、白底
     const frame = await pop.evaluate((el) => {
       const cs = getComputedStyle(el)
       return `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor} / ${cs.paddingTop} ${cs.paddingLeft} / ${cs.backgroundColor}`
@@ -224,22 +220,38 @@ test.describe('入口和浮层的长相', () => {
       }),
     ).toBe(frame)
     await toggle(window).click()
-    const lines = await options(window).evaluate((el) =>
+
+    // 行与行之间 1px 细线，线下 12px；第一行上面没有线
+    const rows = await options(window).evaluate((el) =>
       [...el.children].map((c) => {
         const cs = getComputedStyle(c)
-        return cs.borderTopWidth === '0px' ? '' : `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`
+        const line = cs.borderTopWidth === '0px' ? '' : `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`
+        return `${line} / ${cs.paddingTop}`
       }),
     )
-    expect(lines).toEqual(['', '', '1px solid rgb(223, 223, 223)', '', '1px solid rgb(223, 223, 223)'])
+    expect(rows).toEqual([
+      ' / 0px',
+      '1px solid rgb(223, 223, 223) / 12px',
+      '1px solid rgb(223, 223, 223) / 12px',
+    ])
 
-    // 开关 36×20，标签在左、开关在右；分段选择每项高 30
+    // 每一行都是标签在左、控件在右（贴着内边距），竖直居中；开关 36×20，分段选择每项高 30
+    const inner = (await options(window).boundingBox())!
+    const right = Math.round(inner.x + inner.width - 19)
     const sw = (await window.getByTestId('opt-loop').boundingBox())!
     expect([Math.round(sw.width), Math.round(sw.height)]).toEqual([36, 20])
-    const label = (await options(window).getByText('单句循环').boundingBox())!
-    expect(label.x).toBeLessThan(sw.x)
-    expect(Math.abs(label.y + label.height / 2 - (sw.y + sw.height / 2))).toBeLessThanOrEqual(2)
-    const inner = (await options(window).boundingBox())!
-    expect(Math.round(sw.x + sw.width)).toBe(Math.round(inner.x + inner.width - 19))
+    for (const [text, control] of [
+      ['单句循环', 'opt-loop'],
+      ['每句播完停下', 'opt-pause'],
+      ['速度', 'opt-rate'],
+    ] as const) {
+      const label = (await options(window).getByText(text, { exact: true }).boundingBox())!
+      const c = (await window.getByTestId(control).boundingBox())!
+      expect(label.x, `${text} 的标签不在左边`).toBeLessThan(c.x)
+      expect(Math.round(label.x)).toBe(Math.round(inner.x + 19))
+      expect(Math.abs(label.y + label.height / 2 - (c.y + c.height / 2)), `${text} 那一行没有竖直居中`).toBeLessThanOrEqual(2)
+      expect(Math.round(c.x + c.width), `${text} 的控件没有贴着右边`).toBe(right)
+    }
     const seg = (await window.getByTestId('opt-rate-1').boundingBox())!
     expect(Math.round(seg.height)).toBe(30)
   })
@@ -475,15 +487,17 @@ test.describe('窗口大小', () => {
       }
     })
 
+  /** 窗口的最小尺寸，从应用自己问（见 electron/main/index.ts） */
+  const minimum = (app: ElectronApplication) =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize() as [number, number])
+
   /**
-   * 照设计稿从入口下方弹出，不朝上翻去盖视频。跟读控制贴着窗口底部，
-   * 入口下面装不下三组：浮层不伸出左栏和窗口，装不下的在它自己里面滚。
+   * 照设计稿从入口下方弹出，不朝上翻去盖视频。三行很矮：
+   * 默认窗口和最小窗口下都整块露出来，不用滚，也不撑出左栏和整页的滚动条。
    */
-  for (const [width, height] of [
-    [1440, 960],
-    [1100, 700],
-  ] as const) {
-    test(`${width}×${height}：朝下开，不伸出窗口，不撑出滚动条；装不下的在浮层里滚得到`, async ({ window, app }) => {
+  for (const size of ['默认', '最小'] as const) {
+    test(`${size}窗口：朝下开，整块露出来、不用滚，不撑出滚动条`, async ({ window, app }) => {
+      const [width, height] = size === '默认' ? [1440, 880] : await minimum(app)
       await resize(app, window, width, height)
       await open(window)
       await openPlayOptions(window)
@@ -494,41 +508,46 @@ test.describe('窗口大小', () => {
       expect(m.right).toBeLessThanOrEqual(m.vw)
       expect(m.bottom).toBeLessThanOrEqual(m.vh)
       expect(m.bottom).toBeLessThanOrEqual(m.mainBottom)
-      expect(m.scrolls, '这个尺寸下浮层本来就装得下，用例没验到滚动').toBe(true)
+      expect(m.scrolls, `${width}×${height} 下浮层要在里面滚`).toBe(false)
       expect(m.mainOverflow, '浮层把左栏撑出了滚动条').toBeLessThanOrEqual(0)
       expect(m.docOverflow).toBeLessThanOrEqual(0)
-
-      // 第一组一打开就看得到
-      await expect(window.getByTestId('opt-loop')).toBeInViewport({ ratio: 1 })
-      // 最下面那一组（速度）滚得到、点得动，点完浮层还开着
-      await options(window).evaluate((el) => el.scrollTo(0, el.scrollHeight))
-      await expect(window.getByTestId('opt-rate-1.25')).toBeInViewport({ ratio: 1 })
+      for (const id of ['opt-loop', 'opt-pause', 'opt-rate-0.75', 'opt-rate-1.25']) {
+        await expect(window.getByTestId(id)).toBeInViewport({ ratio: 1 })
+      }
       await window.getByTestId('opt-rate-1.25').click()
       await expect(player(window)).toHaveAttribute('data-rate', '1.25')
       await expect(options(window)).toBeVisible()
+      await shoot(window, `play-options-${width}x${height}`)
     })
   }
 
-  test('入口下面装得下时：整个露出来，不用滚', async ({ window, app }) => {
-    await resize(app, window, 1440, 960)
+  /**
+   * 兜底：入口下面真装不下时（这里把左栏的下边距拿掉，入口离窗口底边更近），
+   * 浮层不伸出左栏和窗口，装不下的在它自己里面滚得到。
+   */
+  test('入口下面装不下时：不伸出窗口，在浮层里滚得到', async ({ window, app }) => {
+    await resize(app, window, 1440, 880)
     await open(window)
-    // 真实布局里视频总是把高度占满。这里把它压矮，腾出入口下面的地方
-    await window.getByTestId('player-status').evaluate((el) => {
-      const s = (el as HTMLElement).style
-      s.flex = 'none'
-      s.aspectRatio = 'auto'
-      s.height = '200px'
+    await window.getByTestId('play-main').evaluate((el) => {
+      ;(el as HTMLElement).style.paddingBottom = '0px'
     })
     await openPlayOptions(window)
 
     const m = await measure(window)
     expect(Math.round(m.top - m.entryBottom)).toBe(8)
     expect(m.bottom).toBeLessThanOrEqual(m.vh)
-    expect(m.scrolls).toBe(false)
-    expect(m.mainOverflow).toBeLessThanOrEqual(0)
-    for (const id of ['opt-loop', 'opt-pause', 'opt-rate-1.25']) {
-      await expect(window.getByTestId(id)).toBeInViewport({ ratio: 1 })
-    }
+    expect(m.bottom).toBeLessThanOrEqual(m.mainBottom)
+    expect(m.scrolls, '这个布局下浮层本来就装得下，用例没验到滚动').toBe(true)
+    expect(m.mainOverflow, '浮层把左栏撑出了滚动条').toBeLessThanOrEqual(0)
+    expect(m.docOverflow).toBeLessThanOrEqual(0)
+
+    // 第一行一打开就看得到；最下面那一行（速度）滚得到、点得动，点完浮层还开着
+    await expect(window.getByTestId('opt-loop')).toBeInViewport({ ratio: 1 })
+    await options(window).evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await expect(window.getByTestId('opt-rate-1.25')).toBeInViewport({ ratio: 1 })
+    await window.getByTestId('opt-rate-1.25').click()
+    await expect(player(window)).toHaveAttribute('data-rate', '1.25')
+    await expect(options(window)).toBeVisible()
   })
 
   /**
@@ -536,7 +555,8 @@ test.describe('窗口大小', () => {
    * 不能变成"入口单独掉到下一行的最左"。
    */
   test('状态行换行时：进度和入口仍然并排，贴着右缘', async ({ window, app }) => {
-    await resize(app, window, 1100, 700)
+    const [minW, minH] = await minimum(app)
+    await resize(app, window, minW, minH)
     await open(window)
     // 把状态行压窄到一定换行（真实窗口的最小宽度到不了这么窄，这里直接压容器）
     await window.locator('.ep-shadow-status').evaluate((el) => {

@@ -118,8 +118,11 @@ test.describe('首屏的三块', () => {
     await expect(window.getByTestId('recent-videos')).not.toBeVisible()
   })
 
-  test('最小窗口 1100×700 下首屏不出横向滚动条，三块都排得下', async ({ window, app }) => {
-    await resize(window, app, 1100, 700)
+  test('最小窗口下首屏不出横向滚动条，三块都排得下', async ({ window, app }) => {
+    const [minW, minH] = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].getMinimumSize(),
+    )
+    await resize(window, app, minW, minH)
     await loadFromUrlBar(window, URL_A)
     await goHome(window)
 
@@ -144,7 +147,7 @@ test.describe('首屏的三块', () => {
       .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)))
     expect(new Set(groups).size, '三组推荐在最小窗口下折行了').toBe(1)
 
-    expect(await shoot(window, 'home-1100x700')).toBeTruthy()
+    expect(await shoot(window, 'home-min')).toBeTruthy()
   })
 })
 

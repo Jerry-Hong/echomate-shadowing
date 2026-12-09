@@ -304,7 +304,8 @@ test.describe('「遮盖选项」浮层', () => {
   test('自动字幕 + 最矮的窗口：浮层不伸出窗口底边，装不下的在浮层里滚', async ({ window, app }) => {
     await app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows()[0]
-      w.setSize(1100, 700)
+      const [mw, mh] = w.getMinimumSize()
+      w.setSize(mw, mh)
     })
     await openVideo(window)
     await openTranscriptInfo(window)
