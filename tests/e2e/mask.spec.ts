@@ -180,7 +180,7 @@ test('三种模式、两档比例的名字和说明就是用户看到的那几�
   expect(saved.mask).toEqual({ mode: 'all', ratio: 50 })
 })
 
-test('始终遮盖 100%：每个词都盖住，而且用户真的看不到那几个字', async ({ window }) => {
+test('始终遮盖 100%：每个词都盖住，而且用户真的看不到那几个字', { tag: '@smoke' }, async ({ window }) => {
   await load(window)
   await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-all').click()
@@ -835,7 +835,7 @@ const DURATION_MS = 212_000
  * 字幕就绪后不再有普通播放，那一组随之删掉。
  */
 test.describe('边听边揭 · 逐句跟读', () => {
-  test('停在句末时仍然遮着，按「继续」才揭开', async ({ window }) => {
+  test('停在句末时仍然遮着，按「继续」才揭开', { tag: '@smoke' }, async ({ window }) => {
     await openReveal(window)
     const bar = window.getByTestId('shadow-bar')
 

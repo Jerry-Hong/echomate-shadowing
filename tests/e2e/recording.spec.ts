@@ -517,7 +517,7 @@ test.describe('手动录音', () => {
     expect(await micCalls(window)).toBe(0)
   })
 
-  test('按回车开始：红色圆点 +「正在录 0:0N」+ 音量条，按钮变成红字红边的「结束录音」', async ({
+  test('按回车开始：红色圆点 +「正在录 0:0N」+ 音量条，按钮变成红字红边的「结束录音」', { tag: '@smoke' }, async ({
     window,
   }) => {
     await yourTurn(window)
@@ -633,7 +633,7 @@ test.describe('手动录音', () => {
     await expect(window.getByTestId('record-elapsed')).toHaveText(/0:0[3-9]/)
   })
 
-  test('再按回车结束：绿色对勾 +「已录下 N 秒」，按钮变「重录」，多出「回听」一行；盘上是一段有声音的 WAV', async ({
+  test('再按回车结束：绿色对勾 +「已录下 N 秒」，按钮变「重录」，多出「回听」一行；盘上是一段有声音的 WAV', { tag: '@smoke' }, async ({
     window,
     userDataDir,
   }) => {
@@ -904,7 +904,7 @@ test.describe('回听', () => {
    * ⚠️ 本组最重要的一条：**用户真的听得到**。
    * `src` 是个 blob:、解码出了时长、而且 currentTime 真的在走。
    */
-  test('「听我的」：audio 真的拿到了录音数据并且播起来了', async ({ window }) => {
+  test('「听我的」：audio 真的拿到了录音数据并且播起来了', { tag: '@smoke' }, async ({ window }) => {
     await pausedWithRecording(window, 0)
     await watchAudio(window)
     await window.getByTestId('record-listen').click()
@@ -960,7 +960,7 @@ test.describe('回听', () => {
     await expect(playing(window)).toBeVisible()
   })
 
-  test('「原声接我的」（O 键）：先回到句首播原声，到句末自动接上录音', async ({ window }) => {
+  test('「原声接我的」（O 键）：先回到句首播原声，到句末自动接上录音', { tag: '@smoke' }, async ({ window }) => {
     const { startMs } = await pausedWithRecording(window, 0)
     await watchAudio(window)
     await window.keyboard.press('o')

@@ -188,7 +188,7 @@ test.describe('复习页的版面', () => {
 })
 
 test.describe('复习页的快捷键', () => {
-  test('空格看答案，3 评「认识」：全程不碰鼠标，而且真的落库', async ({ window, userDataDir }) => {
+  test('空格看答案，3 评「认识」：全程不碰鼠标，而且真的落库', { tag: '@smoke' }, async ({ window, userDataDir }) => {
     await loadVideo(window)
     await save(window, 'college')
     await save(window, 'hungry')

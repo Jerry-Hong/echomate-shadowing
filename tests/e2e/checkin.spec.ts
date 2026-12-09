@@ -339,7 +339,7 @@ test.describe('M6-2 面板', () => {
     expect(studyRowCount(userDataDir), '库里已经有行了——这条用例就证明不了"叠加"').toBe(0)
   })
 
-  test('按钮再点一下、Esc、点外面都能关', async ({ window }) => {
+  test('按钮再点一下、Esc、点外面都能关', { tag: '@smoke' }, async ({ window }) => {
     const panel = window.getByTestId('today-panel')
 
     await openPanel(window)

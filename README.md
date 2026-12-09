@@ -153,6 +153,30 @@ npm run dist         # 打包出 dmg（在 dist/ 里）
 npm run shots        # 把每个画面截成图，默认窗口和最小窗口各一套（在 artifacts/shots/ 里）
 ```
 
+### 端到端测试怎么跑
+
+端到端有 600 多条，完整跑一轮要几分钟。下面三种跑法按改动大小选：
+
+| 跑法 | 命令 | 什么时候用 | 大约多久 |
+|---|---|---|---|
+| 冒烟 | `npm run e2e:smoke` | 每次小改动之后先跑它。34 条，每个页面和主流程各一两条 | 约 30 秒 |
+| 分组 | `npm run e2e:play` 等 | 改了哪一块就跑哪一组（见下） | 1 到 3 分钟：data 约 50 秒、onboard 约 1 分钟、lookup 约 1.5 分钟、shell 约 2.5 分钟、play 约 2.5 分钟 |
+| 完整 | `npm run e2e` | 提 PR 前、合并分支后；改了 `src/store/player.ts`、`tests/e2e/fixtures.ts`、全局样式 `src/index.css` 或顶栏时 | 约 6 分钟（另加构建） |
+
+分组：
+
+- `e2e:play`：跟读、播放器、录音、播放选项、字幕栏、遮盖
+- `e2e:lookup`：查词、AI 讲解、生词本、复习
+- `e2e:shell`：顶栏、设置、今日已练、菜单、布局、骨架、动效
+- `e2e:onboard`：首次引导、用到时才出现的提示、出错说明、钥匙串、启动画面
+- `e2e:data`：视频库、升级、清理、抓字幕
+
+注意：
+
+- `npm run e2e` 会先构建；冒烟和分组命令**不构建**，跑的是 `out/` 里现成的产物。改了代码先 `npm run build`，不然测的是旧代码。
+- 每个 spec 文件恰好属于一组，新加 spec 要写进 `package.json` 的某一组，`tests/unit/e2e-groups.test.ts` 会检查。想把一条用例放进冒烟，就在它上面加 `{ tag: '@smoke' }`。
+- 默认 4 条同时跑。机器忙、或者在查偶发失败时，加 `E2E_WORKERS=1` 一条一条跑，比如 `E2E_WORKERS=1 npm run e2e:smoke`。
+
 - 在中国大陆 `npm install` 下载 Electron 很慢的话，可以先设 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 和 `ELECTRON_CUSTOM_DIR="{{ version }}"`（花括号原样写）。
 - ⚠️ `npm run dev`（不带 `:tmp`）和直接双击 `dist/` 里打出来的 `.app` 都会使用**真实数据目录**；开发和试用请用 `npm run dev:tmp`。
 - `npm run shots` 跑的是 `npm run build` 的产物，要先给产物打"不显示窗口"的补丁，否则它拒绝运行（几十次启动会一直弹窗口）。说明在 `scripts/shots.spec.ts` 文件头。

@@ -23,7 +23,7 @@ const DEV_YTDLP = findYtDlpPath(undefined, process.env, ROOT)
  * 这一条跑绿，就说明"窗口 / IPC / SQLite / yt-dlp"这条地基是通的。
  */
 
-test('应用能启动并渲染播放页', async ({ window }) => {
+test('应用能启动并渲染播放页', { tag: '@smoke' }, async ({ window }) => {
   /*
     原来验的是播放页那个 <h1>影子跟读</h1>。v2-M5 第 2 步把它删了——
     页面标题的位置由顶栏左上角的品牌字接管，应用也改名叫 EchoMate。

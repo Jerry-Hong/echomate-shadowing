@@ -112,7 +112,7 @@ test.describe('字幕就绪就是跟读', () => {
     ).toBe('shadow-bar')
   })
 
-  test('刚加载完视频停着：状态说等你开始，按 Space 从第 1 句播起', async ({ window }) => {
+  test('刚加载完视频停着：状态说等你开始，按 Space 从第 1 句播起', { tag: '@smoke' }, async ({ window }) => {
     await open(window)
 
     await expect(bar(window)).toHaveAttribute('data-phase', 'waiting')
@@ -147,7 +147,7 @@ test.describe('字幕就绪就是跟读', () => {
 })
 
 test.describe('逐句暂停', () => {
-  test('播到当前句末尾会自动暂停，状态变成「轮到你了」', async ({ window }) => {
+  test('播到当前句末尾会自动暂停，状态变成「轮到你了」', { tag: '@smoke' }, async ({ window }) => {
     await open(window)
 
     const b = await bounds(window, 1)
@@ -212,7 +212,7 @@ test.describe('逐句暂停', () => {
     await expect(window.getByTestId('sentence').nth(1)).toHaveAttribute('data-active', 'true')
   })
 
-  test('按「继续」播下一句', async ({ window }) => {
+  test('按「继续」播下一句', { tag: '@smoke' }, async ({ window }) => {
     await open(window)
     await playToEndOf(window, 1)
 
@@ -274,7 +274,7 @@ test.describe('逐句暂停', () => {
 })
 
 test.describe('快捷键', () => {
-  test('Space = 继续', async ({ window }) => {
+  test('Space = 继续', { tag: '@smoke' }, async ({ window }) => {
     await open(window)
     await playToEndOf(window, 1)
 
@@ -286,7 +286,7 @@ test.describe('快捷键', () => {
     expect(await positionMs(window)).toBeGreaterThanOrEqual(next.start)
   })
 
-  test('↓ = 重复本句：回到本句开头重播，不推进', async ({ window }) => {
+  test('↓ = 重复本句：回到本句开头重播，不推进', { tag: '@smoke' }, async ({ window }) => {
     await open(window)
 
     const b = await bounds(window, 1)
@@ -309,7 +309,7 @@ test.describe('快捷键', () => {
     await expect.poll(() => positionMs(window)).toBeLessThan(b.start + 1200)
   })
 
-  test('← / → = 上一句 / 下一句：从那一句的开头播起', async ({ window }) => {
+  test('← / → = 上一句 / 下一句：从那一句的开头播起', { tag: '@smoke' }, async ({ window }) => {
     await open(window)
     await replaySentence(window, 3)
     await expect(bar(window)).toHaveAttribute('data-index', '3')

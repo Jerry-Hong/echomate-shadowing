@@ -306,7 +306,7 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
     await expect(window.getByTestId('shadow-sub')).toHaveText('照着刚才那句读一遍')
   })
 
-  test('听 → 开始录 → 结束录 → 回听 → 完成：每一步都要真的做出来', async ({ window, userDataDir }) => {
+  test('听 → 开始录 → 结束录 → 回听 → 完成：每一步都要真的做出来', { tag: '@smoke' }, async ({ window, userDataDir }) => {
     await enterGuide(window, 'granted')
     await window.getByTestId('shadow-continue').click()
     await finishFirstSentence(window)
@@ -438,7 +438,7 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
 test.describe('跳过', () => {
   test.use({ onboarded: false })
 
-  test('「跳过介绍」：直接进首屏，算走完；示例视频不留在「最近练过」里', async ({ window, userDataDir }) => {
+  test('「跳过介绍」：直接进首屏，算走完；示例视频不留在「最近练过」里', { tag: '@smoke' }, async ({ window, userDataDir }) => {
     await expect(window.getByTestId('onboarding-tool')).toHaveAttribute('data-state', 'ready')
     await window.getByTestId('onboarding-skip').click()
 
@@ -452,7 +452,7 @@ test.describe('跳过', () => {
     await expect(window.getByTestId('library-item')).toHaveCount(0)
   })
 
-  test('「跳过引导」：横幅收掉、界面放开，人留在这个视频上', async ({ window, userDataDir }) => {
+  test('「跳过引导」：横幅收掉、界面放开，人留在这个视频上', { tag: '@smoke' }, async ({ window, userDataDir }) => {
     await enterGuide(window, 'granted')
     await window.getByTestId('guide-skip').click()
 

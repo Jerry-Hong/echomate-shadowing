@@ -33,7 +33,7 @@ import {
 
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
-test('非法链接给出明确提示，人还留在首屏，不会进入播放视图', async ({ window }) => {
+test('非法链接给出明确提示，人还留在首屏，不会进入播放视图', { tag: '@smoke' }, async ({ window }) => {
   await fillUrl(window, 'https://vimeo.com/12345')
   await window.getByTestId('load-button').click()
 
@@ -53,7 +53,7 @@ test('链接为空时加载按钮不可点，但长相仍是墨色实底（设�
   await expect(window.getByTestId('load-button')).toBeEnabled()
 })
 
-test('粘贴链接后进入播放视图，播放器就绪并带着视频 id', async ({ window }) => {
+test('粘贴链接后进入播放视图，播放器就绪并带着视频 id', { tag: '@smoke' }, async ({ window }) => {
   await loadVideo(window, URL)
 
   await expect(window.locator('[data-testid="player-status"]')).toHaveAttribute(

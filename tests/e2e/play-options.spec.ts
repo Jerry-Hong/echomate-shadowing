@@ -281,7 +281,7 @@ test.describe('入口和浮层的长相', () => {
 })
 
 test.describe('打开和关闭', () => {
-  test('点外面、按 Esc、再点一次入口都能关；关掉后焦点回到入口', async ({ window }) => {
+  test('点外面、按 Esc、再点一次入口都能关；关掉后焦点回到入口', { tag: '@smoke' }, async ({ window }) => {
     await open(window)
     const focused = () => window.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')
 
@@ -575,7 +575,7 @@ test.describe('窗口大小', () => {
 })
 
 test.describe('单句循环 + 每句播完停下', () => {
-  test('句末照常停下；Space 把这一句再播一遍，→ 才去下一句', async ({ window }) => {
+  test('句末照常停下；Space 把这一句再播一遍，→ 才去下一句', { tag: '@smoke' }, async ({ window }) => {
     await open(window)
     await setPlayOption(window, 'opt-loop')
 

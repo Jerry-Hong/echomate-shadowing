@@ -62,7 +62,7 @@ test('顶栏里每个可点的东西都是 no-drag（否则它们点不动）', 
  * 两条都要：app-region 只是已知的一种挡路方式，顶栏改布局时
  * 还可能被别的东西盖住（z-index、浮层、透明的兜底层）。
  */
-test('顶栏里的导航、今日已练、报头、设置都点得动', async ({ window }) => {
+test('顶栏里的导航、今日已练、报头、设置都点得动', { tag: '@smoke' }, async ({ window }) => {
   await window.getByTestId('tab-vocab').click()
   await expect(window.getByTestId('tabs')).toHaveAttribute('data-active', 'vocab')
 

@@ -258,7 +258,7 @@ test.describe('设置是盖在当前页面上的浮层', () => {
     expect(geo.bg).toBe('rgb(255, 255, 255)')
   })
 
-  test('三种关法：关闭按钮、Esc、点遮罩；点面板里面不会关', async ({ window }) => {
+  test('三种关法：关闭按钮、Esc、点遮罩；点面板里面不会关', { tag: '@smoke' }, async ({ window }) => {
     const openIt = async () => {
       await window.getByTestId('settings-open').click()
       await expect(panel(window)).toBeVisible()

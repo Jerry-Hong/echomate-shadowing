@@ -70,7 +70,7 @@ async function resize(page: Page, app: ElectronApplication, width: number, heigh
 }
 
 test.describe('首屏的三块', () => {
-  test('一打开就是首屏：大标题、说明、链接输入框和「加载」，光标已经在输入框里', async ({
+  test('一打开就是首屏：大标题、说明、链接输入框和「加载」，光标已经在输入框里', { tag: '@smoke' }, async ({
     window,
   }) => {
     await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
@@ -159,7 +159,7 @@ test.describe('最近练过', () => {
     await expect(window.getByTestId('library-item')).toHaveCount(0)
   })
 
-  test('加载过的视频出现在列表里，标题和时长都真的显示出来', async ({ window }) => {
+  test('加载过的视频出现在列表里，标题和时长都真的显示出来', { tag: '@smoke' }, async ({ window }) => {
     await loadFromUrlBar(window, URL_A)
     await goHome(window)
 

@@ -67,7 +67,7 @@ async function openReview(page: Page) {
 }
 
 test.describe('生词本', () => {
-  test('收藏过的词条列在生词本里，展开能看回整张卡片', async ({ window, userDataDir }) => {
+  test('收藏过的词条列在生词本里，展开能看回整张卡片', { tag: '@smoke' }, async ({ window, userDataDir }) => {
     const term = await saveWord(window)
     await openVocab(window)
 
@@ -364,7 +364,7 @@ test.describe('生词本', () => {
    * ⚠️ 这一条依赖 App.tsx 把 `onReview` 接到切标签页上
    * （`<VocabPage … onReview={() => setTab('review')} />`）。
    */
-  test('点「开始复习」切到复习页，第一张卡已经摆好', async ({ window }) => {
+  test('点「开始复习」切到复习页，第一张卡已经摆好', { tag: '@smoke' }, async ({ window }) => {
     const term = await saveWord(window)
     await openVocab(window)
 

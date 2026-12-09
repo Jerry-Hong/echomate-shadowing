@@ -182,7 +182,7 @@ test.describe('查词', () => {
    * 那一版的文案是诚实的，现在还那么写就反过来骗人了。界面那一侧
    * 在 explain-card.spec 的「随收藏存入」一组里钉着。）
    */
-  test('收藏存下词典部分 + 跑完的那篇讲解，讲解也还在自己的缓存里', async ({
+  test('收藏存下词典部分 + 跑完的那篇讲解，讲解也还在自己的缓存里', { tag: '@smoke' }, async ({
     window,
     userDataDir,
   }) => {
@@ -421,7 +421,7 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
     )
   }
 
-  test('单击一个词：直接出卡片，没有中间那一步；被点的词蓝底白字', async ({ window }) => {
+  test('单击一个词：直接出卡片，没有中间那一步；被点的词蓝底白字', { tag: '@smoke' }, async ({ window }) => {
     await loadTranscript(window)
     await expect(window.getByTestId('lookup-card')).toHaveCount(0)
 
@@ -1031,7 +1031,7 @@ test.describe('查词 · 没配供应商时', () => {
 test.describe('查词 · 词典优先', () => {
   test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE, fakeDict: null })
 
-  test('划词立刻出词典释义，不需要点任何 AI 按钮', async ({ window }) => {
+  test('划词立刻出词典释义，不需要点任何 AI 按钮', { tag: '@smoke' }, async ({ window }) => {
     await loadTranscript(window)
 
     await selectText(window, 'college')

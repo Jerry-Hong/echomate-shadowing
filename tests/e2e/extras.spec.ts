@@ -91,7 +91,7 @@ test.describe('启动加载画面', () => {
   test.describe('正常启动', () => {
     test.use({ splash: 'on' })
 
-    test('每次启动都显示；应用就绪就消失，远不到 3 秒', async ({ window }) => {
+    test('每次启动都显示；应用就绪就消失，远不到 3 秒', { tag: '@smoke' }, async ({ window }) => {
       await recordSplash(window)
       await expect(window.getByTestId('splash')).toHaveCount(0, { timeout: 5000 })
 

@@ -95,7 +95,7 @@ test('菜单栏是中文的五个菜单，设置… 绑在 ⌘, 上；开发版�
   expect(accel).toBe('CommandOrControl+,')
 })
 
-test('设置…：打开设置浮层；已经开着时再点一次，还是那一个，不关也不多开', async ({ app, window }) => {
+test('设置…：打开设置浮层；已经开着时再点一次，还是那一个，不关也不多开', { tag: '@smoke' }, async ({ app, window }) => {
   await expect(settingsPanel(window)).toHaveCount(0)
   await clickMenu(app, 'settings')
   await expect(settingsPanel(window)).toBeVisible()
