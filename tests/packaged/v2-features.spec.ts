@@ -22,8 +22,7 @@ import { expect, launchPackaged, loadVideo, readDb, test, waitReady } from './fi
  * 不复制 `.db` 文件出去读。库是 WAL 模式（`db.ts` 的 `journal_mode = WAL`），
  * 只复制主库文件会漏掉还在 WAL 里、尚未 checkpoint 的那部分，
  * 表现是"刚写的数据查不到"——2026-10-22 核对真机数据时正是在这上面绕了一圈
- * （TDD §11g）。只读连接能看见运行中进程已提交的事务，当年 `vad.spec` 那条
- * 「自动跟读的设置在打包版里存得住」一直这么读、一直是绿的。
+ * （TDD §11g）。只读连接能看见运行中进程已提交的事务。
  */
 
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'

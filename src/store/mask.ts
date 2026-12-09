@@ -57,7 +57,7 @@ export const useMaskStore = create<MaskState>((set, get) => ({
   },
 
   /**
-   * 先落库再改 state，和 setAutoShadow 一致：反过来的话界面变了、
+   * 先落库再改 state：反过来的话界面变了、
    * 库里没存上，下次启动又回到旧值，而用户明明看见它变过。
    */
   async setMode(mode) {

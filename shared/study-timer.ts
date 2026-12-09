@@ -4,7 +4,7 @@ import type { StudyDayEntry } from './types'
 /**
  * 学习计时器的累加状态机（v2-M3 §5.1 / §5.2）。
  *
- * **纯函数，时间全从事件参数进来**，理由同 shared/shadow-vad.ts：
+ * **纯函数，时间全从事件参数进来**：
  * 这样"睡一夜算不算"、"跨 0 点怎么分"这类判断全都能在 node 里拿假时钟跑完，
  * 不需要真的等一夜、也不需要真的跨一次 0 点。
  *
@@ -231,7 +231,7 @@ function finish(
 
 /**
  * @param goalMs 今日目标毫秒数，0 = 不设目标。由调用方从 settings 读来、
- *   已经过 sanitizeStudyGoalMs 清洗（和 shadow-vad 把 config 传进来同一个路子）。
+ *   已经过 sanitizeStudyGoalMs 清洗（配置由调用方传进来，这里不自己去读）。
  */
 export function stepStudyTimer(
   state: StudyTimerState,

@@ -308,7 +308,7 @@ const api = {
    * v2-M4 跟读录音（§6.4）。五条都**只读写本地文件和库，一次网络都不打**。
    *
    * 录音的两个**配置**（开关、空间上限）不在这里——它们挂在已有的
-   * `shadow:getConfig/setConfig` 上（和 vad / mask 一样）。这五条管的是
+   * `shadow:getConfig/setConfig` 上（和 mask 一样）。这五条管的是
    * **数据**：按视频按句子走，而且背着几十 KB 的音频。
    *
    * ⚠️ `saveRecording` 返回**判别联合**，失败必须看 `ok`（见 RecordingSaveResponse）：

@@ -2,7 +2,7 @@
 
 > **English intro** — EchoMate is a macOS desktop app for practicing English by *shadowing* real YouTube videos.
 > Paste a video link, and EchoMate fetches the captions, splits them into natural speaking units, and pauses after
-> each one so you can repeat it out loud (or listen for your voice and continue automatically).
+> each one so you can repeat it out loud; press a key to record yourself and compare with the original.
 > Tap any word for an offline English–Chinese dictionary entry, ask your own AI provider for an in-depth explanation,
 > save words to a vocabulary book and review them with spaced repetition.
 > Everything stays on your Mac: no account, no server; AI features use your own API key (BYOK).
@@ -19,11 +19,10 @@ EchoMate 是一个用 YouTube 视频练英语「影子跟读」（shadowing）�
 ## 功能
 
 - **影子跟读**：按自然停顿把字幕切成跟读单元，播到句末自动暂停；可以重复当前句、继续下一句。
-- **自动跟读**（可选）：本机语音检测（VAD）听到你读完，自动播下一句。
-- **跟读录音**：每读一句录一条，可以回听「原声 → 我的」，也可以重录。
+- **跟读录音**：轮到你时按回车开始录、再按一次结束（不会自动开始或停止），可以回听「原声 → 我的」，也可以重录。
 - **字幕遮盖**：不遮盖 / 始终遮盖 / 边听边揭，练听力时用。
 - **离线词典**：划词先查内置的英汉词典（60,916 个词条），马上出中文释义和音标，**不联网、不花钱、不需要 API key**；认得出变形（`stories` → `story`、`went` → `go`）。也可以在搜索框里查字幕里没有的词。
-- **发音**：用系统自带的离线语音朗读单词和整句；跟读时点发音，朗读期间暂停收音。
+- **发音**：用系统自带的离线语音朗读单词和整句。
 - **AI 解词**（需要 API key）：按需生成、边写边显示，讲意思、场景、搭配、易混词和「它在这个视频里是什么意思」；同一个词第二次直接用本机缓存，不再花钱。可以在设置里写一段「关于我」，让例子更贴近你的生活。
 - **生词本与复习**：收藏时词典释义和 AI 讲解一起存下；按 SM-2 间隔重复复习，复习时不调用 AI、离线可用。
 - **学习计时与打卡**：今日目标、近 30 天打卡日历、总累计。
@@ -147,7 +146,7 @@ npm run dist         # 打包出 dmg（在 dist/ 里）
 ## 许可证与第三方
 
 - 本项目以 [MIT 许可证](LICENSE) 发布，Copyright (c) 2026 Xixi Yan。
-- 用到的第三方组件（Electron、React、ECDICT 离线词典、Silero VAD、onnxruntime-web、yt-dlp 等）及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 用到的第三方组件（Electron、React、ECDICT 离线词典、yt-dlp 等）及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 致谢
 

@@ -4,7 +4,7 @@ import type { MaskConfig, MaskMode } from './types'
  * 字幕遮盖的设置（v2-M2 §4B.1）——默认值、可选项、清洗。
  *
  * 主进程（落库时钳制）和渲染进程（控件选项）共用这一份，
- * 理由同 shadow-config / vad-config：两边各写一套的话，
+ * 理由同 shadow-config：两边各写一套的话，
  * 界面上选了 50%、库里存的是别的值，谁都发现不了。
  */
 

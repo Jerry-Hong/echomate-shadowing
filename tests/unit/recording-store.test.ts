@@ -8,7 +8,7 @@ import type { RecordingInput, RecordingUsage } from '@shared/types'
  *
  * 这一层拿**假通道**在 node 里跑：没有麦克风、没有 Electron，验的是
  * "片段按什么规则攒、什么时候清、编出来的 WAV 里到底是什么"。
- * 真实音频从哪儿来由 tests/dev 那一层验（真实 Silero + 注入的真实语音），
+ * 真实音频从哪儿来由 tests/e2e/recording.spec.ts 验（合成的麦克风音频流走完整条真实路径），
  * 文件和索引由 tests/unit/recordings.test.ts 验。
  */
 

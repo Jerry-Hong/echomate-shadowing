@@ -8,10 +8,6 @@
   颜色一律用 index.css 顶上的变量。
 
   设置浮层本身（遮罩、面板、头部）和「今日已练」浮层在 settings.css。
-
-  index.css 里还留着这几样的旧规则（.study-btn / .study-readout / .study-goal-pop /
-  .checkin-pop / .study-reminder / .settings / .settings-layer …），对应的元素已经不存在，
-  那些规则不再命中任何东西。
 */
 
 /* ---- 报头 ---- */

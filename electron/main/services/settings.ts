@@ -32,7 +32,7 @@ const KEYS = {
   reviewDailyLimit: 'review.dailyLimit',
   shadowPauseMs: 'shadow.pauseMs',
   // v2-M2 字幕遮盖。同样不新增表、不新增 channel。
-  // **种子不在这里**：每次选择都重新生成，存下来就不叫"重新洗牌"了（§4B.2）
+  // 只有模式和比例两项：v2.2 起遮的是固定的难词，没有随机种子（见 shared/mask.ts）
   maskMode: 'shadow.mask.mode',
   maskRatio: 'shadow.mask.ratio',
   // v2-M3 学习计时器的今日目标。0 / 没存过 = 不设目标（§5.4）。
@@ -207,9 +207,9 @@ export function writeMaskConfig(db: Db, patch: Partial<MaskConfig>): MaskConfig 
 /**
  * 今日目标（毫秒）。0 = 不设目标。
  *
- * 和遮盖、VAD 一样**单独一组读写**，而且**不挂在 `shadow:getConfig` 上**
+ * 和遮盖一样**单独一组读写**，而且**不挂在 `shadow:getConfig` 上**
  * （§5.4）：计时器在 tab 栏所有页面都显示，不该为了读一个目标值
- * 去取一整份跟读配置；反过来，改一下目标也不该顺手落断句和 VAD 的键。
+ * 去取一整份跟读配置；反过来，改一下目标也不该顺手落断句的键。
  */
 export function readStudyGoalMs(db: Db): number {
   return sanitizeStudyGoalMs(get(db, KEYS.studyGoalMs))

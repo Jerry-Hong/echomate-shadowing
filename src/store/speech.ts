@@ -96,7 +96,7 @@ export const useSpeechStore = create<SpeechState>((set, get) => {
 
       return () => {
         synth.removeEventListener('voiceschanged', refresh)
-        // 卸载时必须把麦放回去，否则自动跟读静默失效
+        // 卸载时把正在念的停下
         speaker?.cancel()
         speaker = null
       }
