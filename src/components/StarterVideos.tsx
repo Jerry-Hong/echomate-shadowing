@@ -15,7 +15,6 @@ import { Icon } from './Icon'
  *   · 网络闸开着（离线测试，`window.api.noNetwork`）→ 压根不渲染 `<img>`，
  *     一个外网请求都不发。
  */
-
 function StarterCard({ video, onOpen }: { video: StarterVideo; onOpen: (url: string) => void }) {
   const [broken, setBroken] = useState(false)
   const showImage = !window.api.noNetwork && !broken

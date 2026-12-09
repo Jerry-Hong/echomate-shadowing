@@ -15,14 +15,8 @@ const RATE_OPTIONS = PLAY_RATES.map((rate) => ({
 
 /** 浮层和入口之间的缝（像素）。和 play.css 里 `.ep-popt` 的 8px 是同一个数 */
 const GAP = 8
-/** 浮层离左栏上下边缘至少留这么多（像素） */
+/** 浮层离左栏下边缘至少留这么多（像素） */
 const EDGE = 12
-
-/** 浮层朝哪边开、最高多高 */
-interface Placement {
-  side: 'below' | 'above'
-  maxHeight: number
-}
 
 /**
  * 「播放选项」（设计稿 PopPlay）：跟读控制状态行最右边的入口 + 点开的小浮层。
@@ -81,29 +75,19 @@ function PlayOptionsPopover({
   useModalFocus(true, ref, triggerRef)
 
   /*
-    朝哪边开要量了才知道。设计稿画的是从入口下方弹出，但跟读控制贴着窗口底部，
-    视频又会把多出来的高度全拿走——入口下面通常只剩两百来像素，装不下三组。
-    所以：下面装得下就朝下；装不下就朝上开（盖在视频的右下角上，入口上面总是够高）；
-    两边都装不下时挑高的那一边，在浮层自己里面滚。
-    上下的边界是左栏（它自己带滚动，伸出去会被裁掉或者撑出滚动条）。
+    照设计稿从入口下方弹出，不朝上翻（朝上会盖住视频右下角）。
+    跟读控制贴着窗口底部，入口下面常常装不下三组——能给多高要量了才知道，
+    装不下的在浮层自己里面滚。下边界是左栏（它自己带滚动，伸出去会撑出滚动条）。
   */
-  const [placement, setPlacement] = useState<Placement | null>(null)
+  const [maxHeight, setMaxHeight] = useState<number | null>(null)
   useLayoutEffect(() => {
     const measure = () => {
       const el = ref.current
       const trigger = triggerRef.current
       if (!el || !trigger) return
-      const t = trigger.getBoundingClientRect()
       const column = el.closest('.ep-play-main')?.getBoundingClientRect()
-      const top = Math.max(0, column?.top ?? 0)
       const bottom = Math.min(window.innerHeight, column?.bottom ?? window.innerHeight)
-      const below = Math.floor(bottom - t.bottom - GAP - EDGE)
-      const above = Math.floor(t.top - top - GAP - EDGE)
-      // scrollHeight 是内容的自然高度（不受 max-height 影响），再加上下两条边框
-      const need = el.scrollHeight + 2
-      const side = need <= below || below >= above ? 'below' : 'above'
-      const maxHeight = side === 'below' ? below : above
-      setPlacement((prev) => (prev?.side === side && prev.maxHeight === maxHeight ? prev : { side, maxHeight }))
+      setMaxHeight(Math.floor(bottom - trigger.getBoundingClientRect().bottom - GAP - EDGE))
     }
     measure()
     window.addEventListener('resize', measure)
@@ -117,8 +101,7 @@ function PlayOptionsPopover({
       role="dialog"
       aria-label="播放选项"
       data-testid="play-options"
-      data-side={placement?.side ?? 'below'}
-      style={placement ? { maxHeight: `${placement.maxHeight}px` } : undefined}
+      style={maxHeight !== null ? { maxHeight: `${maxHeight}px` } : undefined}
     >
       <div className="ep-options-row">
         <label htmlFor="opt-loop" className="ep-options-row-title">

@@ -765,7 +765,7 @@
 /*
   「播放选项」（设计稿 PopPlay）：入口在状态行最右、进度的右边；点开是一个小浮层。
   浮层的边框、内边距、分段选择、每组之间的细线和「遮盖选项」是同一套（.ep-options，见 mask.css），
-  这里只管它自己的那几样：挂在哪、多宽、第一组上面不要线、小号开关。
+  这里只管它自己的那几样：挂在哪、多宽、第一组上面不要线。
 */
 
 /* 进度 + 入口是一组。换行时整组靠右（margin-left: auto），不会掉到下一行的最左 */
@@ -797,12 +797,6 @@
   max-height: calc(100vh - 24px);
   font-size: 14px;
   font-weight: 400;
-}
-
-/* 入口下面装不下时朝上开：底边贴着入口上方（朝哪边由组件量了再定） */
-.ep-options.ep-popt[data-side='above'] {
-  top: auto;
-  bottom: calc(100% + 8px);
 }
 
 /* 标签点了也能拨开关 */
@@ -1018,11 +1012,6 @@
 .ep-home > .selfcheck {
   margin: 0;
   padding-top: 12px;
-}
-
-/* index.css 里曾用伪元素给「继续」缀一个"空格"；现在键位是按钮里真的那个小方框 */
-[data-testid='shadow-continue']::after {
-  content: none;
 }
 
 /* ───────────────────────── 查词（Lookup） ───────────────────────── */

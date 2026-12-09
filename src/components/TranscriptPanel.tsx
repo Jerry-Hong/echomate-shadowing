@@ -711,7 +711,6 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
             ref={optionsTrigger}
             className="ep-link"
             data-testid="mask-options"
-            data-open={optionsOpen}
             aria-haspopup="dialog"
             aria-expanded={optionsOpen}
             onClick={() => togglePopover('mask')}

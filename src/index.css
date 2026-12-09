@@ -1937,16 +1937,3 @@ input[type='range'] {
   border-bottom: none;
 }
 
-/* 「继续」上直接写出快捷键。用伪元素画，按钮自己的文字（和读它的用例）不变 */
-[data-testid='shadow-continue']::after {
-  content: '空格';
-  margin-left: 10px;
-  padding: 0 6px;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 16px;
-  opacity: 0.75;
-  vertical-align: 1px;
-}

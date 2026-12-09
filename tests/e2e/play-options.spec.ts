@@ -198,15 +198,11 @@ test.describe('入口和浮层的长相', () => {
     await expect(pop.getByRole('switch', { name: '每句播完停下' })).toBeVisible()
     await expect(pop.getByRole('group', { name: '播放速度' })).toBeVisible()
 
-    // 位置：贴着入口（隔 8px），右边对齐；宽 340～380；整个在窗口里。朝哪边开见「窗口大小」那一组
+    // 位置：从入口下方弹出（隔 8px），右边对齐；宽 340～380；整个在窗口里。装不下怎么办见「窗口大小」那一组
     const entry = (await toggle(window).boundingBox())!
     const box = (await pop.boundingBox())!
     const vw = await window.evaluate(() => [globalThis.innerWidth, globalThis.innerHeight])
-    const gap =
-      (await pop.getAttribute('data-side')) === 'below'
-        ? box.y - (entry.y + entry.height)
-        : entry.y - (box.y + box.height)
-    expect(Math.round(gap)).toBe(8)
+    expect(Math.round(box.y - (entry.y + entry.height))).toBe(8)
     expect(Math.abs(box.x + box.width - (entry.x + entry.width))).toBeLessThanOrEqual(1)
     expect(box.width).toBeGreaterThanOrEqual(340)
     expect(box.width).toBeLessThanOrEqual(380)
@@ -403,6 +399,51 @@ test.describe('打开和关闭', () => {
   })
 })
 
+/**
+ * 浮层开着时点视频：浮层收起，**之后快捷键照常能用**。
+ *
+ * 出过的毛病：浮层关掉时把焦点还给入口按钮，可这时键盘焦点已经在视频的 iframe 里了——
+ * 外层的 activeElement 变成了按钮，播放页认不出"焦点在 iframe 里"，就不再把它要回来，
+ * 之后按什么都没反应，直到用鼠标点一下页面。两个浮层用的是同一套，都要验。
+ */
+test.describe('浮层开着时点视频', () => {
+  /** 键盘焦点还在不在视频的 iframe 里（外层的 activeElement 说了不算，要问 iframe 自己） */
+  const frameHasFocus = (w: Page) =>
+    w
+      .getByTestId('fake-player-frame')
+      .evaluate((el) => (el as HTMLIFrameElement).contentDocument?.hasFocus() ?? false)
+
+  for (const [name, entry, popover] of [
+    ['播放选项', 'play-options-toggle', 'play-options'],
+    ['遮盖选项', 'mask-options', 'transcript-info'],
+  ] as const) {
+    test(`「${name}」开着时点视频：浮层收起，焦点要得回来，Space 和 ↓ 照常`, async ({ window }) => {
+      await open(window)
+      await playToEndOf(window, 1)
+
+      await window.getByTestId(entry).click()
+      await expect(window.getByTestId(popover)).toBeVisible()
+      await window.getByTestId('fake-player-frame').click()
+      await expect(window.getByTestId(popover)).toHaveCount(0)
+
+      // 焦点回到了外层页面：不在 iframe 里，外层的 activeElement 也不是那个 iframe
+      await expect.poll(() => frameHasFocus(window), { message: '键盘焦点一直留在视频的 iframe 里' }).toBe(false)
+      await expect.poll(() => window.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME')
+
+      // ↓ 重播这一句：还是第 2 句，在播
+      await window.keyboard.press('ArrowDown')
+      await expect(bar(window)).toHaveAttribute('data-index', '1')
+      await expect(bar(window)).toHaveAttribute('data-paused', 'false')
+
+      // 播回句末停下，Space 去下一句
+      await playToEndOf(window, 1)
+      await window.keyboard.press('Space')
+      await expect(bar(window)).toHaveAttribute('data-index', '2')
+      await expect(playing(window)).toBeVisible()
+    })
+  }
+})
+
 test.describe('窗口大小', () => {
   const resize = async (app: ElectronApplication, w: Page, width: number, height: number) => {
     await app.evaluate(({ BrowserWindow }, [cw, ch]) => {
@@ -419,14 +460,13 @@ test.describe('窗口大小', () => {
       const main = document.querySelector('[data-testid="play-main"]') as HTMLElement
       const m = main.getBoundingClientRect()
       return {
-        side: el.getAttribute('data-side'),
         left: r.left,
         right: r.right,
         top: r.top,
         bottom: r.bottom,
         entryTop: t.top,
         entryBottom: t.bottom,
-        mainTop: m.top,
+        mainBottom: m.bottom,
         vw: innerWidth,
         vh: innerHeight,
         scrolls: el.scrollHeight > el.clientHeight,
@@ -436,41 +476,40 @@ test.describe('窗口大小', () => {
     })
 
   /**
-   * 设计稿画的是从入口下方弹出。但跟读控制贴着窗口底部、视频把多出来的高度全拿走，
-   * 入口下面装不下三组——这时朝上开（盖在视频右下角），而不是只露出一截让人去滚。
+   * 照设计稿从入口下方弹出，不朝上翻去盖视频。跟读控制贴着窗口底部，
+   * 入口下面装不下三组：浮层不伸出左栏和窗口，装不下的在它自己里面滚。
    */
   for (const [width, height] of [
     [1440, 960],
     [1100, 700],
   ] as const) {
-    test(`${width}×${height}：下面装不下，朝上开；整个在窗口里，不用滚，也不撑出滚动条`, async ({ window, app }) => {
+    test(`${width}×${height}：朝下开，不伸出窗口，不撑出滚动条；装不下的在浮层里滚得到`, async ({ window, app }) => {
       await resize(app, window, width, height)
       await open(window)
       await openPlayOptions(window)
 
       const m = await measure(window)
-      expect(m.side).toBe('above')
-      expect(Math.round(m.entryTop - m.bottom)).toBe(8)
+      expect(Math.round(m.top - m.entryBottom)).toBe(8)
       expect(m.left).toBeGreaterThanOrEqual(0)
       expect(m.right).toBeLessThanOrEqual(m.vw)
-      // 不伸到左栏外面去（上面是顶栏）
-      expect(m.top).toBeGreaterThanOrEqual(m.mainTop)
       expect(m.bottom).toBeLessThanOrEqual(m.vh)
-      expect(m.scrolls, '浮层里出现了滚动条').toBe(false)
+      expect(m.bottom).toBeLessThanOrEqual(m.mainBottom)
+      expect(m.scrolls, '这个尺寸下浮层本来就装得下，用例没验到滚动').toBe(true)
       expect(m.mainOverflow, '浮层把左栏撑出了滚动条').toBeLessThanOrEqual(0)
       expect(m.docOverflow).toBeLessThanOrEqual(0)
 
-      // 盖在视频上也点得动：三组的控件都在可视区里
-      for (const id of ['opt-loop', 'opt-pause', 'opt-rate-1.25']) {
-        await expect(window.getByTestId(id)).toBeInViewport({ ratio: 1 })
-      }
+      // 第一组一打开就看得到
+      await expect(window.getByTestId('opt-loop')).toBeInViewport({ ratio: 1 })
+      // 最下面那一组（速度）滚得到、点得动，点完浮层还开着
+      await options(window).evaluate((el) => el.scrollTo(0, el.scrollHeight))
+      await expect(window.getByTestId('opt-rate-1.25')).toBeInViewport({ ratio: 1 })
       await window.getByTestId('opt-rate-1.25').click()
       await expect(player(window)).toHaveAttribute('data-rate', '1.25')
       await expect(options(window)).toBeVisible()
     })
   }
 
-  test('入口下面装得下时朝下开（设计稿的画法）', async ({ window, app }) => {
+  test('入口下面装得下时：整个露出来，不用滚', async ({ window, app }) => {
     await resize(app, window, 1440, 960)
     await open(window)
     // 真实布局里视频总是把高度占满。这里把它压矮，腾出入口下面的地方
@@ -483,33 +522,13 @@ test.describe('窗口大小', () => {
     await openPlayOptions(window)
 
     const m = await measure(window)
-    expect(m.side).toBe('below')
     expect(Math.round(m.top - m.entryBottom)).toBe(8)
     expect(m.bottom).toBeLessThanOrEqual(m.vh)
     expect(m.scrolls).toBe(false)
     expect(m.mainOverflow).toBeLessThanOrEqual(0)
-  })
-
-  test('上下都装不下时：挑高的那一边，不伸出去，装不下的在浮层里滚', async ({ window, app }) => {
-    await resize(app, window, 1100, 700)
-    await open(window)
-    // 真实窗口有最小高度，到不了这一步。把左栏压矮来模拟：视频只剩最矮的 160px
-    await window.getByTestId('play-main').evaluate((el) => {
-      const s = (el as HTMLElement).style
-      s.flex = 'none'
-      s.height = '420px'
-    })
-    await openPlayOptions(window)
-
-    const m = await measure(window)
-    expect(m.scrolls, '这个高度下浮层本来就装得下，用例没验到东西').toBe(true)
-    expect(m.top).toBeGreaterThanOrEqual(m.mainTop)
-    expect(m.bottom).toBeLessThanOrEqual(m.vh)
-    // 最下面那一组（速度）滚得到、点得动
-    await options(window).evaluate((el) => el.scrollTo(0, el.scrollHeight))
-    await expect(window.getByTestId('opt-rate-1.25')).toBeInViewport({ ratio: 1 })
-    await window.getByTestId('opt-rate-1.25').click()
-    await expect(player(window)).toHaveAttribute('data-rate', '1.25')
+    for (const id of ['opt-loop', 'opt-pause', 'opt-rate-1.25']) {
+      await expect(window.getByTestId(id)).toBeInViewport({ ratio: 1 })
+    }
   })
 
   /**
