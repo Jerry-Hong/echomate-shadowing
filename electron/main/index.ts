@@ -21,6 +21,7 @@ import { flushStudy, registerStudyLifecycle, type StudyLifecycle } from './servi
 import { LlmAccess } from './services/llm/access'
 import { safeStorageCipher } from './services/safe-storage'
 import { serveRenderer, type RendererServer } from './services/renderer-server'
+import { registerExtrasIpc } from './ipc/extras'
 import { ytDlpVersion } from './services/ytdlp'
 import { createYtDlpProvisioner } from './services/ytdlp-provision'
 import { createCaptionsSource } from './services/captions-source'
@@ -83,8 +84,10 @@ function registerIpc(): { dictService: DictService } {
   registerStudyIpc(() => db)
   // v2-M4 跟读录音。文件写在 userData 下的 recordings/，同样一次网络都不打（§6.4）
   registerRecordingIpc(() => db, app.getPath('userData'))
-  // 首次启动引导：记"走完了"、以及麦克风被拒时打开系统设置的那一页
+  // 首次启动引导：记"走完了"
   registerOnboardingIpc(() => db)
+  // 用到时才出现的提示看过没有；没有麦克风权限时的「打开系统设置」
+  registerExtrasIpc(() => db)
 
   ipcMain.handle('app:ping', () => 'pong')
 
@@ -256,6 +259,13 @@ function createWindow(): void {
           所以和上面几条一样走旗标（同步），不另开一条要等的 IPC。
         */
         ...(onboardingPending(db) ? ['--shadow-first-run'] : []),
+        /*
+          启动加载画面的测试缝（见 src/components/Splash.tsx）：
+          `SHADOW_SPLASH=0` 不显示（四百多条用例不该每条都先等它淡出），
+          `SHADOW_SPLASH=stall` 让"就绪"永远不来（验 3 秒上限）。正常启动两个都没有。
+        */
+        ...(process.env.SHADOW_SPLASH === '0' ? ['--shadow-splash=off'] : []),
+        ...(process.env.SHADOW_SPLASH === 'stall' ? ['--shadow-splash=stall'] : []),
       ],
     },
   })

@@ -5,7 +5,7 @@ import {
   reachedUnitEnd,
   shouldPauseForUnit,
 } from '@shared/shadow'
-import { MIC_LOST_MESSAGE, micFailureMessage } from '@shared/mic'
+import { MIC_LOST_MESSAGE, type MicFailureKind } from '@shared/mic'
 import { DEFAULT_RECORD_CONFIG, isRecordFull, sanitizeRecordConfig } from '@shared/record-config'
 import { DEFAULT_SHADOW_CONFIG, shadowSignature } from '@shared/shadow-config'
 import type { RecordConfig, ShadowUnit } from '@shared/types'
@@ -148,7 +148,7 @@ interface PlayerState {
   /** 录音的状态，以及录的是哪一句、从什么时候开始（界面据此显示「正在录 0:03」） */
   rec: { phase: RecPhase; unit: number; startedAt: number }
   /** 麦克风没拿到的原因（给用户看的整句话）。null = 没出过事。下一次开始录音或换句时清掉 */
-  micError: string | null
+  micError: MicFailureKind | null
   /**
    * 当前这份断句参数的指纹（`shadowSignature`）。
    *
@@ -729,8 +729,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
        * 空间满了就不开麦（§6.7）：录了也存不下（主进程会拒），
        * 而麦克风开着、界面写着「正在录」——用户只会以为录上了。
        * 判据和主进程是同一个 `isRecordFull`。
+       *
+       * 但不能一声不响：记一下"撞上了"，跟读控制里会说这一句没有录上、怎么腾空间。
        */
-      if (isRecordFull(useRecordingStore.getState().usage)) return
+      if (isRecordFull(useRecordingStore.getState().usage)) {
+        useRecordingStore.getState().hitFull()
+        return
+      }
 
       // 回听正响着的话先停：不然录进去的是自己上一遍的录音（或者原声）
       const r = s.review
@@ -750,7 +755,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (epoch !== micEpoch) return
         const failure = classifyMicError(e)
         console.warn('[record] 开不了麦：', failure.detail)
-        set({ rec: IDLE_REC, micError: micFailureMessage(failure.kind) })
+        set({ rec: IDLE_REC, micError: failure.kind })
         return
       }
 

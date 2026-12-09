@@ -12,6 +12,8 @@ import './styles/settings.css'
 import './styles/keychain.css'
 // 首次启动引导：介绍那几屏，以及上手时长在跟读控制里的横幅
 import './styles/onboard.css'
+// 启动加载画面、用到时才出现的提示、出错和提醒
+import './styles/extras.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { maskedWordIndices, splitWords } from '@shared/mask'
 import { hasOwnPunctuation } from '@shared/punctuation-rule'
+import { StatusNote } from './StatusNote'
+import { Tip } from './Tip'
 import { findActiveUnitIndex } from '@shared/transcript'
 import { CaptionsProgress } from './CaptionsProgress'
 import { KeychainNotice } from './KeychainNotice'
@@ -694,6 +696,9 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
     playUnit(index)
   }
 
+  /** 自动字幕、没补上标点、自己也不带标点：断句只能按停顿切 */
+  const unpunctuated = !punctuated && !ownPunctuation
+
   /** 第 i 句里要画成蓝底的那一段：正在拖的优先，其次是正开着卡片的那个词 */
   const markOf = (i: number) =>
     dragSpan?.unit === i ? dragSpan : hitSpan && lookupIndex === i ? hitSpan : null
@@ -767,35 +772,52 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
         用户会以为句子本来就该这么切。现在先说后果，再给两个出路。
 
         补标点失败的具体原因（没配 key / key 被拒）接在后面：它是**可用降级**，
-        不是错误，字幕还在、跟读照常，所以长得像一条说明而不是红色警告。
+        不是错误，字幕还在、跟读照常，所以是黄色的提醒而不是红色（设计稿 Errors）。
       */}
       {source === 'auto' && (
-        <div className="ep-auto-note" data-testid="auto-caption-note" role="note">
-          <p>
-            这个视频只有自动字幕{!punctuated && !ownPunctuation ? '，而且没有标点' : ''}
-            ，句子可能切得不准。
-            <button type="button" className="ep-link" data-testid="auto-caption-change" onClick={onChangeVideo}>
-              换一个有人工字幕的视频
-            </button>
-            {/* 等着钥匙串说明的那一刻 AI 服务是配好了的，不该再叫人去配置 */}
-            {!punctuated && !ownPunctuation && !needsKeychain && (
-              <>
-                ，或者
-                <button type="button" className="ep-link" data-testid="auto-caption-settings" onClick={openSettings}>
-                  去设置配置 AI 服务
+        <StatusNote
+          tone="warn"
+          role="note"
+          testId="auto-caption-note"
+          title="这个视频只有自动字幕，句子可能切得不准"
+          actions={
+            <>
+              <button
+                type="button"
+                className="ep-btn ex-note-btn"
+                data-testid="auto-caption-change"
+                onClick={onChangeVideo}
+              >
+                换一个视频
+              </button>
+              {/* 等着钥匙串说明的那一刻 AI 服务是配好了的，不该再叫人去配置 */}
+              {unpunctuated && !needsKeychain && (
+                <button
+                  type="button"
+                  className="ep-btn ex-note-btn"
+                  data-testid="auto-caption-settings"
+                  onClick={openSettings}
+                >
+                  去设置配置 AI
                 </button>
-                后在「遮盖选项」里补标点
-              </>
-            )}
-            。
-          </p>
+              )}
+            </>
+          }
+        >
+          {unpunctuated
+            ? needsKeychain
+              ? '自动字幕没有标点。想切得准，可以换一个有人工字幕的视频。'
+              : '自动字幕没有标点。想切得准，可以换一个有人工字幕的视频，或者配置 AI 来补标点。'
+            : punctuated
+              ? '标点是 AI 补上的，个别句子仍然可能切错。想切得准，可以换一个有人工字幕的视频。'
+              : '想切得准，可以换一个有人工字幕的视频。'}
           {punctuationError && !needsKeychain && (
-            <p className="ep-small" data-testid="punctuation-note">
+            <span className="ex-note-detail" data-testid="punctuation-note">
               {punctuationError.message}
               <span className="code"> [{punctuationError.code}]</span>
-            </p>
+            </span>
           )}
-        </div>
+        </StatusNote>
       )}
 
       {/*
@@ -812,6 +834,9 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
           onSkip={() => setKeychainSkipped(punctuationError)}
         />
       )}
+
+      {/* 第一次出字幕时的提示：点词能查词典（设计稿 Tips）。看过或者查过一次词之后不再出现 */}
+      <Tip id="lookup" />
 
       {status === 'ready' && (
         <div className="ep-transcript-wrap">

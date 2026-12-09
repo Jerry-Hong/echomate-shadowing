@@ -102,7 +102,7 @@ test.describe('没有字幕的视频', () => {
     await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
 
-    await expect(window.getByTestId('transcript-error')).toContainText('该视频无可用字幕')
+    await expect(window.getByTestId('transcript-error')).toContainText('这个视频没有英文字幕')
     await expect(window.getByTestId('sentence')).toHaveCount(0)
   })
 })
@@ -537,23 +537,22 @@ test.describe('正在准备字幕', () => {
 test.describe('字幕没抓到', () => {
   test.use({ fixtureCaptions: 'none' })
 
-  test('右栏说出原因，给「重试」和「换一个视频」，并说明视频本身照常能看', async ({ window }) => {
+  /** 每种失败各说什么、给哪个按钮，在 extras.spec.ts 里逐条验；这里只验这一栏的骨架 */
+  test('右栏换成「字幕没有准备好」+ 一条说明，三步不再画；下一步点得动', async ({ window }) => {
     await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
 
     const panel = window.getByTestId('captions-progress')
     await expect(panel).toHaveAttribute('data-failed', 'true')
     await expect(panel).toContainText('字幕没有准备好')
-    await expect(window.getByTestId('transcript-error')).toContainText('该视频无可用字幕')
+    await expect(window.getByTestId('transcript-error')).toHaveAttribute('data-code', 'NO_CAPTIONS')
+    await expect(window.getByTestId('transcript-error')).toContainText('这个视频没有英文字幕')
     // 三步不再画——那会让人以为还在抓
     await expect(window.getByTestId('captions-step-fetch')).toHaveCount(0)
 
-    await expect(window.getByTestId('captions-retry')).toBeEnabled()
-    await expect(window.getByTestId('change-video')).toBeVisible()
-    await expect(panel).toContainText('仍然可以用视频上的控件播放')
-
-    // 「重试」真的再抓了一次（还是抓不到，但状态走了一圈回来）
-    await window.getByTestId('captions-retry').click()
-    await expect(window.getByTestId('transcript-error')).toContainText('该视频无可用字幕')
+    // 这个视频本身没有字幕：重试多少次都一样，所以只给「换一个视频」
+    await expect(window.getByTestId('captions-retry')).toHaveCount(0)
+    await window.getByTestId('change-video').click()
+    await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
   })
 })

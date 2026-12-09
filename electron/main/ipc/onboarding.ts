@@ -1,11 +1,6 @@
-import { ipcMain, shell } from 'electron'
+import { ipcMain } from 'electron'
 import type { Db } from '../services/db'
-import { networkBlocked } from '../services/no-network'
 import { readOnboardingDone, writeOnboardingDone } from '../services/settings'
-
-/** 「系统设置 › 隐私与安全性 › 麦克风」。macOS 认这个地址，直接落在那一页 */
-export const MIC_SETTINGS_URL =
-  'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
 
 type Env = Record<string, string | undefined>
 
@@ -22,26 +17,12 @@ export function onboardingPending(db: Db | null, env: Env = process.env): boolea
 }
 
 /**
- * 首次启动引导的两条通道。都只碰本机：一条写库，一条打开系统设置。
+ * 首次启动引导在主进程这一侧只有一条通道：记下"走完了"。
+ * 麦克风被拒时的「打开系统设置」和跟读控制里的是同一个按钮，通道在 ipc/extras.ts。
  */
-export function registerOnboardingIpc(getDb: () => Db | null, env: Env = process.env): void {
+export function registerOnboardingIpc(getDb: () => Db | null): void {
   ipcMain.handle('onboarding:complete', (): void => {
     const db = getDb()
     if (db) writeOnboardingDone(db, Date.now())
   })
-
-  ipcMain.handle(
-    'onboarding:openMicSettings',
-    async (): Promise<{ opened: boolean; url: string }> => {
-      // 离线测试里不许真的打开：用例跑的时候这台电脑可能有人在用
-      if (networkBlocked(env)) return { opened: false, url: MIC_SETTINGS_URL }
-      try {
-        await shell.openExternal(MIC_SETTINGS_URL)
-        return { opened: true, url: MIC_SETTINGS_URL }
-      } catch (e) {
-        console.warn('[onboarding] 打不开系统设置：', e)
-        return { opened: false, url: MIC_SETTINGS_URL }
-      }
-    },
-  )
 }

@@ -89,6 +89,12 @@ export const TAIL_EARLY_CAPTIONS_FIXTURE = join(ROOT, 'tests', 'fixtures', 'tail
   放在这里一处就都管住了。引导自己的用例用 `onboarded: false` 把它拿掉。
 */
 process.env.SHADOW_ONBOARDED ??= '1'
+/*
+  启动加载画面和用到时的提示同理：自己起应用的那些用例也不该先等加载画面淡出、
+  也不该在字幕上方多出一条提示。专门测它们的用例走下面的 `splash` / `tips` 选项。
+*/
+process.env.SHADOW_SPLASH ??= '0'
+process.env.SHADOW_TIPS ??= '0'
 
 interface Options {
   /**
@@ -216,6 +222,17 @@ interface Options {
    * 单个数字则所有限额档位一律当那个数。「不限」永远不受它影响。
    */
   recordMaxBytes: string | null
+  /**
+   * 启动加载画面（Splash）。默认 `'off'`：四百多条用例不该每条都先等它淡出，
+   * 而且它盖着整个窗口，开着的话每条用例的第一次点击都得先等它。
+   * `'on'` 和正常启动一样；`'stall'` 让"就绪"永远不来，用来验 3 秒上限。
+   */
+  splash: 'on' | 'off' | 'stall'
+  /**
+   * 用到时才出现的提示（Tips）。默认 `false` = 当作都看过：每条用例都是全新的库，
+   * 不关的话字幕上方永远多一条提示，把量位置的用例全推歪。专门测提示的用例设 `true`。
+   */
+  tips: boolean
   /**
    * **应用启动之前**就往 userData 里放好一批录音（v2-M4 §6.7）。
    *
@@ -425,6 +442,8 @@ export const test = base.extend<
   fixtureDelay: [null, { option: true }],
   fixtureFetchLog: [false, { option: true }],
   recordMaxBytes: [null, { option: true }],
+  splash: ['off', { option: true }],
+  tips: [false, { option: true }],
   seedRecordings: [null, { option: true }],
   seedLegacyVocab: [null, { option: true }],
   seedV20Library: [false, { option: true }],
@@ -461,6 +480,8 @@ export const test = base.extend<
       fixtureDelay,
       fixtureFetchLog,
       recordMaxBytes,
+      splash,
+      tips,
       seedRecordings,
       seedLegacyVocab,
       llmKeyInEnv,
@@ -545,6 +566,13 @@ export const test = base.extend<
     // 没给就真的不设：主进程照用户选的档位走（默认 500MB），和线上一个字不差
     if (recordMaxBytes === null) delete env.SHADOW_RECORD_MAX_BYTES
     else env.SHADOW_RECORD_MAX_BYTES = recordMaxBytes
+
+    // 加载画面和提示：正常启动时这两个变量都不存在，所以"开着"= 真的删掉
+    if (splash === 'on') delete env.SHADOW_SPLASH
+    else env.SHADOW_SPLASH = splash === 'off' ? '0' : 'stall'
+
+    if (tips) delete env.SHADOW_TIPS
+    else env.SHADOW_TIPS = '0'
 
     /**
      * 代码层网络闸（v2 §2.1）。

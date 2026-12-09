@@ -91,6 +91,9 @@ async function launch(opts: LaunchOpts = {}) {
     SHADOW_NO_NETWORK: '1',
     // 截的是卡片，不是首次启动引导
     SHADOW_ONBOARDED: '1',
+    // 也不是启动加载画面和只出现一次的提示
+    SHADOW_SPLASH: '0',
+    SHADOW_TIPS: '0',
     NODE_ENV: 'test',
   }
   // ⚠️ 词典**不设替身**：截图要看真词典给的中文释义，替身只有固定音标

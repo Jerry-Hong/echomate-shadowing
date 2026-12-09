@@ -339,6 +339,11 @@ export type CaptionsResponse =
 export type AppErrorCode =
   | 'NO_CAPTIONS'
   | 'VIDEO_RESTRICTED'
+  /**
+   * 视频不存在 / 已被删除。从 `VIDEO_RESTRICTED` 里分出来（**只加不改**）：
+   * 那个是"要登录才能看"，这个是"根本没有"——界面上是两句不同的话（设计稿 Errors）。
+   */
+  | 'VIDEO_UNAVAILABLE'
   | 'NETWORK'
   | 'YTDLP_OUTDATED'
   | 'BAD_URL'

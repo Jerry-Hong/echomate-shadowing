@@ -278,9 +278,9 @@ describe('存不上的时候', () => {
     const { store } = setup({
       saveRecording: vi.fn(async () => ({
         ok: false as const,
-        reason: 'full' as const,
+        reason: 'io' as const,
         usage: usage(999, 9),
-        error: { code: 'RECORD_FULL' as const, message: '空间满了' },
+        error: { code: 'RECORD_IO' as const, message: '写不进去' },
       })),
     })
     const r = store.getState()
@@ -289,7 +289,7 @@ describe('存不上的时候', () => {
     r.collect(VIDEO, 0, audio(500))
     await r.commit(VIDEO, 0, META)
 
-    expect(store.getState().saveError).toBe('空间满了')
+    expect(store.getState().saveError).toBe('写不进去')
     expect(store.getState().entries.size).toBe(0)
     // 占用照样收下：界面要据此显示"已占用 / 上限"
     expect(store.getState().usage).toEqual(usage(999, 9))
@@ -364,10 +364,11 @@ describe('存不上的时候', () => {
   })
 
   /**
-   * 空间满那一条的回执，界面要靠它弹提示条（§6.7）。
-   * 占用必须被收下——提示条上那两个数（已占用 / 上限）就是从它来的。
+   * 空间满那一条的回执（§6.7）。占用必须被收下——说明上那个上限就是从它来的；
+   * 并且记下"撞上了"，跟读控制据此显示「录音已经占满，这一句没有录上」。
+   * 这种失败有自己的说明（带清理和调上限两个出口），所以**不再**另写一条 saveError。
    */
-  it('空间满：占用和上限都收下，界面据此弹提示条', async () => {
+  it('空间满：占用和上限都收下，记下撞上了，不另报一条存盘失败', async () => {
     const { store } = setup({
       saveRecording: vi.fn(async () => ({
         ok: false as const,
@@ -383,7 +384,9 @@ describe('存不上的时候', () => {
     await r.commit(VIDEO, 0, META)
 
     expect(store.getState().usage).toEqual({ bytes: 600, count: 9, maxBytes: 500 })
-    expect(store.getState().saveError).toBe('录音空间已满')
+    expect(store.getState().fullHit).toBe(true)
+    expect(store.getState().saveError).toBeNull()
+    expect(store.getState().entries.size).toBe(0)
   })
 
   it('读占用 / 读索引失败只是少显示一点，不抛', async () => {
@@ -403,109 +406,82 @@ describe('存不上的时候', () => {
 })
 
 /**
- * 到达上限之后那条提示条的存亡（v2-M4 §6.7，第 6 步）。
+ * 「录音已经占满，这一句没有录上」那条说明什么时候在（设计稿 Errors）。
  *
  * **"停止保存"这个状态不在这里**——它是主进程从"已用 ≥ 上限"算出来的
- * （tests/unit/recordings.test.ts 那一组）。这里只管一件事：
- * 那条提示条什么时候该弹、什么时候该闭嘴。
- *
- * 为什么"关掉了"要进 store 而不是组件里的 useState：徽标（跟读栏）和提示条
- * （页面顶上）是两个组件，而「清理」这件事两边都能点。各记一套的话，
- * 从徽标点进去清理完，提示条还挂在那儿说"空间已满"。
+ * （tests/unit/recordings.test.ts 那一组）。这里只管一件事：`fullHit`，
+ * 也就是"满了，而且用户撞上过"。只是满了、没人在录时不说——那时一句"没有录上"是假话。
  */
-describe('到达上限的提示条', () => {
+describe('空间满了的说明', () => {
   const full = (maxBytes = 500): RecordingUsage => ({ bytes: maxBytes + 100, count: 9, maxBytes })
   const room = (maxBytes = 500): RecordingUsage => ({ bytes: 10, count: 1, maxBytes })
 
   const withUsage = (usage: RecordingUsage) =>
     setup({ recordingUsage: vi.fn(async () => usage) })
 
-  it('默认没人关过它', () => {
-    expect(s.store.getState().noticeDismissed).toBe(false)
+  it('默认没撞上；启动时读到已经满了也不算撞上', async () => {
+    expect(s.store.getState().fullHit).toBe(false)
     expect(s.store.getState().confirming).toBe(false)
+
+    const { store } = withUsage(full())
+    await store.getState().loadUsage()
+    expect(store.getState().fullHit).toBe(false)
   })
 
-  /**
-   * 「取消」= 关掉提示条，**但之后仍然不保存**（§6.7 的硬上限）。
-   *
-   * store 这一侧只有"别再弹了"这一个事实；"还是满的"仍然是
-   * `usage` 算出来的——所以界面上那个持续可见的徽标照旧（§6.7 第 5 条），
-   * 而主进程照旧拒。这两件事都不受这一下影响，正是设计要的。
-   */
-  it('点「取消」只是不再弹，占用和上限一个字不动', async () => {
+  it('满着的时候按了录音：记下撞上了，占用和上限一个字不动', async () => {
     const { store } = withUsage(full())
     await store.getState().loadUsage()
 
-    store.getState().dismissFullNotice()
+    store.getState().hitFull()
 
-    expect(store.getState().noticeDismissed).toBe(true)
+    expect(store.getState().fullHit).toBe(true)
     expect(store.getState().usage).toEqual(full())
   })
 
-  /** 关过之后再读一次占用（设置页一打开就读）不该把它又弹回来 */
-  it('关掉之后再读占用，还是满的就不再弹', async () => {
+  /** 还是满的：再读一次占用（设置一打开就读）不该把说明收掉 */
+  it('撞上之后再读占用，还是满的就继续说', async () => {
     const { store } = withUsage(full())
     await store.getState().loadUsage()
-    store.getState().dismissFullNotice()
+    store.getState().hitFull()
 
     await store.getState().loadUsage()
-    expect(store.getState().noticeDismissed).toBe(true)
+    expect(store.getState().fullHit).toBe(true)
   })
 
-  /**
-   * **改小上限要重新弹一次**（§6.7 最后一条）。
-   *
-   * 用户在 500MB 那一档点过「取消」，然后把上限改成 100MB——
-   * 那是一个**新的决定**，得再告诉他一次"现在已经超了、又停了"。
-   * 判据是"上限这个数变了"，所以改大改小都复位（改大之后多半已经不满了）。
-   */
-  it('上限变了就重新有资格弹，哪怕之前点过取消', async () => {
+  /** 「去设置调大上限」这条出路：上限调大到不满了，说明自己收掉 */
+  it('不满了就复位（调大了上限，或者清理过）', async () => {
     const { store, deps } = withUsage(full(500))
     await store.getState().loadUsage()
-    store.getState().dismissFullNotice()
-    expect(store.getState().noticeDismissed).toBe(true)
+    store.getState().hitFull()
 
-    // 用户在设置页改小了档位 → setRecordMaxBytes 落库后重读占用
-    ;(deps.recordingUsage as ReturnType<typeof vi.fn>).mockResolvedValue(full(100))
+    ;(deps.recordingUsage as ReturnType<typeof vi.fn>).mockResolvedValue(room(2000))
     await store.getState().loadUsage()
 
-    expect(store.getState().noticeDismissed).toBe(false)
+    expect(store.getState().fullHit).toBe(false)
   })
 
-  it('已经不满了就复位：下次真的满了会再弹一次', async () => {
-    const { store, deps } = withUsage(full())
-    await store.getState().loadUsage()
-    store.getState().dismissFullNotice()
-
-    ;(deps.recordingUsage as ReturnType<typeof vi.fn>).mockResolvedValue(room())
-    await store.getState().loadUsage()
-
-    expect(store.getState().noticeDismissed).toBe(false)
-  })
-
-  /** 「清理」的确认框：开、关、以及清完之后自己收掉 */
-  it('确认框开关；清理完成后确认框关掉、提示条复位', async () => {
+  /** 「清理全部录音」的确认框：开、关、以及清完之后自己收掉 */
+  it('确认框开关；取消不收说明，清理完成后确认框和说明一起收掉', async () => {
     const { store } = setup({
       recordingUsage: vi.fn(async () => full()),
       clearRecordings: vi.fn(async () => ({ removed: 9, usage: usage(0, 0) })),
     })
     await store.getState().loadUsage()
-    store.getState().dismissFullNotice()
+    store.getState().hitFull()
 
     store.getState().askClear()
     expect(store.getState().confirming).toBe(true)
 
     store.getState().cancelClear()
     expect(store.getState().confirming).toBe(false)
-    // 取消确认不等于取消提示条：它仍然是关着的（用户刚才关过）
-    expect(store.getState().noticeDismissed).toBe(true)
+    // 取消确认什么都没删：还是满的，说明还在
+    expect(store.getState().fullHit).toBe(true)
 
     store.getState().askClear()
     await store.getState().clearAll()
 
     expect(store.getState().confirming).toBe(false)
     expect(store.getState().usage).toEqual(usage(0, 0))
-    // 清完了：不满了 → 下次真满了还会弹
-    expect(store.getState().noticeDismissed).toBe(false)
+    expect(store.getState().fullHit).toBe(false)
   })
 })

@@ -1,5 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test'
-import { test, expect, loadVideo, shoot } from './fixtures'
+import { test, expect, loadVideo, playToEndOf, shoot } from './fixtures'
 
 /**
  * 播放视图的两栏布局、提示条区域、最小窗口（v2.2，设计稿 Shadow / Loading）。
@@ -123,56 +123,63 @@ test.describe('两栏', () => {
   })
 })
 
-test.describe('提示条区域', () => {
+test.describe('顶栏下面没有全宽的提示条', () => {
   /*
     把四个上限档位换成 KB 级（和 recording.spec 同一个办法），再种 3 条
-    20KB 的录音：启动时占用就已经超过 500MB 那一档（这里是 20KB），
-    提示条一进来就在。直接写 maxBytes: 100_000 是不行的——
-    它会被吸附到最近的真实档位（100MB），怎么种都满不了。
+    20KB 的录音：启动时占用就已经超过 500MB 那一档（这里是 20KB）。
+    直接写 maxBytes: 100_000 是不行的——它会被吸附到最近的真实档位（100MB），怎么种都满不了。
+
+    录音空间满了以前是顶栏下面一条全宽的提示条；现在那条说明在跟读控制里（设计稿 Errors），
+    只在用户按了录音之后出现。顶栏和正文之间什么都不再插进来。
   */
   test.use({
     recordMaxBytes: '4096,20480,40960,0',
     seedRecordings: { files: 3, bytesEach: 20_000 },
   })
 
-  test('提示条横跨全宽、把两栏往下推，而不是浮在上面', async ({ window, app }) => {
+  test('录音空间满着：正文紧贴顶栏；说明在跟读控制里、在布局流里，不是浮层', async ({ window, app }) => {
     await resize(window, app, 1440)
     await openVideo(window)
 
-    const notice = window.getByTestId('record-limit-notice')
-    await expect(notice).toBeVisible()
-
     const bar = await box(window, 'topbar')
-    const notices = await box(window, 'notices')
-    const body = await box(window, 'play-body')
+    const bodyBox = await box(window, 'app-body')
+    expect(Math.round(bodyBox.y), '顶栏和正文之间多出了东西').toBe(Math.round(bar.y + bar.height))
 
-    // 横跨全宽
-    expect(Math.round(notices.width)).toBe(1440)
-    // 紧贴顶栏下沿
-    expect(Math.round(notices.y)).toBe(Math.round(bar.y + bar.height))
+    // 按了录音才说话
+    await playToEndOf(window, 1)
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-full')).toBeVisible()
+
+    const full = await box(window, 'record-full')
+    const shadow = await box(window, 'shadow-bar')
+    // 在跟读控制里面
+    expect(full.y).toBeGreaterThanOrEqual(shadow.y)
+    expect(full.y + full.height).toBeLessThanOrEqual(shadow.y + shadow.height + 0.5)
     /*
-      **把两栏往下推**：播放视图的顶边正好接在提示条下沿。
-      浮层的话这个等式不成立——它会仍然贴着顶栏，被提示条盖住一截。
+      **在布局流里**：夹在上面那行提示和下面那行说明之间，谁也不压着谁。
+      （它要的高度是视频让出来的——视频缩一点，下面那行说明的位置不变。）
+      浮层的话它会和其中一个重叠。
     */
-    expect(notices.height).toBeGreaterThan(0)
-    expect(Math.round(body.y), '播放视图没有被提示条推下去，说明它是浮在上面的').toBe(
-      Math.round(notices.y + notices.height),
-    )
+    const hint = await box(window, 'shadow-hint')
+    const foot = await box(window, 'shadow-note')
+    expect(full.height).toBeGreaterThan(60)
+    expect(full.y).toBeGreaterThanOrEqual(hint.y + hint.height)
+    expect(full.y + full.height).toBeLessThanOrEqual(foot.y + 0.5)
+    // 顶栏和正文的接缝没动
+    expect(Math.round((await box(window, 'app-body')).y)).toBe(Math.round(bodyBox.y))
   })
 
   /**
    * v2.2 去掉了"达到今日目标"的全宽横幅（进度环变绿就是反馈）。
-   * 原来这里验的是两条提示的先后；现在验的是**达成目标时提示条区域不会多出一条**。
    */
-  test('达到今日目标时不再多一条提示：提示条区域只有录音已满那一条', async ({ window, app }) => {
+  test('达到今日目标时不多出任何提示：正文的位置不动', async ({ window, app }) => {
     await resize(window, app, 1440)
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible()
 
     // 2 秒的目标 + 开表 → 很快就达成。等的是真实时间，给够余量
     await window.evaluate(() => globalThis.window.api.setStudyGoal(2_000))
     await window.reload()
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible({ timeout: 20_000 })
-    const before = await box(window, 'notices')
+    await expect(window.getByTestId('url-input')).toBeVisible({ timeout: 20_000 })
+    const before = await box(window, 'app-body')
 
     await window.getByTestId('today-open').click()
     await window.getByTestId('study-toggle').click()
@@ -182,8 +189,7 @@ test.describe('提示条区域', () => {
     await window.keyboard.press('Escape')
 
     await expect(window.getByTestId('study-reminder')).toHaveCount(0)
-    expect(await window.getByTestId('notices').evaluate((el) => el.children.length)).toBe(1)
-    expect((await box(window, 'notices')).height, '达成目标把提示条区域撑高了').toBe(before.height)
+    expect((await box(window, 'app-body')).y, '达成目标把正文推下去了').toBe(before.y)
   })
 })
 

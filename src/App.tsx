@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { RecordLimitNotice } from './components/RecordLimitNotice'
-import { Onboarding } from './onboarding/Onboarding'
+import { RecordCleanupConfirm } from './components/RecordCleanupConfirm'
+import { Splash } from './components/Splash'
 import { SettingsDialog } from './components/settings/SettingsDialog'
+import { Onboarding } from './onboarding/Onboarding'
 import { useSpeechStore } from './store/speech'
 import { useUiStore } from './store/ui'
 import { StudyTimer } from './components/StudyTimer'
@@ -130,21 +131,7 @@ export function App() {
       </header>
 
       {/*
-        提示条区域。横在顶栏正下方、三列上方，横跨全宽，**在布局流里**——
-        它把三列整体往下推，不是浮层，所以不会盖住正在练的那一句。
-
-        现在只剩「录音已满」一条：它要用户做一个决定（清理 / 不清理）。
-        达到今日目标的那条横幅在 v2.2 去掉了——进度环变绿就是反馈。
-
-        挂在 App 这一层而不是播放页里：录音占用是**全局**的（不分视频、不分页面），
-        用户正在生词本里复习时录音停了，挂在播放页里的话他看不到任何解释。
-      */}
-      <div className="notices" data-testid="notices">
-        <RecordLimitNotice />
-      </div>
-
-      {/*
-        顶栏和提示条以下的全部。**它是唯一的滚动容器**：
+        顶栏以下的全部。**它是唯一的滚动容器**：
         生词本 / 复习页在这里面正常滚，而播放页撑满它的高度、
         由三列各自在内部滚（字幕列滚字幕、视频库滚列表）。
       */}
@@ -178,6 +165,12 @@ export function App() {
         之后的上手引导长在真实的跟读界面里（见 src/onboarding/）。
       */}
       <Onboarding />
+
+      {/* 「清理全部录音」的确认框。入口在跟读控制里，框要盖住整个窗口，所以挂在这一层 */}
+      <RecordCleanupConfirm />
+
+      {/* 每次启动的加载画面：盖在最上面，应用就绪就消失，最长 3 秒（见 Splash） */}
+      <Splash />
     </div>
   )
 }

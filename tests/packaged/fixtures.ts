@@ -160,6 +160,9 @@ export async function launchPackaged(
     SHADOW_PUNCTUATE: punctuate ? '1' : '0',
     // 首次启动引导当作已经走完（和 tests/e2e/fixtures.ts 同一条缝）：这里验的是引导之后的应用
     SHADOW_ONBOARDED: '1',
+    // 同理：不等启动加载画面，字幕上方也不多出一条只出现一次的提示
+    SHADOW_SPLASH: '0',
+    SHADOW_TIPS: '0',
   }
 
   // ⚠️ 这一条是这个文件存在的一半理由，理由见文件头第 2 点。
