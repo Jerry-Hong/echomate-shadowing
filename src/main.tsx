@@ -14,6 +14,8 @@ import './styles/keychain.css'
 import './styles/onboard.css'
 // 启动加载画面、用到时才出现的提示、出错和提醒
 import './styles/extras.css'
+// 字幕遮盖的分段选择和「遮盖选项」浮层
+import './styles/mask.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -799,7 +799,7 @@ test.describe('查词 · 与播放的关系', () => {
     // 这测的是"划词不回切"，不是滚动，所以把滚动这个变量去掉。
     await openTranscriptInfo(window)
     await window.getByTestId('follow-toggle').click()
-    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'false')
+    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-on', 'false')
     await closeTranscriptInfo(window)
 
     await window.getByTestId('shadow-continue').click()

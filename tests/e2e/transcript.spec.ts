@@ -155,7 +155,7 @@ test.describe('长文本的滚动', () => {
     await open(window)
     const box = window.getByTestId('transcript-body')
     await openTranscriptInfo(window)
-    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'true')
+    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-on', 'true')
     await closeTranscriptInfo(window)
 
     // 先滚回顶部，再跳到最后一句——不自动滚的话它会留在视野之外
@@ -172,7 +172,7 @@ test.describe('长文本的滚动', () => {
 
     await openTranscriptInfo(window)
     await window.getByTestId('follow-toggle').click()
-    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'false')
+    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-on', 'false')
     await closeTranscriptInfo(window)
 
     await box.evaluate((el) => el.scrollTo({ top: 0, behavior: 'auto' }))

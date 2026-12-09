@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { maskedWordIndices, splitWords } from '@shared/mask'
 import { hasOwnPunctuation } from '@shared/punctuation-rule'
 import { StatusNote } from './StatusNote'
@@ -8,6 +8,7 @@ import { CaptionsProgress } from './CaptionsProgress'
 import { KeychainNotice } from './KeychainNotice'
 import { LookupCard } from './LookupCard'
 import { MaskControls } from './MaskControls'
+import { Switch } from './Switch'
 import { useCaptionsStore } from '../store/captions'
 import { useLookupStore } from '../store/lookup'
 import { useMaskStore } from '../store/mask'
@@ -56,17 +57,11 @@ function wordsOf(text: string): WordSpan[] {
  */
 export function renderSentence(
   text: string,
-  sentenceIndex: number,
-  seed: number,
-  ratio: number,
-  masking = true,
+  /** 这一句里被遮的词的序号（见 shared/mask.ts）。不遮就传空集 */
+  masked: ReadonlySet<number>,
   hit: { start: number; end: number } | null = null,
 ): ReactNode[] {
   const segments = splitWords(text)
-  const wordCount = segments.reduce((n, s) => (s.wordIndex >= 0 ? n + 1 : n), 0)
-  const masked = masking
-    ? maskedWordIndices(seed, sentenceIndex, wordCount, ratio)
-    : new Set<number>()
 
   const out: ReactNode[] = []
   /*
@@ -123,6 +118,8 @@ export function renderSentence(
   flush()
   return out
 }
+
+const NO_MASK: ReadonlySet<number> = new Set()
 
 /** `node` 里第 `offset` 个字符之前，`root` 一共有多少个字符（把 DOM 位置换算成原文下标） */
 function textOffsetIn(root: Node, node: Node, offset: number): number {
@@ -205,21 +202,17 @@ function wordsBetween(a: number, b: number): { first: number; last: number } | n
 }
 
 /**
- * 「遮盖选项」浮层（v2.2，设计稿 Shadow 字幕栏头部的第二个文字按钮）。
+ * 「遮盖选项」浮层（v2.2，设计稿 PopMask）。点字幕栏头部的「遮盖选项」打开。
  *
- * 原来常驻在右列顶上的三样东西都收在这里：遮盖模式和比例、「跟随播放」、
- * 以及「更多…」浮层里的字幕信息和「补标点」。它们都是偶尔才动一下的设置，
+ * 从上到下：遮盖方式、遮多少、「跟随播放」、字幕信息。它们都是偶尔才动一下的设置，
  * 常驻的话占着字幕栏最上面的位置，把真正要看的全文挤下去（评估报告 E3）。
- *
- * **数据一个都没少，只是换了个地方**：testid 和 data-* 原样搬过来，
- * 所以遮盖和字幕信息那两组用例验的仍然是同一批元素，只是要先把浮层点开。
+ * 来源是自动字幕时多出「补标点」的入口和说明。
  */
 function OptionsPopover({
   onClose,
   follow,
   onFollow,
   unitCount,
-  cueCount,
   sourceLabel,
   hasWordTimings,
   source,
@@ -227,14 +220,12 @@ function OptionsPopover({
   ownPunctuation,
   punctLabel,
   punctuationError,
-  cached,
   onRepunctuate,
 }: {
   onClose: () => void
   follow: boolean
   onFollow: (next: boolean) => void
   unitCount: number
-  cueCount: number
   sourceLabel: string
   hasWordTimings: boolean
   source: 'manual' | 'auto' | null
@@ -242,7 +233,6 @@ function OptionsPopover({
   ownPunctuation: boolean
   punctLabel: string
   punctuationError: { message: string; code: string } | null
-  cached: boolean
   onRepunctuate: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -291,36 +281,29 @@ function OptionsPopover({
     >
       <MaskControls />
 
-      {/* 开和关两态的设置一律是滑动开关（设计稿 Components） */}
-      <button
-        type="button"
-        className={`switch ${follow ? 'on' : ''}`}
-        data-testid="follow-toggle"
-        data-follow={follow}
-        role="switch"
-        aria-checked={follow}
-        onClick={() => onFollow(!follow)}
-      >
-        <span className="switch-track" aria-hidden="true">
-          <span className="switch-knob" />
+      {/* 开和关两态的设置一律是滑动开关（设计稿 Components）：标题在左，开关在右 */}
+      <div className="ep-options-row">
+        <span id="follow-label" className="ep-options-row-title">
+          跟随播放
         </span>
-        <span className="switch-label">跟随播放</span>
-      </button>
-      <p className="ep-options-note">打开时，当前句会自动滚到看得见的位置。</p>
+        <Switch
+          testId="follow-toggle"
+          on={follow}
+          labelledBy="follow-label"
+          onToggle={() => onFollow(!follow)}
+        />
+      </div>
+      <p className="ep-options-note">播到哪一句，字幕就滚到哪一句。</p>
 
-      <p className="ep-label ep-options-head">字幕信息</p>
       <dl className="info-rows">
         <dt>句数</dt>
         <dd data-testid="unit-count">{unitCount} 句</dd>
-
-        <dt>字幕条数</dt>
-        <dd data-testid="cue-count">{cueCount} 条</dd>
 
         <dt>来源</dt>
         <dd data-testid="caption-source">{sourceLabel}</dd>
 
         <dt>时间精度</dt>
-        <dd data-testid="word-timings">{hasWordTimings ? '含词级时间' : '仅整句时间'}</dd>
+        <dd data-testid="word-timings">{hasWordTimings ? '每个词一个时间' : '每行一个时间'}</dd>
 
         {source === 'auto' && (
           <>
@@ -344,29 +327,21 @@ function OptionsPopover({
         )}
       </dl>
 
-      {(source === 'auto' || cached) && (
-        <div className="ep-options-actions">
-          {/*
-            「重新补标点」：绕开标点缓存重问模型，不重抓字幕。
-            没有它的话，换了模型、或者上次补出来的结果不理想，就彻底没有出路了——
-            标点缓存按视频只存一份，而字幕缓存又让整条预处理链根本走不到。
-          */}
-          {source === 'auto' && (
-            <button
-              type="button"
-              className="ep-link"
-              data-testid="repunctuate"
-              onClick={onRepunctuate}
-              title="重新用当前配置的模型补一遍标点（不重抓字幕）"
-            >
-              {punctuated ? '重新补标点' : '补标点'}
-            </button>
-          )}
-          {cached && (
-            <span className="ep-small" data-testid="from-cache">
-              读自本地库
-            </span>
-          )}
+      {/*
+        自动字幕时多一项：「补标点」的入口和说明（设计稿 PopMask「自动字幕时多一项」）。
+
+        「重新补标点」绕开标点缓存重问模型，不重抓字幕。没有它的话，换了模型、
+        或者上次补出来的结果不理想，就彻底没有出路了——标点缓存按视频只存一份，
+        而字幕缓存又让整条预处理链根本走不到。
+      */}
+      {source === 'auto' && (
+        <div className="ep-options-punct">
+          <button type="button" className="ep-link" data-testid="repunctuate" onClick={onRepunctuate}>
+            {punctuated ? '重新补标点' : '补标点'}
+          </button>
+          <p className="ep-options-note" data-testid="repunctuate-note">
+            自动字幕没有标点，句子只能按停顿切。补标点会用你配置的 AI 服务把标点补上再重新断句，不重新抓字幕。
+          </p>
         </div>
       )}
     </div>
@@ -409,7 +384,6 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
    */
   const maskMode = useMaskStore((s) => s.mode)
   const maskRatio = useMaskStore((s) => s.ratio)
-  const maskSeed = useMaskStore((s) => s.seed)
   const revealed = useMaskStore((s) => s.revealed)
   const masking = maskMode === 'all' || maskMode === 'reveal'
 
@@ -421,6 +395,19 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
    */
   const isMasked = (index: number) =>
     masking && !(maskMode === 'reveal' && revealed.has(index))
+
+  /**
+   * 每一句遮哪几个词（v2.2）。**只看视频、句号和比例**，不看模式、不看揭开记录——
+   * 所以开关遮盖、切模式、读完一句揭开，这张表都不变：被遮的永远是同一批词。
+   * 整篇算一次存着：当前句每换一次全文都要重渲染，不该每次都把每一句重排一遍。
+   */
+  const maskPlan = useMemo(
+    () =>
+      masking
+        ? units.map((u, i) => maskedWordIndices(u.text, maskRatio, captionsVideoId ?? '', i))
+        : [],
+    [masking, units, maskRatio, captionsVideoId],
+  )
 
   // 选择器返回的是数字，只有当前句真的换了才重渲染——
   // 播放位置每 200ms 变一次，直接订阅 currentMs 会让整篇文本疯狂重渲染。
@@ -667,8 +654,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
       stop()
       if (!picked) return
       if (isMasked(index)) {
-        const hidden = maskedWordIndices(maskSeed, index, words.length, maskRatio)
-        for (let k = picked.first; k <= picked.last; k++) if (hidden.has(k)) return
+        const hidden = maskPlan[index]
+        for (let k = picked.first; k <= picked.last; k++) if (hidden?.has(k)) return
       }
       const span = spanOf(picked)
       lookUp(text.slice(span.start, span.end), index, span)
@@ -712,6 +699,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
       data-video-id={captionsVideoId ?? ''}
       data-unit-count={units.length}
       data-cue-count={cueCount}
+      /* 这一次加载是不是读的本地缓存。界面上不显示（设计稿的字幕信息只有三行），测试靠它分辨走了哪条路 */
+      data-cached={cached}
       data-active-index={activeIndex}
       /* 遮盖控件收进了浮层，当前的模式和比例在这儿也挂一份：不点开浮层也看得出（测试同理） */
       data-mask-mode={maskMode}
@@ -750,7 +739,6 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
             follow={follow}
             onFollow={setFollow}
             unitCount={units.length}
-            cueCount={cueCount}
             sourceLabel={sourceLabel}
             hasWordTimings={hasWordTimings}
             source={source}
@@ -758,7 +746,6 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
             ownPunctuation={ownPunctuation}
             punctLabel={punctLabel}
             punctuationError={punctuationError}
-            cached={cached}
             onRepunctuate={() => void repunctuate()}
           />
         )}
@@ -889,7 +876,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
                       一百多句里绝大多数都是这种，没必要每句切一遍词。
                     */}
                     {isMasked(i) || markOf(i)
-                      ? renderSentence(unit.text, i, maskSeed, maskRatio, isMasked(i), markOf(i))
+                      ? renderSentence(unit.text, isMasked(i) ? (maskPlan[i] ?? NO_MASK) : NO_MASK, markOf(i))
                       : unit.text}
                   </span>
                   {/*

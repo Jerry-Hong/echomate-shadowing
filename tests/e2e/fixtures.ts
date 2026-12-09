@@ -664,17 +664,13 @@ export async function closeTranscriptInfo(page: Page): Promise<void> {
 }
 
 /**
- * 断言这一次加载走的是本地缓存（「读自本地库」）。
+ * 断言这一次加载走的是本地缓存。
  *
- * ⚠️ **验完一定要把浮层收起来。** 它是 absolute 定位、盖在全文右上角，
- * 开着不关的话后面点那一片的东西会被它挡住——v2-M5 第 4 步就踩了这个：
- * 只是在准备数据的辅助函数里留了个浮层，三条"点全文里的麦克风图标"
- * 的用例就开始超时，而报错只说"元素不可见"。
+ * 标记挂在字幕栏的 `data-cached` 上，界面不显示（设计稿 PopMask 的字幕信息里没有这一行），
+ * 所以不用点开浮层。
  */
 export async function expectReadFromCache(page: Page): Promise<void> {
-  await openTranscriptInfo(page)
-  await expect(page.getByTestId('from-cache')).toBeVisible()
-  await closeTranscriptInfo(page)
+  await expect(page.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
 }
 
 /**

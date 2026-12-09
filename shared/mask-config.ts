@@ -24,6 +24,12 @@ export const MASK_MODE_LABEL: Record<MaskMode, string> = {
  */
 export const MASK_RATIOS = [50, 100] as const
 
+/** 界面上不写百分比（设计稿 PopMask）：「一半」「全部」比 50% / 100% 少一步换算 */
+export const MASK_RATIO_LABEL: Record<(typeof MASK_RATIOS)[number], string> = {
+  50: '一半',
+  100: '全部',
+}
+
 export const DEFAULT_MASK_CONFIG: MaskConfig = {
   // 默认不遮盖：遮盖是练听力时主动开的，不该是打开应用就看不见字幕
   mode: 'none',
