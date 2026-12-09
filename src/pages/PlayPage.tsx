@@ -12,6 +12,7 @@ import { parseVideoId } from '@shared/youtube'
 import { useCaptionsStore } from '../store/captions'
 import { useMaskStore } from '../store/mask'
 import { usePlayerStore } from '../store/player'
+import { useUiStore } from '../store/ui'
 import { useVideosStore } from '../store/videos'
 import { useVocabStore } from '../store/vocab'
 
@@ -168,6 +169,8 @@ export function PlayPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return
+      // 设置浮层开着：空格是给浮层里的按钮用的，不能让底下的视频跟着播 / 停
+      if (useUiStore.getState().settingsOpen) return
       const el = document.activeElement
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return
 

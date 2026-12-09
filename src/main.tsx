@@ -2,9 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './index.css'
-// 顶栏、今日已练浮层、设置页的样式。必须在 index.css 之后：它靠后加载来覆盖那边的同名规则
+// 顶栏和设置各行的样式。必须在 index.css 之后：它靠后加载来覆盖那边的同名规则
 import './styles/shell.css'
 import './styles/pages.css'
+// 设置浮层和「今日已练」浮层。排在最后：它还要盖 shell.css 里分段选择的尺寸
+import './styles/settings.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

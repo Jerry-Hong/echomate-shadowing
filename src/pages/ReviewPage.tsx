@@ -3,6 +3,7 @@ import { GRADE_LABEL, PACE_LABEL, REVIEW_GRADES } from '@shared/review'
 import type { ReviewGrade } from '@shared/types'
 import { CardBody } from '../components/CardBody'
 import { useDictLookup } from '../hooks/useDictLookup'
+import { useUiStore } from '../store/ui'
 import { useVocabStore } from '../store/vocab'
 
 /**
@@ -79,7 +80,12 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
     let swallowSpaceUp = false
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      // 在输入框里打字时不抢键（设置面板可以叠在这一页上面打开）
+      /*
+        设置浮层盖在这一页上面时整个让路：焦点在浮层的按钮上按空格 / 数字键，
+        不该翻开底下的答案、更不该给它评分。
+      */
+      if (useUiStore.getState().settingsOpen) return
+      // 在输入框里打字时不抢键
       const el = document.activeElement
       if (
         el instanceof HTMLInputElement ||

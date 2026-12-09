@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { RecordLimitNotice } from './components/RecordLimitNotice'
-import { SettingsPage } from './components/settings/SettingsPage'
+import { SettingsDialog } from './components/settings/SettingsDialog'
 import { useSpeechStore } from './store/speech'
 import { useUiStore } from './store/ui'
 import { StudyTimer } from './components/StudyTimer'
@@ -24,7 +24,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
 export function App() {
   const [tab, setTab] = useState<Tab>('play')
   /*
-    "现在是不是在设置页"放在 store 里（v2.1-M2-4）：查词卡片在"没配好 AI"时
+    "设置浮层开没开"放在 store 里（v2.1-M2-4）：查词卡片在"没配好 AI"时
     要给一个「打开设置」按钮，而它在三层之下。见 src/store/ui.ts。
   */
   /*
@@ -36,13 +36,6 @@ export function App() {
 
   const showSettings = useUiStore((s) => s.settingsOpen)
   const openSettings = useUiStore((s) => s.openSettings)
-  const closeSettings = useUiStore((s) => s.closeSettings)
-
-  /** 去某一页。设置是独立页面，所以点导航、点报头都要先从设置页出来 */
-  const go = (next: Tab) => {
-    closeSettings()
-    setTab(next)
-  }
   const due = useVocabStore((s) => s.summary.due)
   const loadVocab = useVocabStore((s) => s.load)
 
@@ -77,7 +70,7 @@ export function App() {
         <div className="topbar-row">
           {/*
             今日已练：计时、目标、打卡合并成的唯一入口（见 StudyTimer）。
-            **挂在这一层**：三个页面和设置页都要看得见，而且切页时它不能重新挂载——
+            **挂在这一层**：三个页面都要看得见，而且切页时它不能重新挂载——
             重新挂载会 teardown ticker、再 load 一次，表会"卡一下"。
             左上角是 macOS 的红黄绿，这一格的左边距给它们让了位置（见 shell.css）。
           */}
@@ -86,17 +79,22 @@ export function App() {
           </div>
 
           {/* 报头。点它回到「跟读」页——和网站的 logo 回首页同一个习惯 */}
-          <button type="button" className="brand" data-testid="app-brand" onClick={() => go('play')}>
+          <button type="button" className="brand" data-testid="app-brand" onClick={() => setTab('play')}>
             EchoMate
           </button>
 
           <div className="topbar-right">
+            {/*
+              设置是浮层：这个按钮只管打开。开着的时候它被遮罩盖住、点不到，
+              关闭走浮层自己的三个入口；关掉后焦点回到这里（见 SettingsDialog）。
+            */}
             <button
               type="button"
               className="topbar-link"
               data-testid="settings-open"
               data-open={showSettings}
-              aria-current={showSettings ? 'page' : undefined}
+              aria-haspopup="dialog"
+              aria-expanded={showSettings}
               onClick={openSettings}
             >
               设置
@@ -104,13 +102,9 @@ export function App() {
           </div>
         </div>
 
-        {/*
-          在设置页时三个标签都不加粗（那时哪一页都不是"当前页"），
-          但 data-active 仍然记着从设置页回来会落在哪一页。
-        */}
         <nav className="tabs" aria-label="页面" data-testid="tabs" data-active={tab}>
           {TABS.map((t) => {
-            const on = !showSettings && tab === t.id
+            const on = tab === t.id
             return (
               <button
                 key={t.id}
@@ -119,7 +113,7 @@ export function App() {
                 data-testid={`tab-${t.id}`}
                 data-active={on}
                 aria-current={on ? 'page' : undefined}
-                onClick={() => go(t.id)}
+                onClick={() => setTab(t.id)}
               >
                 {t.label}
                 {/* 到期数直接跟在字后面，纯数字——不点进去也知道今天有几条要复习 */}
@@ -150,33 +144,33 @@ export function App() {
 
       {/*
         顶栏和提示条以下的全部。**它是唯一的滚动容器**：
-        生词本 / 复习 / 设置页在这里面正常滚，而播放页撑满它的高度、
+        生词本 / 复习页在这里面正常滚，而播放页撑满它的高度、
         由三列各自在内部滚（字幕列滚字幕、视频库滚列表）。
       */}
       <div className="app-body" data-testid="app-body">
         {/*
-          播放页**永远挂着**，只是切走时隐藏——进设置页也一样。
+          播放页**永远挂着**，只是切走时隐藏。
           条件渲染会走 unmount → PlayPage 的清理把播放器销毁，
-          于是"去设置里看一眼再回来"等于从头开始，进度、跟读位置全没了。
+          于是"去生词本看一眼再回来"等于从头开始，进度、跟读位置全没了。
 
-          生词本、复习和设置页反过来：只在选中时挂载。这样它们的 DOM 不会在播放页
+          生词本和复习页反过来：只在选中时挂载。这样它们的 DOM 不会在播放页
           上下文里出现（卡片正文是同一个组件、同一批 data-testid，
           两份同时在 DOM 里会让选择器变得含糊）。
+
+          三页的显隐都**不看设置开没开**：设置是盖在上面的浮层，底下那一页原样留着。
         */}
-        <div className="page-slot" hidden={showSettings || tab !== 'play'}>
+        <div className="page-slot" hidden={tab !== 'play'}>
           <PlayPage />
         </div>
-        {!showSettings && tab === 'vocab' && (
-          <VocabPage onJump={() => setTab('play')} onReview={() => setTab('review')} />
-        )}
-        {!showSettings && tab === 'review' && <ReviewPage onJump={() => setTab('play')} />}
-
-        {/*
-          设置是**独立页面**（v2.2）：整页显示，不再叠在播放页上方把它往下推。
-          「返回跟读」回的是跟读页，不管是从哪一页进来的——设置里绝大多数项是跟读用的。
-        */}
-        {showSettings && <SettingsPage onBack={() => go('play')} />}
+        {tab === 'vocab' && <VocabPage onJump={() => setTab('play')} onReview={() => setTab('review')} />}
+        {tab === 'review' && <ReviewPage onJump={() => setTab('play')} />}
       </div>
+
+      {/*
+        设置浮层。挂在最外层、排在最后：遮罩要盖住整个窗口（包括顶栏），
+        而底下三页一个都不卸载——关掉后还在原来那一页，播放器、滚动位置、复习到第几张都在。
+      */}
+      {showSettings && <SettingsDialog />}
     </div>
   )
 }
