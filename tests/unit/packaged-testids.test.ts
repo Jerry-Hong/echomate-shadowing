@@ -175,7 +175,7 @@ const COMPUTED: Array<{
     template: 'data-testid={`review-grade-${g}`}',
     valueFile: 'shared/review.ts',
     // 取值来源不在组件里：REVIEW_GRADES 定义在 shared/，组件只是 map 它
-    why: '复习评分「记得」，档位来自 shared/review.ts 的 REVIEW_GRADES',
+    why: '复习评分「认识」，档位来自 shared/review.ts 的 REVIEW_GRADES',
   },
   {
     prefix: 'mask-mode-',
