@@ -7,7 +7,6 @@ import { ExplainSettings } from './ExplainSettings'
 import { RecordSettings } from './RecordSettings'
 import { ReviewSettings } from './ReviewSettings'
 import { SegmentSettings } from './SegmentSettings'
-import { VadSettings } from './VadSettings'
 
 /**
  * 设置页的外壳 + LLM 供应商那一组（TDD ADR-5）。
@@ -21,7 +20,6 @@ import { VadSettings } from './VadSettings'
  *   · AboutMeSettings  lookup:aboutMe:get / set（「关于我」，v2.1-M4-4）
  *   · ExplainSettings  explain:count / explain:clear（AI 解词记录，v2.1-M3-5）
  *   · SegmentSettings  shadow:getConfig 的 pauseMs
- *   · VadSettings      shadow:getConfig 的 vad 那一组
  *   · RecordSettings   shadow:getConfig 的 record + recording:usage / clear
  *   · ReviewSettings   review:getConfig
  * 每个文件只认自己那条通道和自己那个 store，互相之间不传 props。
@@ -228,7 +226,6 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       <AboutMeSettings />
       <ExplainSettings />
       <SegmentSettings />
-      <VadSettings />
       <RecordSettings />
       <AudioSettings />
       <ReviewSettings />

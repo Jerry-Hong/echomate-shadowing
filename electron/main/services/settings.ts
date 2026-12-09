@@ -4,7 +4,6 @@ import { sanitizeMaskConfig } from '@shared/mask-config'
 import { sanitizeRecordConfig } from '@shared/record-config'
 import { sanitizeStudyGoalMs } from '@shared/study-config'
 import { sanitizeShadowConfig } from '@shared/shadow-config'
-import { sanitizeVadConfig } from '@shared/vad-config'
 import type {
   LlmSettings,
   MaskConfig,
@@ -13,7 +12,6 @@ import type {
   ShadowConfig,
   ShadowSettings,
   ShadowSettingsPatch,
-  ShadowVadConfig,
 } from '@shared/types'
 import { isProviderKind } from './llm/config'
 import type { Db } from './db'
@@ -32,11 +30,6 @@ const KEYS = {
   reviewPace: 'review.pace',
   reviewDailyLimit: 'review.dailyLimit',
   shadowPauseMs: 'shadow.pauseMs',
-  // v1-M5 自动跟读。不新增表、不新增 channel——settings 本来就是 key-value
-  vadEnabled: 'shadow.vad.enabled',
-  vadSilenceMs: 'shadow.vad.silenceMs',
-  vadSpeechTimeoutMs: 'shadow.vad.speechTimeoutMs',
-  vadSensitivity: 'shadow.vad.sensitivity',
   // v2-M2 字幕遮盖。同样不新增表、不新增 channel。
   // **种子不在这里**：每次选择都重新生成，存下来就不叫"重新洗牌"了（§4B.2）
   maskMode: 'shadow.mask.mode',
@@ -45,10 +38,6 @@ const KEYS = {
   // **只有目标进这张表**：今天累计在 study_days 表里，
   // 而"在不在计时"根本不落库（退出后下次打开一律是暂停，§5.2）
   studyGoalMs: 'study.timer.goalMs',
-  // v2-M4 跟读录音（§6.1 / §6.7）。同样不新增表、不新增 channel。
-  // **"停止保存"那个状态不在这里**：它是 占用 ≥ 上限 推出来的（§6.7），
-  // 存一个标志位就得在清理、改上限、重启三处记得同步它
-  recordEnabled: 'shadow.record.enabled',
   recordMaxBytes: 'shadow.record.maxBytes',
   /*
     ⚠️ 这里曾有 `dictOnlineAudio: 'dict.onlineAudio'`（v2.1-M2-5 在线真人发音），
@@ -169,39 +158,6 @@ export function writeShadowConfig(db: Db, config: Partial<ShadowConfig>): Shadow
 // ---------------------------------------------------------------------------
 
 /**
- * VAD 参数。和断句参数同住 settings 表、同走 `shadow:getConfig` 那条通道，
- * 但**读写分开两个函数**——原因见 ShadowSettingsPatch 的注释：
- * 拖断句滑块不该顺手把四个 VAD 键也写进库里。
- */
-export function readVadConfig(db: Db): ShadowVadConfig {
-  return sanitizeVadConfig({
-    enabled: get(db, KEYS.vadEnabled),
-    silenceMs: get(db, KEYS.vadSilenceMs),
-    speechTimeoutMs: get(db, KEYS.vadSpeechTimeoutMs),
-    sensitivity: get(db, KEYS.vadSensitivity),
-  })
-}
-
-/** 传进来的是**补丁**：没提到的字段保持库里原值，而不是被默认值刷掉 */
-export function writeVadConfig(db: Db, patch: Partial<ShadowVadConfig>): ShadowVadConfig {
-  const clean = sanitizeVadConfig({ ...readVadConfig(db), ...patch })
-  const tx = db.transaction(() => {
-    // 布尔存 '1'/'0' 而不是 'true'/'false'：这张表是明文 SQLite，
-    // 出问题时 SELECT 出来一眼能看懂，读的那侧两种写法都认（见 sanitizeVadConfig）
-    set(db, KEYS.vadEnabled, clean.enabled ? '1' : '0')
-    set(db, KEYS.vadSilenceMs, String(clean.silenceMs))
-    set(db, KEYS.vadSpeechTimeoutMs, String(clean.speechTimeoutMs))
-    set(db, KEYS.vadSensitivity, String(clean.sensitivity))
-  })
-  tx()
-  return clean
-}
-
-// ---------------------------------------------------------------------------
-// v2-M2 字幕遮盖
-// ---------------------------------------------------------------------------
-
-/**
  * 遮盖模式与比例。和 VAD 一样**读写分开两个函数**：
  * 切一下遮盖模式不该顺手把断句参数和四个 VAD 键也写进库里。
  */
@@ -255,7 +211,6 @@ export function writeStudyGoalMs(db: Db, raw: unknown): number {
  */
 export function readRecordConfig(db: Db): RecordConfig {
   return sanitizeRecordConfig({
-    enabled: get(db, KEYS.recordEnabled),
     maxBytes: get(db, KEYS.recordMaxBytes),
   })
 }
@@ -265,7 +220,6 @@ export function writeRecordConfig(db: Db, patch: Partial<RecordConfig>): RecordC
   const clean = sanitizeRecordConfig({ ...readRecordConfig(db), ...patch })
   const tx = db.transaction(() => {
     // 布尔存 '1'/'0'，沿用 v1 约定（读的那侧两种写法都认）
-    set(db, KEYS.recordEnabled, clean.enabled ? '1' : '0')
     set(db, KEYS.recordMaxBytes, String(clean.maxBytes))
   })
   tx()
@@ -280,7 +234,6 @@ export function writeRecordConfig(db: Db, patch: Partial<RecordConfig>): RecordC
 export function readShadowSettings(db: Db): ShadowSettings {
   return {
     ...readShadowConfig(db),
-    vad: readVadConfig(db),
     mask: readMaskConfig(db),
     record: readRecordConfig(db),
   }
@@ -296,7 +249,6 @@ export function readShadowSettings(db: Db): ShadowSettings {
 export function writeShadowSettings(db: Db, patch: ShadowSettingsPatch): ShadowSettings {
   const tx = db.transaction(() => {
     if (patch.pauseMs !== undefined) writeShadowConfig(db, { pauseMs: patch.pauseMs })
-    if (patch.vad !== undefined) writeVadConfig(db, patch.vad)
     if (patch.mask !== undefined) writeMaskConfig(db, patch.mask)
     if (patch.record !== undefined) writeRecordConfig(db, patch.record)
   })

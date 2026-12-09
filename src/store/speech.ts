@@ -1,12 +1,11 @@
 import { create } from 'zustand'
 import { createSpeaker, pickVoice, type Speaker } from '../speech/speak'
-import { usePlayerStore } from './player'
 
 /**
  * 朗读（v2.1-M2-5，TDD §5.4）。
  *
  * 判断全在 `src/speech/speak.ts`（纯函数 + 一个薄控制器），这里只做三件事：
- * 拿语音列表、把控制器接到播放器的关麦/开麦上、给界面一个 `speaking` 标志。
+ * 拿语音列表、给界面一个 `speaking` 标志。
  */
 
 export type VoiceState =
@@ -62,20 +61,8 @@ export const useSpeechStore = create<SpeechState>((set, get) => {
   let speaker: Speaker | null = null
   let chosen: SpeechSynthesisVoice | null = null
 
-  /*
-    ⚠️ 外放要出声之前**先关麦**。
-    跟读模式停在某一句时 VAD 正开着麦等你开口，朗读声会被收回去、
-    被判成"你读完了"，于是视频自己翻页、朗读声还混进录音
-    （理由见 player store 的 beginExternalAudio）。
-  */
-  const onStart = () => {
-    usePlayerStore.getState().beginExternalAudio()
-    set({ speaking: true })
-  }
-  const onEnd = () => {
-    usePlayerStore.getState().endExternalAudio()
-    set({ speaking: false })
-  }
+  const onStart = () => set({ speaking: true })
+  const onEnd = () => set({ speaking: false })
 
   return {
     voice: 'loading',

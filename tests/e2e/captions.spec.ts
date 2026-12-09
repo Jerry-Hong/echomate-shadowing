@@ -10,6 +10,8 @@ import {
   shoot,
   test,
   fillUrl,
+  nativePlay,
+  positionMs,
 } from './fixtures'
 
 /** 手动再起一个 Electron 实例时要用（验证"关掉应用、换个配置再打开"这类场景） */
@@ -441,7 +443,7 @@ test.describe('字幕预处理 · 重新补标点', () => {
  * 正在准备字幕（v2.2，设计稿 Loading，评估报告 B1）。
  *
  * 字幕实测要等约 25 秒，以前这段时间右列只有一个 11px 的「抓取中…」。
- * 现在右栏分三步说到哪了，左边视频下面是「先看一遍」。
+ * 现在右栏分三步说到哪了，并且告诉用户可以先用视频上的控件看一遍。
  * 替身默认瞬间返回，看不到这个画面，所以让它晚 3 秒回来。
  */
 test.describe('正在准备字幕', () => {
@@ -484,36 +486,38 @@ test.describe('正在准备字幕', () => {
     await expect(split).toContainText('切成跟读的句子')
 
     // 下面两行说明
-    await expect(panel).toContainText('视频已经可以播放。字幕准备好之前，可以先完整看一遍，熟悉内容。')
+    await expect(panel).toContainText(
+      '视频已经可以播放。字幕准备好之前，可以先用视频上的控件看一遍，熟悉内容。',
+    )
     await expect(panel).toContainText('字幕只抓一次，之后再打开这个视频不用等。')
 
     await shoot(window, 'captions-loading')
   })
 
-  test('左边视频下面是「先看一遍」，等字幕的时候真的能播；字幕一好换成跟读控制', async ({
+  test('等字幕的时候视频真的能播（用原生控件）；字幕一好，视频下面出现跟读控制', async ({
     window,
   }) => {
     await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
+    await window.locator('[data-testid="player-status"][data-status="ready"]').waitFor()
 
-    const toggle = window.getByTestId('play-toggle')
-    await expect(toggle).toHaveText('先看一遍')
-    await expect(window.getByTestId('controls')).toContainText('字幕准备好后，这里会换成跟读控制')
+    // 视频下面什么都没有：应用自己不画播放键，跟读控制要等字幕
     await expect(window.getByTestId('shadow-bar')).toHaveCount(0)
+    await expect(window.getByTestId('play-toggle')).toHaveCount(0)
 
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('data-playing', 'true')
-    await expect
-      .poll(async () => Number(await window.getByTestId('controls').getAttribute('data-current-ms')))
-      .toBeGreaterThan(300)
+    await nativePlay(window)
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
+    await expect.poll(() => positionMs(window)).toBeGreaterThan(300)
 
-    // 字幕回来：三步让位给全文，「先看一遍」那一行换成跟读控制
+    // 字幕回来：三步让位给全文，视频下面出现跟读控制
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible({
       timeout: 15_000,
     })
     await expect(window.getByTestId('captions-progress')).toHaveCount(0)
     await expect(window.getByTestId('shadow-bar')).toBeVisible()
     await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'shadow')
+    // 已经看了一段：跟读从正在播的那一句接上，而且还在播
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-phase', 'playing')
   })
 
   test('等不及可以直接「换一个视频」回首屏', async ({ window }) => {
@@ -533,7 +537,7 @@ test.describe('正在准备字幕', () => {
 test.describe('字幕没抓到', () => {
   test.use({ fixtureCaptions: 'none' })
 
-  test('右栏说出原因，给「重试」和「换一个视频」；视频本身照常能看', async ({ window }) => {
+  test('右栏说出原因，给「重试」和「换一个视频」，并说明视频本身照常能看', async ({ window }) => {
     await fillUrl(window, URL)
     await window.getByTestId('load-button').click()
 
@@ -546,7 +550,7 @@ test.describe('字幕没抓到', () => {
 
     await expect(window.getByTestId('captions-retry')).toBeEnabled()
     await expect(window.getByTestId('change-video')).toBeVisible()
-    await expect(window.getByTestId('play-toggle')).toBeEnabled()
+    await expect(panel).toContainText('仍然可以用视频上的控件播放')
 
     // 「重试」真的再抓了一次（还是抓不到，但状态走了一圈回来）
     await window.getByTestId('captions-retry').click()

@@ -25,34 +25,6 @@ export function nextUnitIndex(units: ShadowUnit[], index: number): number {
 }
 
 /**
- * 播放位置从 `fromMs` 走到 `toMs` 这段里，**播完**了哪几句（v2-M2 §4B.3）。
- *
- * 「边听边揭」在普通播放下靠它判断该揭开谁：跟读模式关着时没有 `shadowIndex`
- * 可用（恒为 -1），只能看播放头越过了哪些句末。
- *
- * 左开右闭 `(fromMs, toMs]`：`endMs` 恰好等于 `toMs` 算播完了，
- * 等于 `fromMs` 的上一跳已经算过，不能再算一次。
- *
- * ⚠️ **调用方必须先确认这一段是"连续播过去的"**。拖进度条跳过的区间同样满足
- * 这个区间条件，但那些句子用户根本没听过——§4B.3 要求"往后跳过的仍然遮着"。
- * 连续性由播放器那边的 `lastTickMs` 负责（见 store/player.ts），不在这里判，
- * 因为这个函数看不到"中间发生过一次跳转"。
- *
- * `toMs` 允许传 `Infinity`：视频播到底时，最后一句的 `endMs` 可能**不小于**视频总长，
- * 永远等不到"播放位置超过它"的那一跳（真实字幕里很常见）。那时右边界放开，
- * 把剩下的都算播完。
- */
-export function unitsEndedBetween(units: ShadowUnit[], fromMs: number, toMs: number): number[] {
-  if (!(toMs > fromMs)) return []
-  const out: number[] = []
-  for (let i = 0; i < units.length; i++) {
-    const end = units[i].endMs
-    if (end > fromMs && end <= toMs) out.push(i)
-  }
-  return out
-}
-
-/**
  * 非语音标记：`[Music]` `(Applause)` `♪…♪` `>>`。
  * 和断句前那道剔除（segmenter.ts 的 stripNonSpeech）是同一类东西，
  * 这里做的是**兜底**，形状比那边宽松：只要整句除掉标记后没剩下字母数字，就算没有话。

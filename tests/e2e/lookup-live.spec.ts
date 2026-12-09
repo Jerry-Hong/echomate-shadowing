@@ -40,7 +40,6 @@ test.describe('@live 真实供应商查词', () => {
     await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 
     const term = await selectFirstWord(window)
-    await window.getByTestId('lookup-trigger').click()
 
     // 真实模型比替身慢得多，单独放宽这一步
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready', {
@@ -78,7 +77,6 @@ test.describe('@live 真实供应商查词', () => {
     await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 
     const sentence = await selectSentence(window, 1)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready', {
       timeout: 90_000,
     })
@@ -119,7 +117,6 @@ test.describe('@live 真实供应商查词', () => {
     await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
 
     await selectFirstWord(window)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready', {
       timeout: 90_000,
     })

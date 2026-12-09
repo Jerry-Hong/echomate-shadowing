@@ -1,620 +1,455 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isRecordFull } from '@shared/record-config'
 import { hasValidRecording } from '@shared/recording'
 import { formatTime } from '@shared/youtube'
-import { usePlayerStore } from '../store/player'
+import { useLookupStore } from '../store/lookup'
+import { micLevel, usePlayerStore } from '../store/player'
 import { useRecordingStore } from '../store/recording'
 
-/** 播放/暂停 + 进度条 + 跟读控制。 */
-export function PlayerControls() {
-  const status = usePlayerStore((s) => s.status)
-  const currentMs = usePlayerStore((s) => s.currentMs)
-  const durationMs = usePlayerStore((s) => s.durationMs)
-  const toggle = usePlayerStore((s) => s.toggle)
-  const seek = usePlayerStore((s) => s.seek)
-  const beginScrub = usePlayerStore((s) => s.beginScrub)
-  const endScrub = usePlayerStore((s) => s.endScrub)
+/** 按钮里标快捷键的小方框（设计稿 Components：键位直接写在对应按钮上） */
+function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <span className="ep-kbd" aria-hidden="true">
+      {children}
+    </span>
+  )
+}
 
-  /**
-   * 有没有视频。v2-M5 收尾之前这个组件只在有视频时才渲染，
-   * 所以"没视频"这件事从来不用它自己判断；现在整条一直画着（交接包 §5），
-   * 它必须自己知道。
-   *
-   * ⚠️ **不靠 `status === 'idle'` 代替它。** 现在两者确实一起成立
-   * （`teardown()` 会把 status 一起设回 idle），但那是另一条轴的巧合：
-   * status 说的是播放器就绪到哪一步，videoId 说的是有没有视频。
-   * 借一个来代表另一个，哪天 status 多一个中间态就会漏。
-   */
-  const hasVideo = usePlayerStore((s) => s.videoId !== null)
+const PlayIcon = () => (
+  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+    <path d="M3.5 2v8l6.5-4z" />
+  </svg>
+)
 
-  const playing = status === 'playing'
-  // 播放器还没就绪时不让操作，避免点了没反应又不知道为什么
-  const disabled = !hasVideo || status === 'idle' || status === 'loading' || status === 'error'
+const CheckIcon = () => (
+  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 7.5 6 10.5 11 4" />
+  </svg>
+)
+
+/** 「已录下 3.2 秒」里的那个数 */
+const seconds = (ms: number): string => (ms / 1000).toFixed(1)
+
+/** 音量条有几根（设计稿 Shadow：六根） */
+const METER_BARS = 6
+
+/**
+ * 「正在录 0:03」+ 随音量跳动的音量条（设计稿 Shadow 的"正在录"状态）。
+ *
+ * 音量条存在的理由是让用户**确认麦克风真的收到了声音**（评估报告 D1）：
+ * 光有一个红点，录没录上还是只能猜。六根条是最近六次读到的音量，新的从右边进来。
+ *
+ * 音量和计时都由这个组件自己定时去读，不进 store——它们一秒变十几次，
+ * 进了 store 整个跟读控制都得跟着重渲染。
+ */
+function RecordingLive({ startedAt }: { startedAt: number }) {
+  const [levels, setLevels] = useState<number[]>(() => Array(METER_BARS).fill(0))
+  const [elapsedMs, setElapsedMs] = useState(0)
+
+  useEffect(() => {
+    const tick = () => {
+      setLevels((prev) => [...prev.slice(1), micLevel()])
+      setElapsedMs(Date.now() - startedAt)
+    }
+    tick()
+    const timer = setInterval(tick, 90)
+    return () => clearInterval(timer)
+  }, [startedAt])
 
   return (
-    // data-current-ms 是精确播放位置。进度条的 value 会被 step=1000 吸附到整秒，
-    // 读它做断言会有最多 1 秒误差。
-    <div
-      className="controls"
-      data-testid="controls"
-      data-current-ms={currentMs}
-      // 没视频时整条压暗（交接包 §5）。只管看得见的那一半，
-      // 拦截由每个控件自己的 disabled 负责
-      data-empty={!hasVideo}
-    >
-      <button
-        type="button"
-        className="play-toggle"
-        data-testid="play-toggle"
-        data-playing={playing}
-        disabled={disabled}
-        aria-label={playing ? '暂停' : '播放'}
-        onClick={toggle}
+    <span className="ep-rec-live" data-testid="record-live" role="status">
+      <span className="ep-rec-dot" aria-hidden="true" />
+      正在录 <span data-testid="record-elapsed">{formatTime(elapsedMs)}</span>
+      <span
+        className="ep-rec-meter"
+        data-testid="record-meter"
+        // 这一刻的音量（0～100）。条的高度是给人看的，这个数是给测试确认"真的在收音"的
+        data-level={Math.round(levels[METER_BARS - 1] * 100)}
+        aria-hidden="true"
       >
-        {playing ? '❚❚' : '▶'}
-      </button>
-
-      <time className="clock" data-testid="time-current">
-        {formatTime(currentMs)}
-      </time>
-
-      <input
-        type="range"
-        className="seek"
-        data-testid="seek"
-        min={0}
-        max={durationMs || 0}
-        step={1000}
-        value={Math.min(currentMs, durationMs || currentMs)}
-        disabled={disabled || durationMs === 0}
-        aria-label="播放进度"
-        onPointerDown={beginScrub}
-        onChange={(e) => seek(Number(e.target.value))}
-        onPointerUp={(e) => endScrub(Number((e.target as HTMLInputElement).value))}
-      />
-
-      <time className="clock" data-testid="time-duration">
-        {formatTime(durationMs)}
-      </time>
-    </div>
-  )
-}
-
-/**
- * 「先看一遍」（v2.2，Loading 画面）：字幕还没好时视频下面的那一行。
- *
- * 视频 0.4 秒就能播，字幕要等二十多秒——这段时间让用户先看着，而不是干等。
- * 所以这里只有普通的播放 / 暂停和时间，**没有进度条**：字幕一就绪，
- * 这一行就整个换成跟读控制，逐句往下走。
- *
- * testid 沿用播放条那一套（controls / play-toggle / time-*）：它就是那条播放条
- * 在这个画面里的样子，同一时刻只会渲染其中一个。
- */
-export function WatchFirstBar({ waiting }: { waiting: boolean }) {
-  const status = usePlayerStore((s) => s.status)
-  const currentMs = usePlayerStore((s) => s.currentMs)
-  const durationMs = usePlayerStore((s) => s.durationMs)
-  const toggle = usePlayerStore((s) => s.toggle)
-
-  const playing = status === 'playing'
-  // 播放器还没就绪时不让操作，避免点了没反应又不知道为什么
-  const disabled = status === 'idle' || status === 'loading' || status === 'error'
-
-  return (
-    <div className="ep-watch" data-testid="controls" data-current-ms={currentMs}>
-      <button
-        type="button"
-        className="ep-btn"
-        data-testid="play-toggle"
-        data-playing={playing}
-        disabled={disabled}
-        onClick={toggle}
-      >
-        {playing ? (
-          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-            <path d="M2.5 2h2.5v8H2.5zM7 2h2.5v8H7z" />
-          </svg>
-        ) : (
-          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-            <path d="M3.5 2v8l6.5-4z" />
-          </svg>
-        )}
-        {playing ? '暂停' : '先看一遍'}
-      </button>
-      <span className="ep-watch-time">
-        <time data-testid="time-current">{formatTime(currentMs)}</time>
-        {' / '}
-        <time data-testid="time-duration">{formatTime(durationMs)}</time>
+        {levels.map((v, i) => (
+          <span key={i} style={{ height: `${Math.round(4 + v * 12)}px` }} />
+        ))}
       </span>
-      {waiting && <span className="ep-watch-note">字幕准备好后，这里会换成跟读控制</span>}
-    </div>
+    </span>
   )
 }
 
 /**
- * 自动跟读（VAD）当下在做什么。
+ * 跟读控制现在处于哪个阶段（设计稿 Shadow 的四个状态 + 读到末尾）。
  *
- * 这一行是**唯一**告诉用户"它到底有没有在听"的地方。没有它的话，
- * 自动续播在用户眼里就是"有时候会自己往下播、有时候不会"，
- * 出了问题也没法判断是没听见还是判早了。
+ * 界面上的状态行、按钮主次、提示全都从它推出来——**只有这一个出处**，
+ * 所以不会出现"状态行说轮到你了、按钮却还是播放中的样子"。
  */
-function autoLabel(
-  status: ReturnType<typeof usePlayerStore.getState>['vadStatus'],
-  phase: ReturnType<typeof usePlayerStore.getState>['auto']['phase'],
-): string {
-  if (status === 'starting') return '正在准备麦克风…'
-  if (status !== 'ready') return ''
-  switch (phase) {
-    case 'wait_speech':
-      return '🎙 等你开口'
-    case 'speaking':
-      return '🎙 正在听'
-    case 'silence':
-      return '✓ 读完了，马上继续'
-    case 'timed_out':
-      return '⏱ 不等了'
-    default:
-      return ''
-  }
+export type ShadowPhase =
+  /** 视频没在播、也不是停在句末（刚加载完还没开始，或者在视频画面里点了暂停） */
+  | 'waiting'
+  /** 正在播原声 */
+  | 'playing'
+  /** 停在句末、这一句还没有录音 */
+  | 'turn'
+  /** 停在句末、麦克风开着正在录 */
+  | 'recording'
+  /** 停在句末、这一句已经有录音 */
+  | 'done'
+  /** 最后一句也「继续」过了 */
+  | 'ended'
+
+export function shadowPhaseOf(s: {
+  shadowIndex: number
+  pausedForShadow: boolean
+  playing: boolean
+  recording: boolean
+  hasRecording: boolean
+}): ShadowPhase {
+  if (s.shadowIndex < 0) return 'ended'
+  if (s.pausedForShadow) return s.recording ? 'recording' : s.hasRecording ? 'done' : 'turn'
+  return s.playing ? 'playing' : 'waiting'
 }
 
 /**
- * 停在某一句上时，这一行说的是**为什么停在这儿**（2026-10-16 真机改）。
+ * 跟读控制（v2.2，设计稿 Shadow）。紧贴在视频正下方、上面一条 2px 墨色线。
  *
- * ⚠️ 超时那一支**不能说"读完了"**：用户压根没开口，这一句是等不到人声
- * 才停下的。原先这里只有一句"第 N 句读完了 — 跟读后按空格继续"，
- * 而超时的提示由 store 另存一份、在旁边再占一行，于是跟读栏上同时挂着
- * "第 5 句读完了"和"没听到你开口"——两行**互相打架**，用户看哪一行都不对。
+ * 跟读时眼睛在视频和字幕之间来回，要按的键以前在右上角（评估报告 C2）。
+ * 现在"听"和"接下来按什么"在同一处，而且每个按钮上都标着自己的快捷键。
  *
- * 现在只有一行，而且**从 `phase` 推出来**（超时这件事只有一个出处）。
+ * 四行：
+ *   1. 第几句、现在轮到谁；右边是录音状态和进度
+ *   2. 上一句 / 重复本句 / 开始录音 / 继续 / 下一句
+ *   3. 回听（只在停在这一句、而且这一句有录音时出现）
+ *   4. 一行随阶段变的提示
  *
- * 两支都**不提"自动跟读"或"退回手动"**（§6C ⑩）：只开录音的人从来就在手动，
- * 跟他说"已退回手动"只会让人以为坏了。"按空格继续"两种情况下都成立。
- */
-const pausedLabel = (index: number, timedOut: boolean): { main: string; sub: React.ReactNode } =>
-  timedOut
-    ? {
-        main: `第 ${index + 1} 句停在这儿`,
-        sub: (
-          <>
-            — 等了一会儿没听到你开口，按 <kbd className="kbd">空格</kbd> 继续
-          </>
-        ),
-      }
-    : {
-        main: `第 ${index + 1} 句读完了`,
-        sub: (
-          <>
-            — 跟读后按 <kbd className="kbd">空格</kbd> 继续
-          </>
-        ),
-      }
-
-/**
- * 录音标记上那行字（§6.1）。
- *
- * **只认 `micOpen`，不认 phase。** phase 和麦克风不是一回事：
- * `standby`（这一句读完了、停在这儿等你决定）和 `timed_out` 都是
- * "停在那儿但麦是关的"，这两种情况下写「正在录」就是在撒谎——
- * 用户会以为还在录，而实际上一个字节都没在写。
- * 麦开没开由状态机的 `isListening` 推出来（shared/shadow-vad.ts），
- * micOpen 如实反映引擎的实际状态。
- *
- * 抽成纯函数是为了能单测到最后这一环：`isListening(standby) === false`
- * 已经有单测压着，但"麦关着时这行字写什么"在它之前没有任何东西验。
- */
-export function recordBadgeLabel(vadStatus: string, micOpen: boolean): string {
-  if (vadStatus === 'starting') return '⏳ 麦克风准备中…'
-  return micOpen ? '🔴 正在录' : '录音开着'
-}
-
-/**
- * 跟读卡片里的开关（v2-M5 §7.1，交接包 6a）。
- *
- * 从 `.badge.toggle`（一个写着「跟读模式 ✓」的胶囊）换成真正的开关样子：
- * 轨道 + 圆点 + 旁边一行字。**仍然是一个 `<button>`，testid 和 `data-on`
- * 一个字没动**——几十条用例靠它们找元素和判状态，换成 `<input type=checkbox>`
- * 会连带改掉键盘行为和读屏播报，没有必要。
- *
- * `✓` 从文字里去掉了：开没开现在由轨道的颜色和圆点位置表达，
- * 再缀一个勾是同一件事说两遍。
- */
-function Switch({
-  testId,
-  on,
-  disabled,
-  label,
-  title,
-  onToggle,
-}: {
-  testId: string
-  on: boolean
-  disabled?: boolean
-  label: string
-  title: string
-  onToggle: () => void
-}) {
-  return (
-    <button
-      type="button"
-      className={`switch ${on ? 'on' : ''}`}
-      data-testid={testId}
-      data-on={on}
-      role="switch"
-      aria-checked={on}
-      disabled={disabled}
-      onClick={onToggle}
-      title={title}
-    >
-      <span className="switch-track" aria-hidden="true">
-        <span className="switch-knob" />
-      </span>
-      <span className="switch-label">{label}</span>
-    </button>
-  )
-}
-
-/**
- * 跟读控制条。单独一排，避免和普通播放控制混在一起——
- * 跟读模式下"继续"和"播放"是两件不同的事。
- *
- * v1-M5 加了「自动跟读」。它是**叠加层**：底下那套手动按钮
- * （空格 / 继续 / 重复本句）在任何子状态下都原样可用，
- * 自动只是替你按了一下「继续」。
+ * ⚠️ 这里**没有**播放键和进度条：播放和进度用视频上的 YouTube 原生控件，
+ * 用户在那边拖进度、点播放 / 暂停，跟读都接得上（见 store/player.ts）。
  */
 export function ShadowControls() {
   const units = usePlayerStore((s) => s.units)
-  const shadowMode = usePlayerStore((s) => s.shadowMode)
   const shadowIndex = usePlayerStore((s) => s.shadowIndex)
   const pausedForShadow = usePlayerStore((s) => s.pausedForShadow)
   const stickyUnit = usePlayerStore((s) => s.stickyUnit)
-  const setShadowMode = usePlayerStore((s) => s.setShadowMode)
+  const playing = usePlayerStore((s) => s.status === 'playing')
+  const currentMs = usePlayerStore((s) => s.currentMs)
   const shadowContinue = usePlayerStore((s) => s.shadowContinue)
   const shadowRepeat = usePlayerStore((s) => s.shadowRepeat)
+  const shadowPrev = usePlayerStore((s) => s.shadowPrev)
+  const shadowNext = usePlayerStore((s) => s.shadowNext)
 
-  const record = usePlayerStore((s) => s.record)
-  const micOpen = usePlayerStore((s) => s.micOpen)
   const review = usePlayerStore((s) => s.review)
-  const recordPhase = usePlayerStore((s) =>
-    s.review ? 'reviewing' : s.auto.phase === 'standby' ? 'standby' : s.record.enabled ? 'on' : 'off',
-  )
+  const notice = usePlayerStore((s) => s.notice)
+  const recordListen = usePlayerStore((s) => s.recordListen)
+  const recordCompare = usePlayerStore((s) => s.recordCompare)
+  const recordStopReview = usePlayerStore((s) => s.recordStopReview)
+  const attachReviewAudio = usePlayerStore((s) => s.attachReviewAudio)
+
+  const rec = usePlayerStore((s) => s.rec)
+  const micError = usePlayerStore((s) => s.micError)
+  const recordToggle = usePlayerStore((s) => s.recordToggle)
+
   /**
-   * 这一句有没有**还算数**的录音。有了才显示那三个按钮（§6.1）。
-   *
-   * 判据和全文里那个麦克风图标**共用** `hasValidRecording`（§6.4）：
-   * 断句变过之后，失效的录音两处都不出现——各判一套的话，
-   * 迟早变成"图标显示有录音、按钮却不出现"，而用户看不出为什么。
+   * 这一句有没有**还算数**的录音（§6.4）：断句变过之后对不上的那些不算。
+   * 回听那一行和「已录下」都看它。
    */
   const recordings = useRecordingStore((s) => s.entries)
-  const hasRecording = usePlayerStore((s) => hasValidRecording(recordings, shadowIndex, s.units))
+  const entry = hasValidRecording(recordings, shadowIndex, units)
+    ? (recordings.get(shadowIndex) ?? null)
+    : null
   const saveError = useRecordingStore((s) => s.saveError)
 
   /**
    * 空间满了没有（§6.7）。**和主进程判拒用的是同一个函数**（`isRecordFull`）——
-   * 各写一套的话，界面说"还在录"而每一句都被拒，用户完全看不出为什么。
+   * 各写一套的话，界面说"还能录"而每一句都被拒，用户完全看不出为什么。
    */
   const recordFull = useRecordingStore((s) => isRecordFull(s.usage))
   const askClear = useRecordingStore((s) => s.askClear)
 
-  const vad = usePlayerStore((s) => s.vad)
-  const vadStatus = usePlayerStore((s) => s.vadStatus)
-  const vadError = usePlayerStore((s) => s.vadError)
-  const vadNotice = usePlayerStore((s) => s.vadNotice)
-  const phase = usePlayerStore((s) => s.auto.phase)
-  const setAutoShadow = usePlayerStore((s) => s.setAutoShadow)
-
-  const recordListen = usePlayerStore((s) => s.recordListen)
-  const recordCompare = usePlayerStore((s) => s.recordCompare)
-  const recordRerecord = usePlayerStore((s) => s.recordRerecord)
-  const recordStopReview = usePlayerStore((s) => s.recordStopReview)
-  const attachReviewAudio = usePlayerStore((s) => s.attachReviewAudio)
+  /** 查词卡片开着：状态行那句话换成"不会催你"（设计稿 Lookup） */
+  const lookingUp = useLookupStore((s) => s.status !== 'idle')
 
   const audioRef = useRef<HTMLAudioElement>(null)
   /**
-   * 把 `<audio>` 交给 store（它才拿着播放器和状态机）。
-   * 卸载时交还 null，否则跟读栏收起来之后 store 还握着一个已经不在
-   * 文档里的元素——播是能播，但用户看不见也停不掉。
+   * 把 `<audio>` 交给 store（它才拿着播放器）。
+   * 卸载时交还 null，否则 store 还握着一个已经不在文档里的元素——
+   * 播是能播，但用户看不见也停不掉。
    */
   useEffect(() => {
     attachReviewAudio(audioRef.current)
     return () => attachReviewAudio(null)
   }, [attachReviewAudio])
 
-  const hasUnits = units.length > 0
+  const phase = shadowPhaseOf({
+    shadowIndex,
+    pausedForShadow,
+    playing,
+    recording: rec.phase === 'recording',
+    hasRecording: entry !== null,
+  })
+  const yourTurn = phase === 'turn' || phase === 'recording' || phase === 'done'
   /**
-   * ⚠️ 自动跟读那行提示**只在它自己开着时**才说话。
-   * 不加这道闸的话，只开了录音的人会看到"🎙 等你开口"——
-   * 那句话承诺的是"读完我替你翻页"，而那恰恰是他没开的功能。
+   * 「继续」是不是此刻该按的那个键。轮到用户时是；视频停着等用户开始时也是
+   * （刚加载完，整屏只有它能让事情往下走）。播放中不是。
    */
-  const auto = vad.enabled ? autoLabel(vadStatus, phase) : ''
+  const continuePrimary = yourTurn || phase === 'waiting'
+  const n = shadowIndex + 1
 
-  /**
-   * 录音这一层的**持续可见**反馈（§6.1 手动跟读也录时，这是唯一的反馈：
-   * 自动跟读那行提示这时候是不说话的）。
-   *
-   * §6.7 第 5 条：**停止保存期间这个标记必须一直看得见**，而且点它能清理。
-   * 提示条可以被用户关掉（「取消」），关掉之后这里就是唯一的迹象——
-   * 没有它的话，界面上一切如常，而每一句都在被拒。
-   *
-   * v2-M5 提成一个变量：它现在挂在第 1 行开关那一排的右端（交接包 6a），
-   * 而那一行在跟读模式关着时也要画出来。条件里仍然有 `shadowMode`，
-   * 行为和 v2-M4 一个字不差——跟读都没开的时候这个标记本来就不该出现。
-   */
-  const recordBadge =
-    shadowMode && record.enabled ? (
-      recordFull ? (
-        /**
-         * ⚠️ 满了的时候**不看 vadStatus**。
-         *
-         * "空间满了"是磁盘的事，"麦克风能不能用"是另一条轴，两者互不代表。
-         * 跟着 vadStatus 收起来的话，麦克风那边一降级，
-         * "录音已暂停"就连带消失——而那时候它更该在。
-         */
-        <button
-          type="button"
-          className="shadow-hint record-paused"
-          data-testid="record-badge"
-          data-full="true"
-          onClick={askClear}
-          title="录音空间已满，点一下清理全部录音，腾出空间继续录"
-        >
-          ⏸ 录音已暂停：空间已满
-        </button>
-      ) : vadStatus !== 'unavailable' ? (
-        <span
-          className="shadow-hint record-live"
-          data-testid="record-badge"
-          data-full="false"
-          data-mic={micOpen}
-        >
-          {/* 麦关着时在文字前面画一个 7px 的红点（交接包 6a 的「录音开着」） */}
-          {!micOpen && vadStatus !== 'starting' && <span className="dot bad" aria-hidden="true" />}
-          {recordBadgeLabel(vadStatus, micOpen)}
-        </span>
-      ) : null
-    ) : null
+  const statusMain =
+    phase === 'ended'
+      ? '已读到末尾'
+      : phase === 'waiting'
+        ? `第 ${n} 句 · 等你开始`
+        : phase === 'playing'
+          ? `第 ${n} 句 · 正在播原声`
+          : `第 ${n} 句 · 轮到你了`
+  const statusSub =
+    phase === 'ended'
+      ? '按 ← 回到最后一句'
+      : phase === 'waiting'
+        ? '按空格播这一句'
+        : phase === 'playing'
+        ? '播完会停下等你'
+        : phase === 'recording'
+          ? '读完按回车结束'
+          : lookingUp
+            ? '查完词再读也行，不会催你'
+            : phase === 'done'
+              ? '听一下读得怎么样'
+              : '跟着读一遍'
+  const hint =
+    phase === 'ended'
+      ? '整个视频都读完了。想再练哪一句，在右边那一句的句尾点重播。'
+      : phase === 'waiting'
+        ? '按空格开始。这一句播完会自动停下，等你跟读。'
+        : phase === 'playing'
+        ? '这一句播完会自动停下。'
+        : phase === 'recording'
+          ? '麦克风开着。读完按回车结束录音，不会自动停。'
+          : phase === 'done'
+            ? '满意就按空格继续下一句，不满意按回车重录。'
+            : '想录下来和原声对比，按回车开始录音。不录也可以，读完按空格继续。'
 
   return (
-    <div
-      className="shadow-bar"
-      data-testid="shadow-bar"
-      data-mode={shadowMode}
-      // 有没有字幕可跟读。没有时整张卡压暗（交接包 01 号状态的 opacity .6）
-      data-has-units={hasUnits}
-      data-paused={pausedForShadow}
-      data-index={shadowIndex}
-      // 用户主动选中的那一句（点句子 / 重复本句 / 回到原句）。空 = 自动推进来的。
-      // 挂出来是因为它决定"这一句停不停"，而那在界面上看不出区别
-      data-sticky={stickyUnit ?? ''}
-      data-vad-status={vadStatus}
-      data-vad-phase={phase}
-      /* 录音这一层现在处于什么状态。界面上有按钮和提示，这个属性只是让
-         失败信息一眼看得出是哪一边错了（和 data-masked 同一个用法） */
-      data-record={recordPhase}
-      data-record-unit={hasRecording ? shadowIndex : ''}
-      /* 录音到顶了没有（§6.7）。单独一个属性、不挤进 data-record：
-         "空间满了"和"正在回听 / 停在当前句"可以**同时**成立，
-         挤进一个属性的话其中一个必然被另一个盖掉 */
-      data-record-full={recordFull}
-      /* 麦克风此刻是不是真的开着（引擎的实际状态，不是"我们希望它开着"）。
-         §6.2 要求"只在跟读停顿期间开麦"，而那件事在界面上看不出来——
-         这个属性是它唯一的客观出口 */
-      data-mic={micOpen ? 'open' : 'closed'}
-    >
-      {/* ---- 第 1 行：两个开关 + 右边的录音标记 ---- */}
-      <div className="shadow-row shadow-switches">
-        <Switch
-          testId="shadow-toggle"
-          on={shadowMode}
-          disabled={!hasUnits}
-          label="跟读模式"
-          title="开启后播到每句结尾会自动暂停，等你跟读完再继续"
-          onToggle={() => setShadowMode(!shadowMode)}
-        />
-        {/*
-          自动跟读**一直在那儿**（跟读模式关着时是禁用的灰色），不再是
-          "开了跟读才冒出来"。交接包 02 号状态就是这个样子：两个开关
-          并排，用户一眼知道还有这么个功能，而不是开了跟读才发现。
+    <>
+      <section
+        className="ep-shadow"
+        aria-label="跟读控制"
+        data-testid="shadow-bar"
+        data-phase={phase}
+        data-paused={pausedForShadow}
+        data-index={shadowIndex}
+        // 用户主动选中的那一句（重播 / 重复本句 / 上一句下一句 / 回到原句）。空 = 自动推进来的。
+        // 挂出来是因为它决定"这一句停不停"，而那在界面上看不出区别
+        data-sticky={stickyUnit ?? ''}
+        // 精确播放位置。界面上不显示时间，测试靠它确认"真的在走 / 真的停住了"
+        data-current-ms={currentMs}
+        data-record-unit={entry ? shadowIndex : ''}
+        data-record-full={recordFull}
+        // 麦克风此刻是不是真的开着。界面上有红点和音量条，这个属性是它的客观出口
+        data-rec={rec.phase}
+        data-review={review ? `${review.kind}:${review.stage}` : ''}
+      >
+        {/* ---- 第 1 行：第几句、轮到谁；右边是录音状态和进度 ---- */}
+        <div className="ep-shadow-status">
+          <strong className="ep-shadow-main" data-testid="shadow-state">
+            {statusMain}
+          </strong>
+          <span className="ep-shadow-sub" data-testid="shadow-sub">
+            {statusSub}
+          </span>
+          <span className="ep-shadow-gap" />
 
-          禁用条件里有 `!shadowMode`：自动跟读是叠在手动跟读上的一层，
-          跟读模式关着时开它没有意义（它要替你按的那个「继续」都不存在）。
-        */}
-        <Switch
-          testId="auto-shadow-toggle"
-          on={vad.enabled}
-          disabled={!hasUnits || !shadowMode}
-          label="自动跟读"
-          title="开启后，听到你读完这句就自动播下一句。随时可以按空格自己继续"
-          onToggle={() => void setAutoShadow(!vad.enabled)}
-        />
+          {/*
+            录音的三种状态画法完全不同（评估报告 D1：以前「录音开着」和「正在录」
+            都是红点加一行小字，分不清）：
+              · 没在录 —— 什么都不显示；
+              · 正在录 —— 红色圆点 +「正在录 0:03」+ 音量条；
+              · 录完了 —— 绿色对勾 +「已录下 3.2 秒」。
+          */}
+          {phase === 'recording' && <RecordingLive startedAt={rec.startedAt} />}
 
-        <span className="shadow-row-end">{recordBadge}</span>
-      </div>
-
-      {!shadowMode && (
-        <p className="shadow-off-hint" data-testid="shadow-off-hint">
-          {hasUnits
-            ? '打开跟读模式后，每句播到结尾会自动暂停，等你跟读完再继续。'
-            : '加载视频后可以开启跟读。'}
-        </p>
-      )}
-
-      {shadowMode && (
-        <>
-          {/* ---- 第 2 行：状态。左边说在哪一句，右边是进度 ---- */}
-          <div className="shadow-row shadow-status">
-            <span className="shadow-state" data-testid="shadow-state">
-              {pausedForShadow ? (
-                <>
-                  <strong className="shadow-state-main">
-                    {pausedLabel(shadowIndex, phase === 'timed_out').main}
-                  </strong>{' '}
-                  <span className="shadow-state-sub cue">
-                    {pausedLabel(shadowIndex, phase === 'timed_out').sub}
-                  </span>
-                </>
-              ) : shadowIndex >= 0 ? (
-                <>
-                  <span className="shadow-state-main">正在读第 {shadowIndex + 1} 句</span>{' '}
-                  <span className="shadow-state-sub">— 读完会停下等你</span>
-                </>
-              ) : (
-                <span className="shadow-state-main">已读到末尾</span>
-              )}
+          {phase === 'done' && entry && (
+            <span className="ep-rec-done" data-testid="record-done">
+              <CheckIcon /> 已录下 {seconds(entry.durationMs)} 秒
             </span>
-            {shadowIndex >= 0 && (
-              <span className="shadow-progress" data-testid="shadow-progress">
-                {shadowIndex + 1} / {units.length}
-              </span>
+          )}
+
+          {/*
+            §6.7 第 5 条：空间满了之后**这个标记必须一直看得见**，而且点它能清理。
+            顶上那条提示条可以被关掉（「取消」），关掉之后这里就是唯一的迹象。
+          */}
+          {recordFull && (
+            <button
+              type="button"
+              className="ep-link"
+              data-testid="record-badge"
+              data-full="true"
+              onClick={askClear}
+              title="点一下清理全部录音，腾出空间继续录"
+            >
+              录音空间已满，点这里清理
+            </button>
+          )}
+
+          {shadowIndex >= 0 && (
+            <span className="ep-shadow-progress" data-testid="shadow-progress">
+              {n} / {units.length}
+            </span>
+          )}
+        </div>
+
+        {/* ---- 第 2 行：按钮。快捷键以小方框标在按钮里 ---- */}
+        <div className="ep-shadow-actions">
+          <button type="button" className="ep-btn" data-testid="shadow-prev" onClick={shadowPrev}>
+            上一句 <Kbd>←</Kbd>
+          </button>
+          <button
+            type="button"
+            className="ep-btn"
+            data-testid="shadow-repeat"
+            disabled={shadowIndex < 0}
+            onClick={shadowRepeat}
+          >
+            重复本句 <Kbd>R</Kbd>
+          </button>
+
+          {/*
+            录音键：没在录是「开始录音」，在录是红字红边的「结束录音」，录完是「重录」。
+            **播放原声期间禁用**——那时候录进去的是视频的声音。
+            红色只用在这里（正在录），不用于别的强调。
+          */}
+          {phase === 'recording' ? (
+            <button
+              type="button"
+              className="ep-btn ep-rec-stop"
+              data-testid="record-toggle"
+              data-rec="recording"
+              onClick={recordToggle}
+            >
+              <span className="ep-rec-square" aria-hidden="true" /> 结束录音 <Kbd>回车</Kbd>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ep-btn"
+              data-testid="record-toggle"
+              data-rec={rec.phase}
+              disabled={!yourTurn || rec.phase === 'starting' || recordFull}
+              onClick={recordToggle}
+            >
+              <span className="ep-rec-dot" aria-hidden="true" />{' '}
+              {rec.phase === 'starting' ? '正在打开麦克风…' : phase === 'done' ? '重录' : '开始录音'}{' '}
+              <Kbd>回车</Kbd>
+            </button>
+          )}
+
+          {/*
+            ⚠️ **只在轮到用户时才是主要按钮**（停在句末，或者视频停着等用户开始）。
+            播放中它降为次要样式——那时候"该你了"还没发生，
+            把它一直画成最醒目的按钮，等于把"现在轮到你"这个信号用废了。
+          */}
+          <button
+            type="button"
+            className={`ep-btn ep-shadow-continue ${continuePrimary ? 'primary' : ''}`}
+            data-testid="shadow-continue"
+            data-primary={continuePrimary}
+            disabled={shadowIndex < 0}
+            onClick={shadowContinue}
+          >
+            继续 <Kbd>空格</Kbd>
+          </button>
+
+          <button
+            type="button"
+            className="ep-btn"
+            data-testid="shadow-next"
+            disabled={shadowIndex < 0 || shadowIndex >= units.length - 1}
+            onClick={shadowNext}
+          >
+            下一句 <Kbd>→</Kbd>
+          </button>
+        </div>
+
+        {/*
+          回听（§6.1）。**只在停在某句、而且这句已经有录音时出现**——
+          没有录音时「听我的」「原声接我的」没有内容。只针对当前句。
+        */}
+        {phase === 'done' && entry && (
+          <div className="ep-shadow-review" data-testid="record-review-row">
+            <span className="ep-shadow-review-label">回听</span>
+            <button
+              type="button"
+              className="ep-btn"
+              data-testid="record-listen"
+              onClick={() => void recordListen()}
+            >
+              <PlayIcon /> 听我的 <Kbd>L</Kbd>
+            </button>
+            <button
+              type="button"
+              className="ep-btn"
+              data-testid="record-compare"
+              onClick={() => void recordCompare()}
+            >
+              <PlayIcon /> 原声接我的 <Kbd>C</Kbd>
+            </button>
+            {review && (
+              <>
+                <span className="ep-shadow-reviewing" data-testid="record-review-state">
+                  {review.kind === 'compare' && review.stage === 'original'
+                    ? '正在播原声…'
+                    : '正在播你的录音…'}
+                </span>
+                <button
+                  type="button"
+                  className="ep-link"
+                  data-testid="record-stop"
+                  onClick={recordStopReview}
+                >
+                  停
+                </button>
+              </>
             )}
           </div>
+        )}
 
-          {/* ---- 第 3 行：重复本句 + 继续 ---- */}
-          <div className="shadow-row shadow-actions">
-            <button
-              type="button"
-              className="shadow-btn"
-              data-testid="shadow-repeat"
-              disabled={shadowIndex < 0}
-              onClick={shadowRepeat}
-              title="回到本句开头重播"
-            >
-              ↺ 重复本句
-            </button>
+        <p className="ep-shadow-hint" data-testid="shadow-hint">
+          {hint}
+        </p>
 
-            {/*
-              ⚠️ **只在停在句末时才是主按钮**（交接包 6a 第 3 行）。
-              播放中它降为次要样式——那时候"该你了"还没发生，
-              把它一直画成最醒目的按钮，等于把"现在轮到你"这个信号用废了。
-            */}
-            <button
-              type="button"
-              className={`shadow-btn grow ${pausedForShadow ? 'primary' : ''}`}
-              data-testid="shadow-continue"
-              data-primary={pausedForShadow}
-              onClick={shadowContinue}
-              title="播放下一句（空格）"
-            >
-              继续 ▶
-            </button>
-          </div>
+        {notice && (
+          <p className="ep-shadow-hint" data-testid="shadow-notice" role="status">
+            {notice}
+          </p>
+        )}
 
-          {/*
-            v2-M4 回听 / 重录（§6.1）。**只在停在某句、而且这句已经有录音时出现**——
-            没有录音时「听我的」「原声→我的」没有内容，「重录」也无从谈起。
+        {/* 麦克风没拿到：说原因、说这一句没录上、说下一步（shared/mic.ts） */}
+        {micError && (
+          <p className="alert inline" data-testid="mic-error" role="alert">
+            {micError}
+          </p>
+        )}
 
-            放在手动按钮和自动开关**之后**，理由和自动跟读开关一样：
-            主角始终是「继续」和「重复本句」，这三个是读完之后才用得上的东西。
-          */}
-          {pausedForShadow && hasRecording && !review && (
-            <div className="shadow-row shadow-review" data-testid="record-review-row">
-              <span className="shadow-row-label">回听</span>
-              <button
-                type="button"
-                className="shadow-btn"
-                data-testid="record-listen"
-                onClick={() => void recordListen()}
-                title="听一遍自己刚读的"
-              >
-                ▶ 听我的
-              </button>
-              <button
-                type="button"
-                className="shadow-btn"
-                data-testid="record-compare"
-                onClick={() => void recordCompare()}
-                title="先播这句原声，紧接着播你的录音"
-              >
-                ▶ 原声→我的
-              </button>
-              <button
-                type="button"
-                className="shadow-btn"
-                data-testid="record-redo"
-                onClick={() => void recordRerecord()}
-                title="删掉这一句的录音，重新读一遍（读完会停在这句，先听效果）"
-              >
-                ↺ 重录
-              </button>
-            </div>
-          )}
+        {/* 录音存不上必须说出来（§6.4）：一声不响的话，用户下一次想回听才发现 */}
+        {saveError && (
+          <p className="alert inline" data-testid="record-error" role="alert">
+            {saveError}
+          </p>
+        )}
 
-          {review && (
-            <div className="shadow-row shadow-review">
-              <span className="shadow-hint" data-testid="record-review-state">
-                {review.kind === 'compare' && review.stage === 'original'
-                  ? '🔊 原声…'
-                  : '🎧 我的录音…'}
-              </span>
-              <button
-                type="button"
-                className="shadow-btn"
-                data-testid="record-stop"
-                onClick={recordStopReview}
-                title="停下，回到这一句"
-              >
-                ■ 停
-              </button>
-            </div>
-          )}
+        {/*
+          回听用的 `<audio>`。**渲染在 DOM 里**而不是 `new Audio()`：
+          E2E 要能量到它真的拿到了数据、真的在播（§6.6：界面断言要验到"用户真的听得到"）。
+        */}
+        <audio
+          data-testid="record-audio"
+          ref={audioRef}
+          hidden
+          preload="auto"
+          onEnded={recordStopReview}
+        />
+      </section>
 
-          {auto !== '' && (
-            <div className="shadow-row">
-              <span className="shadow-hint auto" data-testid="auto-shadow-state">
-                {auto}
-              </span>
-            </div>
-          )}
-
-          {/*
-            降级与超时提示。**安静回退，但不沉默**——自动跟读用不了的时候，
-            跟读体验退回 v0 手动（一个字不差），但必须说清楚为什么。
-
-            两条都跟着跟读模式一起收起来：跟读都关了还挂着一句
-            "自动跟读不可用"，读起来像应用坏了，而其实什么都没坏。
-          */}
-          {/*
-            ⚠️ 条件是"**有人要麦**"，不是"自动跟读开着"。只开了录音时麦克风
-            一样会失败，而那时候 vad.enabled 是 false——漏掉的话，
-            录音静默地什么都不录，界面上一个字都不说。
-            文案本身按用途分开写（shared/mic.ts）。
-          */}
-          {(vad.enabled || record.enabled) && vadError && (
-            <p className="alert inline" data-testid="vad-error" role="alert">
-              {vadError}
-            </p>
-          )}
-          {vadNotice && (
-            <span className="shadow-hint" data-testid="vad-notice">
-              {vadNotice}
-            </span>
-          )}
-
-          {/* 录音存不上必须说出来（§6.4）：一声不响的话，用户下一次想回听才发现 */}
-          {record.enabled && saveError && (
-            <p className="alert inline" data-testid="record-error" role="alert">
-              {saveError}
-            </p>
-          )}
-
-        </>
-      )}
-
-      {/*
-        回听用的 `<audio>`。
-        · **渲染在 DOM 里**而不是 `new Audio()`：E2E 要能量到它真的拿到了数据、
-          真的在播（§6.6：界面断言要验到"用户真的听得到"）。
-        · **放在 shadowMode 的条件之外**：条件里的话，关一下跟读模式这个元素就
-          没了，而 store 还握着一个已经不在文档里的节点——播是能播，
-          用户看不见也停不掉（ref 的清理只在组件卸载时跑，不在条件切换时跑）。
-      */}
-      <audio
-        data-testid="record-audio"
-        ref={audioRef}
-        hidden
-        preload="auto"
-        onEnded={recordStopReview}
-      />
-    </div>
+      <p className="ep-shadow-note" data-testid="shadow-note">
+        每句播完都会停下等你。什么时候开始录、什么时候结束，都由你按回车决定。录音只存在这台电脑上。
+      </p>
+    </>
   )
 }

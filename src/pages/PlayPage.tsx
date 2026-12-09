@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DictSearch } from '../components/DictSearch'
 import { LookupCard } from '../components/LookupCard'
-import { MaskControls } from '../components/MaskControls'
-import { PlayerControls, ShadowControls, WatchFirstBar } from '../components/PlayerControls'
+import { ShadowControls } from '../components/PlayerControls'
 import { SelfCheck } from '../components/SelfCheck'
 import { StarterVideos } from '../components/StarterVideos'
 import { TranscriptPanel } from '../components/TranscriptPanel'
@@ -10,8 +9,10 @@ import { RecentVideos } from '../components/VideoLibrary'
 import { findUnitByText } from '@shared/transcript'
 import { parseVideoId } from '@shared/youtube'
 import { useCaptionsStore } from '../store/captions'
+import { useLookupStore } from '../store/lookup'
 import { useMaskStore } from '../store/mask'
 import { usePlayerStore } from '../store/player'
+import { useUiStore } from '../store/ui'
 import { useVideosStore } from '../store/videos'
 import { useVocabStore } from '../store/vocab'
 
@@ -31,9 +32,11 @@ export function PlayPage() {
   const [checkDone, setCheckDone] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
   const urlRef = useRef<HTMLInputElement>(null)
+  const pageRef = useRef<HTMLElement>(null)
 
   const videoId = usePlayerStore((s) => s.videoId)
   const status = usePlayerStore((s) => s.status)
+  const currentMs = usePlayerStore((s) => s.currentMs)
   const error = usePlayerStore((s) => s.error)
   const load = usePlayerStore((s) => s.load)
   const teardown = usePlayerStore((s) => s.teardown)
@@ -56,8 +59,8 @@ export function PlayPage() {
     void loadMaskConfig()
   }, [loadMaskConfig])
 
-  // 存好的跟读配置（自动跟读 + 录音 + 断句指纹）要在用户开跟读之前就位。
-  // **只读配置，不碰麦克风**——权限弹窗必须由用户点「自动跟读」/「跟读录音」触发，
+  // 存好的跟读配置（录音上限 + 断句指纹）要在第一次录音之前就位。
+  // **只读配置，不碰麦克风**——权限弹窗必须由用户按「开始录音」触发，
   // 不能应用一起来就弹。它顺带读一次录音占用（§6.7 启动时的那次判定）。
   useEffect(() => {
     void loadShadowConfig()
@@ -67,10 +70,10 @@ export function PlayPage() {
    * **加载一个视频的唯一入口。** 首屏的「加载」、「最近练过」里点标题、
    * 「从这些开始」的卡片、生词本「回到原句」四条路全走它。
    *
-   * 为什么非得是一个函数：跟读 / 麦克风的重置全由 `load()` 内部负责
-   * （销毁旧 adapter、停 ticker、清 shadowIndex / pausedForShadow / stickyUnit、
-   * 再 syncVad 把麦收掉）。各写一套的话迟早变成"从 URL 栏换视频好好的、
-   * 从列表换就残留上一句的跟读状态"——而那种不一致很难看出原因。
+   * 为什么非得是一个函数：跟读状态的重置全由 `load()` 内部负责
+   * （销毁旧 adapter、停 ticker、清 shadowIndex / pausedForShadow / stickyUnit、停掉回听）。
+   * 各写一套的话迟早变成"从首屏换视频好好的、从「回到原句」换就残留上一句的跟读状态"——
+   * 而那种不一致很难看出原因。
    *
    * 播放和抓字幕并行：即使视频禁止嵌入播放，字幕照样能抓到。
    */
@@ -94,6 +97,8 @@ export function PlayPage() {
       if (cur.status === 'loading' && sameVideo(cur.url, target)) return
 
       setUrl(target)
+      // 上一个视频上开着的查词卡片不带到新视频上（它贴着的那一句已经不存在了）
+      useLookupStore.getState().close()
       if (stageRef.current) void load(target, stageRef.current)
       await fetchCaptions(target)
       // §4A.3 的第二个刷新时机：加载完一个视频。放在 await 之后，
@@ -104,24 +109,16 @@ export function PlayPage() {
   )
 
   /**
-   * 回到首屏：停播、放掉麦克风、清空全文和 URL 栏。
+   * 回到首屏：停播、清空全文和 URL 栏。
    * 调用方是「换一个视频」（字幕栏的头、以及字幕还没好时的那一栏）。
    *
    * **不销毁任何已缓存的东西**：字幕缓存、录音、生词都在库里原样留着，
    * 回头从「最近练过」点开还是秒开。收掉的只是屏幕上这一个播放器。
-   *
-   * 全是现成的 store 动作，没有新路径。多出来的那句 `setShadowMode(false)`
-   * 是必须的：`teardown()` 会把 VAD 引擎拆掉并把 vadStatus 置回 'off'，
-   * 但它**不动 shadowMode**（它本来是给页面卸载用的）。不补这一句的话，
-   * 删掉正在播的视频 → 加载新视频时 shadowMode 仍是 true →
-   * `setShadowMode` 不会被调用 → `ensureEngine()` 永远没人触发 →
-   * **自动跟读静默地不工作**，而界面上看不出任何异常。
    */
   const resetToIdle = useCallback(() => {
-    const player = usePlayerStore.getState()
-    player.teardown()
-    player.setShadowMode(false)
+    usePlayerStore.getState().teardown()
     useCaptionsStore.getState().reset()
+    useLookupStore.getState().close()
     setUrl('')
   }, [])
 
@@ -157,23 +154,149 @@ export function PlayPage() {
     clearJump()
   }, [jump, captionsStatus, units, clearJump])
 
-  // 空格键：跟读停在句末时是"继续下一句"，其余情况是普通播放/暂停。
-  // 在输入框里打字时不抢键。
+  /**
+   * 快捷键（v2.2，评估报告 C2）。跟读时手不用离开键盘，键位就写在对应的按钮上：
+   *
+   *   空格 继续 · R 重复本句 · ← / → 上一句 / 下一句 · 回车 开始 / 结束录音 ·
+   *   L 听我的 · C 原声接我的 · M 切换遮盖
+   *
+   * 字幕还没好时只有空格：普通的播放 / 暂停（和点视频上的播放键是一回事）。
+   *
+   * 四种情况下**不插手**：
+   *   · 在输入框里打字（URL 栏、手动查词、设置页的各种输入）；
+   *   · 带着 ⌘ / Ctrl / Alt 的组合键（⌘R 是刷新、⌘C 是复制，不是我们的）；
+   *   · 这一页没在显示（切到了生词本 / 复习）、设置开着、或者有确认弹窗开着；
+   *   · **用键盘**走到某个按钮上（Tab）之后按的空格 / 回车——那是在按那个按钮。
+   *     鼠标点过的按钮不算：刚点过「继续」或某一句的重播，焦点还留在那个按钮上，
+   *     这时按空格要的是"继续"，而不是把那个按钮再按一次
+   *     （不处理的话会一次走两句，或者把刚听完的那一句又重播一遍）。
+   *
+   * "焦点是不是鼠标点出来的"要自己记：`:focus-visible` 在按下任何键之后就对当前焦点
+   * 生效了，等键盘事件到这儿时已经分不出来。
+   */
   useEffect(() => {
+    /** 最近一次被鼠标按下的那个按钮；焦点一挪到别处就作废 */
+    let pointerFocused: Element | null = null
+    const onPointerDown = (e: PointerEvent) => {
+      pointerFocused = (e.target as Element | null)?.closest('button, a[href], [role="button"]') ?? null
+    }
+    const onFocusIn = (e: FocusEvent) => {
+      if (e.target !== pointerFocused) pointerFocused = null
+    }
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return
-      const el = document.activeElement
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+
+      const el = document.activeElement as HTMLElement | null
+      if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLTextAreaElement ||
+        el instanceof HTMLSelectElement ||
+        el?.isContentEditable
+      ) {
+        return
+      }
+
+      const page = pageRef.current
+      if (!page || page.offsetParent === null) return
+      if (useUiStore.getState().settingsOpen) return
+      if (document.querySelector('.modal-backdrop')) return
 
       const s = usePlayerStore.getState()
       if (!s.videoId) return
-      e.preventDefault()
 
-      if (s.shadowMode && s.pausedForShadow) s.shadowContinue()
-      else s.toggle()
+      const onButton = el != null && el.matches('button, a[href], [role="button"]')
+      const keyboardFocused = onButton && el !== pointerFocused
+      const shadowing = s.units.length > 0
+
+      const run = (fn: () => void) => {
+        e.preventDefault()
+        // 焦点留在鼠标点过的按钮上：把它放掉，不然空格松开时浏览器还会再"点"它一次
+        if (onButton) el.blur()
+        fn()
+      }
+
+      if (e.code === 'Space') {
+        if (keyboardFocused) return
+        run(() => (shadowing ? s.shadowContinue() : s.toggle()))
+        return
+      }
+      if (!shadowing) return
+
+      switch (e.code) {
+        case 'Escape':
+          // 查词卡片开着：Esc 关掉它（卡片在字幕流里，不抢焦点，所以由这里统一收）
+          // 「遮盖选项」浮层开着时 Esc 是关浮层的（它自己听），不顺手把卡片也关了
+          if (document.querySelector('[data-testid="transcript-info"]')) break
+          if (useLookupStore.getState().status !== 'idle') run(useLookupStore.getState().close)
+          break
+        case 'Enter':
+        case 'NumpadEnter':
+          if (keyboardFocused) return
+          run(s.recordToggle)
+          break
+        case 'KeyR':
+          run(s.shadowRepeat)
+          break
+        case 'ArrowLeft':
+          run(s.shadowPrev)
+          break
+        case 'ArrowRight':
+          run(s.shadowNext)
+          break
+        case 'KeyL':
+          run(() => void s.recordListen())
+          break
+        case 'KeyC':
+          run(() => void s.recordCompare())
+          break
+        case 'KeyM':
+          run(() => void useMaskStore.getState().toggle())
+          break
+      }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('focusin', onFocusIn)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('focusin', onFocusIn)
+    }
+  }, [])
+
+  /**
+   * 点过视频之后把键盘焦点要回来。
+   *
+   * 视频是一个 YouTube 的 iframe。用鼠标点它（播放键、进度条、画面本身）之后，
+   * 键盘焦点就进了 iframe——那是另一个文档，上面那些快捷键一个都收不到，
+   * 而播放器自己的键盘控制又是关着的（disablekb），于是按什么都没反应。
+   *
+   * iframe 拿走焦点时，外层窗口会收到一次 blur，而 `document.activeElement` 就是那个 iframe。
+   * 认出这种情况后把焦点还给页面。两个时机：
+   *   · blur 之后稍等一下（让这一下点击在 iframe 里走完）；
+   *   · 鼠标回到 iframe 外面的时候（只有落在我们自己文档上的鼠标事件才到得了这里）。
+   * 鼠标操作不受影响：点原生控件靠的是鼠标事件，不需要键盘焦点。
+   */
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const reclaim = () => {
+      const el = document.activeElement
+      if (!(el instanceof HTMLIFrameElement) || !stageRef.current?.contains(el)) return
+      el.blur()
+      window.focus()
+    }
+    const onBlur = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(reclaim, 250)
+    }
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('pointermove', reclaim)
+    return () => {
+      if (timer) clearTimeout(timer)
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('pointermove', reclaim)
+    }
   }, [])
 
   const submit = (e: React.FormEvent) => {
@@ -196,6 +319,7 @@ export function PlayPage() {
 
   return (
     <main
+      ref={pageRef}
       className="page play-page"
       data-testid="play-page"
       data-ready={checkDone}
@@ -280,6 +404,8 @@ export function PlayPage() {
             data-testid="player-status"
             data-status={status}
             data-video-id={videoId ?? ''}
+            // 精确播放位置。应用不显示时间（原生控件上有），测试靠它确认"真的在走 / 真的停住了"
+            data-current-ms={currentMs}
           >
             <div className="stage ep-stage" data-testid="player-stage">
               {/*
@@ -293,30 +419,22 @@ export function PlayPage() {
           </section>
 
           {/*
-            视频正下方：字幕没好之前是「先看一遍」，好了之后换成跟读控制。
-            跟读时眼睛在视频和字幕之间来回，要按的键就该在视频下面，而不是右上角。
+            视频正下方只有跟读控制（字幕就绪后才有）。播放键和进度条用的是视频上的
+            YouTube 原生控件——字幕还没好时，用户就用它先看一遍。
           */}
-          {captionsReady ? (
-            <>
-              <ShadowControls />
-              <PlayerControls />
-            </>
-          ) : (
-            <WatchFirstBar waiting={captionsStatus === 'loading'} />
-          )}
+          {captionsReady && <ShadowControls />}
         </div>
 
         <aside className="ep-play-side" data-testid="transcript-col">
-          {captionsReady && (
-            <div className="transcript-tools">
-              <MaskControls />
-            </div>
-          )}
           <TranscriptPanel onChangeVideo={resetToIdle} />
+          {/*
+            手动查词在字幕栏最底下、提示小字的下面（设计稿里没有单独画它，保留功能）。
+            搜索框里查到的结果用同一张卡片，显示在输入框上方。
+          */}
           {captionsReady && (
-            <div className="lookup-dock" data-testid="lookup-dock">
+            <div className="ep-dock" data-testid="lookup-dock">
+              <LookupCard docked />
               <DictSearch />
-              <LookupCard />
             </div>
           )}
         </aside>

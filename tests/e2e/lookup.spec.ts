@@ -13,6 +13,9 @@ import {
   test,
   writeDb,
   fillUrl,
+  openTranscriptInfo,
+  closeTranscriptInfo,
+  positionMs,
 } from './fixtures'
 
 /**
@@ -40,7 +43,6 @@ async function aiExplain(
   page: import('@playwright/test').Page,
   settle: 'done' | 'error' | 'cancelled' | 'none' = 'done',
 ) {
-  await page.getByTestId('lookup-trigger').click()
   // 词典那一步先到位，卡片才会显示出 AI 按钮
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
@@ -381,15 +383,18 @@ test.describe('查词 · 与播放的关系', () => {
     await loadTranscript(window)
     // 先关掉跟随播放：自动滚动会让文字一直在动，双击选不稳。
     // 这测的是"划词不回切"，不是滚动，所以把滚动这个变量去掉。
+    await openTranscriptInfo(window)
     await window.getByTestId('follow-toggle').click()
     await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'false')
+    await closeTranscriptInfo(window)
 
-    await window.getByTestId('play-toggle').click()
+    await window.getByTestId('shadow-continue').click()
     await window.waitForTimeout(400)
 
-    const before = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
+    const before = await positionMs(window)
     await selectFirstWord(window, 3)
-    const after = Number(await window.getByTestId('controls').getAttribute('data-current-ms'))
+    const after = await positionMs(window)
+    await expect(window.getByTestId('shadow-bar')).toHaveAttribute('data-index', '0')
 
     // 第 3 句起点在 10 秒开外，真回切了这里会是个很大的负跳变
     expect(after).toBeGreaterThanOrEqual(before - 500)
@@ -594,7 +599,6 @@ test.describe('查词 · 词典优先', () => {
     await loadTranscript(window)
 
     await selectText(window, 'college')
-    await window.getByTestId('lookup-trigger').click()
 
     const card = window.getByTestId('lookup-card')
     await expect(card).toHaveAttribute('data-status', 'ready')
@@ -620,7 +624,6 @@ test.describe('查词 · 词典优先', () => {
   test('变形的词靠词形还原查到原型', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'stories')
-    await window.getByTestId('lookup-trigger').click()
 
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     /*
@@ -641,7 +644,6 @@ test.describe('查词 · 词典优先', () => {
   test('句首大写的词靠四种大小写查到', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'Today')
-    await window.getByTestId('lookup-trigger').click()
 
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'case')
@@ -665,7 +667,6 @@ test.describe('查词 · 词典优先', () => {
   test('多行释义按行显示，界面上一个字面 \\n 都没有', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'trust')
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     // trust 有 5 行释义（n. / a. / vt. / vi. / [计]）
@@ -693,7 +694,7 @@ test.describe('查词 · 词典优先', () => {
     await loadTranscript(window)
     // 字幕里没有 saw，用搜索框查 —— 这也顺带验了搜索框走的是同一条路
     await window.getByTestId('dict-search-input').fill('saw')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     // 主答案还是用户查的那个词（词头和标题一样，所以不重复印）
@@ -720,7 +721,7 @@ test.describe('查词 · 词典优先', () => {
   test('弯撇号的词：查得到，音标也照常显示', async ({ window }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('it’s')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'exact')
@@ -732,7 +733,6 @@ test.describe('查词 · 词典优先', () => {
   test('词形还原命中时不出现「也可能是」那一块', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'stories')
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('dict-block')).toHaveAttribute('data-step', 'lemma')
     await expect(window.getByTestId('dict-also')).toHaveCount(0)
   })
@@ -744,7 +744,7 @@ test.describe('查词 · 词典优先', () => {
 
     await window.getByTestId('dict-search-input').fill('serendipity')
     await expect(window.getByTestId('dict-search-go')).toBeEnabled()
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
 
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('lookup-term')).toHaveText('serendipity')
@@ -804,7 +804,6 @@ test.describe('查词 · 词典优先', () => {
     test('词形还原命中时读的是 stories，不是 story', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, 'stories')
-      await window.getByTestId('lookup-trigger').click()
       await window.getByTestId('speak').click()
 
       expect((await spoken(window)).map((s) => s.text)).toEqual(['stories'])
@@ -813,7 +812,7 @@ test.describe('查词 · 词典优先', () => {
     test('缩写读原样 gonna，不读展开式', async ({ window }) => {
       await loadTranscript(window)
       await window.getByTestId('dict-search-input').fill('gonna')
-      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('dict-search-input').press('Enter')
       await window.getByTestId('speak').click()
 
       expect((await spoken(window)).map((s) => s.text)).toEqual(['gonna'])
@@ -823,7 +822,6 @@ test.describe('查词 · 词典优先', () => {
     test('词典里查不到的词也能朗读', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, "else's")
-      await window.getByTestId('lookup-trigger').click()
       await expect(window.getByTestId('dict-miss')).toBeVisible()
       await window.getByTestId('speak').click()
 
@@ -833,7 +831,6 @@ test.describe('查词 · 词典优先', () => {
     test('整句也能朗读', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, 'I never graduated from college.')
-      await window.getByTestId('lookup-trigger').click()
       await window.getByTestId('speak').click()
 
       expect((await spoken(window)).map((s) => s.text)).toEqual(['I never graduated from college.'])
@@ -847,7 +844,7 @@ test.describe('查词 · 词典优先', () => {
     test('弯撇号的词读出来是直撇号形式', async ({ window }) => {
       await loadTranscript(window)
       await window.getByTestId('dict-search-input').fill('it’s')
-      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('dict-search-input').press('Enter')
       await window.getByTestId('speak').click()
 
       expect((await spoken(window)).map((s) => s.text)).toEqual(["it's"])
@@ -864,7 +861,7 @@ test.describe('查词 · 词典优先', () => {
     test('词组里的弯撇号也要归一（这条路不经过 dict-service）', async ({ window }) => {
       await loadTranscript(window)
       await window.getByTestId('dict-search-input').fill('it’s fine')
-      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('dict-search-input').press('Enter')
       await expect(window.getByTestId('dict-miss')).toBeVisible()
       await window.getByTestId('speak').click()
 
@@ -957,7 +954,6 @@ test.describe('查词 · 词典优先', () => {
 
       await loadTranscript(window)
       await selectText(window, 'college')
-      await window.getByTestId('lookup-trigger').click()
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
       const speak = window.getByTestId('speak')
       await expect(speak).not.toContainText('真人发音')
@@ -983,7 +979,6 @@ test.describe('查词 · 词典优先', () => {
   test('查不到时给的是引导，不是错误态', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, "else's")
-    await window.getByTestId('lookup-trigger').click()
 
     const card = window.getByTestId('lookup-card')
     // 不是 error：查不到是正常的下一步
@@ -1014,7 +1009,6 @@ test.describe('查词 · 词典优先', () => {
     test('词典照常完整可用；阳性对照 —— 点 AI 解词才提示去设置页', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, 'college')
-      await window.getByTestId('lookup-trigger').click()
 
       // 没 key 也有完整的词典内容
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
@@ -1050,7 +1044,6 @@ test.describe('查词 · 词典优先', () => {
   test('纯词典结果也能收藏，复习时显示词典内容（PRD §9.3）', async ({ window, userDataDir }) => {
     await loadTranscript(window)
     await selectText(window, 'college')
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     await window.getByTestId('lookup-save').click()
@@ -1085,7 +1078,7 @@ test.describe('查词 · 词典优先', () => {
   test('gonna：给展开式和一句说明，不列 going / to 的释义', async ({ window }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('gonna')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 
     await expect(window.getByTestId('dict-expanded')).toContainText('gonna = going to')
@@ -1102,7 +1095,6 @@ test.describe('查词 · 词典优先', () => {
   test('整句：不查词典，而且没有 AI 讲解时不给收藏', async ({ window }) => {
     await loadTranscript(window)
     await selectText(window, 'I never graduated from college.')
-    await window.getByTestId('lookup-trigger').click()
 
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('dict-block')).toHaveCount(0)
@@ -1125,7 +1117,6 @@ test.describe('查词 · 词典优先', () => {
     test('卡片照常打开、AI 入口照常可用', async ({ window }) => {
       await loadTranscript(window)
       await selectText(window, 'college')
-      await window.getByTestId('lookup-trigger').click()
 
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
       await expect(window.getByTestId('dict-miss')).toBeVisible()

@@ -1,5 +1,4 @@
 import { DEFAULT_SHADOW_CONFIG, SEG_RULE_VERSION, SHADOW_LIMITS } from '@shared/shadow-config'
-import { DEFAULT_VAD_CONFIG, VAD_LIMITS } from '@shared/vad-config'
 import { expect, loadVideo, readDb, shoot, test } from './fixtures'
 
 /**
@@ -116,114 +115,15 @@ test.describe('跟读断句设置', () => {
   })
 
   /**
-   * 自动跟读（v1-M5）。这一组只验**配置这条链路**：
-   * 界面 → shadow:setConfig → settings 表 → 读回来。
-   *
-   * 麦克风和模型不在这里——设置页里打开开关时跟读模式还没开，
-   * 引擎不会建（见 store 的 ensureEngine），所以这一组离线、确定性。
-   * 真机那条由 `npm run e2e:dev` 和人工 review 覆盖。
+   * v2.2：整组「自动跟读」设置连同它背后的功能一起删掉了（录音改成按回车手动开始，
+   * 不再有"听到你读完自动继续"）。设置页里不该再有它，也不该再有「跟读录音」的开关。
    */
-  test.describe('自动跟读设置', () => {
-    test('默认关，而且设置页一打开不会往库里写 VAD 的键', async ({ window, userDataDir }) => {
-      await window.getByTestId('settings-open').click()
-      const panel = window.getByTestId('vad-settings')
-      await expect(panel).toBeVisible()
-
-      // 默认关：老库升级、新装用户都不该莫名其妙开始要麦克风权限
-      await expect(panel).toHaveAttribute('data-enabled', 'false')
-      await expect(panel).toHaveAttribute('data-silence-ms', String(DEFAULT_VAD_CONFIG.silenceMs))
-      await expect(panel).toHaveAttribute(
-        'data-speech-timeout-ms',
-        String(DEFAULT_VAD_CONFIG.speechTimeoutMs),
-      )
-      await expect(panel).toHaveAttribute('data-sensitivity', String(DEFAULT_VAD_CONFIG.sensitivity))
-
-      const rows = readDb(userDataDir, (db) =>
-        db.prepare("SELECT key FROM settings WHERE key LIKE 'shadow.%'").all(),
-      )
-      expect(rows).toEqual([])
-    })
-
-    test('打开开关只落 shadow.vad.* 四行，不碰断句参数', async ({ window, userDataDir }) => {
-      await window.getByTestId('settings-open').click()
-      await window.getByTestId('vad-enabled').click()
-      await expect(window.getByTestId('vad-settings')).toHaveAttribute('data-enabled', 'true')
-
-      const rows = readDb(userDataDir, (db) =>
-        db.prepare("SELECT key, value FROM settings WHERE key LIKE 'shadow.%'").all(),
-      ) as Array<{ key: string; value: string }>
-
-      expect(Object.fromEntries(rows.map((r) => [r.key, r.value]))).toEqual({
-        'shadow.vad.enabled': '1',
-        'shadow.vad.silenceMs': String(DEFAULT_VAD_CONFIG.silenceMs),
-        'shadow.vad.speechTimeoutMs': String(DEFAULT_VAD_CONFIG.speechTimeoutMs),
-        'shadow.vad.sensitivity': String(DEFAULT_VAD_CONFIG.sensitivity),
-      })
-    })
-
-    test('三个旋钮的上下限就是 shared 里那一份，拖完存得进去', async ({ window, userDataDir }) => {
-      await window.getByTestId('settings-open').click()
-
-      for (const key of ['silenceMs', 'speechTimeoutMs', 'sensitivity'] as const) {
-        const slider = window.getByTestId(`vad-${key}`)
-        await expect(slider).toHaveAttribute('min', String(VAD_LIMITS[key].min))
-        await expect(slider).toHaveAttribute('max', String(VAD_LIMITS[key].max))
-      }
-
-      await window.getByTestId('vad-silenceMs').fill('1500')
-      await window.getByTestId('vad-sensitivity').fill('80')
-      await expect(window.getByTestId('vad-settings')).toHaveAttribute('data-silence-ms', '1500')
-      await expect(window.getByTestId('vad-silenceMs-value')).toHaveText('1.5 秒')
-
-      const rows = readDb(userDataDir, (db) =>
-        db.prepare("SELECT key, value FROM settings WHERE key LIKE 'shadow.vad.%'").all(),
-      ) as Array<{ key: string; value: string }>
-      const stored = Object.fromEntries(rows.map((r) => [r.key, r.value]))
-
-      expect(stored['shadow.vad.silenceMs']).toBe('1500')
-      expect(stored['shadow.vad.sensitivity']).toBe('80')
-      // 只改了两个旋钮，总开关不该被带着一起翻
-      expect(stored['shadow.vad.enabled']).toBe('0')
-    })
-
-    test('关掉设置页再打开，读回的是存过的值', async ({ window }) => {
-      await window.getByTestId('settings-open').click()
-      await window.getByTestId('vad-enabled').click()
-      await window.getByTestId('vad-speechTimeoutMs').fill('15000')
-      await window.getByTestId('settings-close').click()
-
-      await window.getByTestId('settings-open').click()
-      await expect(window.getByTestId('vad-settings')).toHaveAttribute('data-enabled', 'true')
-      await expect(window.getByTestId('vad-settings')).toHaveAttribute(
-        'data-speech-timeout-ms',
-        '15000',
-      )
-    })
-
-    test('「恢复默认」只还原三个旋钮，不动总开关', async ({ window }) => {
-      await window.getByTestId('settings-open').click()
-      await expect(window.getByTestId('vad-reset')).toBeDisabled()
-
-      await window.getByTestId('vad-enabled').click()
-      // 开关不算"改过参数"，「恢复默认」不该因此亮起来
-      await expect(window.getByTestId('vad-reset')).toBeDisabled()
-
-      await window.getByTestId('vad-silenceMs').fill('2000')
-      await expect(window.getByTestId('vad-reset')).toBeEnabled()
-      await window.getByTestId('vad-reset').click()
-
-      await expect(window.getByTestId('vad-settings')).toHaveAttribute(
-        'data-silence-ms',
-        String(DEFAULT_VAD_CONFIG.silenceMs),
-      )
-      await expect(window.getByTestId('vad-settings')).toHaveAttribute('data-enabled', 'true')
-    })
-
-    /** M4 那个「VAD 冒烟（临时）」区块已经删掉，正式界面上不该再有它 */
-    test('M4 的临时冒烟区块不在了', async ({ window }) => {
-      await window.getByTestId('settings-open').click()
-      await expect(window.getByTestId('vad-spike')).toHaveCount(0)
-    })
+  test('设置页里没有「自动跟读」那一组，也没有「跟读录音」的开关', async ({ window }) => {
+    await window.getByTestId('settings-open').click()
+    await expect(window.getByTestId('record-settings')).toBeVisible()
+    await expect(window.getByTestId('vad-settings')).toHaveCount(0)
+    await expect(window.getByTestId('vad-enabled')).toHaveCount(0)
+    await expect(window.getByTestId('record-enabled')).toHaveCount(0)
   })
 
   test('抓完字幕时，断句规则的指纹跟着落库', async ({ window, userDataDir }) => {

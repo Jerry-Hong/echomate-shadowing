@@ -44,7 +44,6 @@ async function explainCollege(page: Page) {
   await page.getByTestId('load-button').click()
   await expect(page.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
   await selectText(page, 'college')
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   await expect(page.getByTestId('explain')).toHaveAttribute('data-status', 'done', {

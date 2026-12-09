@@ -172,6 +172,8 @@ describe('索引与占用', () => {
     const { store } = s
     const r = store.getState()
 
+    // 索引只认"屏幕上这个视频"：先打开它
+    await r.loadForVideo(VIDEO)
     r.beginUnit(VIDEO, 2)
     r.collect(VIDEO, 2, audio(1200))
     await r.commit(VIDEO, 2, META)
@@ -186,6 +188,43 @@ describe('索引与占用', () => {
       segSig: META.segSig,
     })
     expect(store.getState().usage.count).toBe(1)
+  })
+
+  /**
+   * 存盘是异步的（v2.2：按「继续」/ 换视频的那一刻录音才交去存）。
+   * 等它回来时屏幕上已经是另一个视频——文件照存、占用照更新，
+   * 但**不许**把它记进新视频的索引：那会让新视频的同一个句号凭空多出一行「回听」。
+   */
+  it('存盘回来时已经换了视频：占用更新，但不记进新视频的索引', async () => {
+    const { store } = s
+    const r = store.getState()
+
+    await r.loadForVideo(VIDEO)
+    r.beginUnit(VIDEO, 2)
+    r.collect(VIDEO, 2, audio(1200))
+    const saving = r.commit(VIDEO, 2, META)
+    // 存盘还在路上，用户已经打开了另一个视频
+    await r.loadForVideo('another-vid')
+    await saving
+
+    expect(store.getState().entries.size).toBe(0)
+    expect(store.getState().usage.count).toBe(1)
+    expect(store.getState().saveError).toBeNull()
+  })
+
+  /** 回到首屏（reset）之后存盘才回来：同理，不往一个已经清空的索引里塞东西 */
+  it('存盘回来时已经回了首屏：不往清空了的索引里塞东西', async () => {
+    const { store } = s
+    const r = store.getState()
+
+    await r.loadForVideo(VIDEO)
+    r.beginUnit(VIDEO, 2)
+    r.collect(VIDEO, 2, audio(1200))
+    const saving = r.commit(VIDEO, 2, META)
+    r.reset()
+    await saving
+
+    expect(store.getState().entries.size).toBe(0)
   })
 
   it('打开视频时把这个视频有录音的句子读回来', async () => {
@@ -211,6 +250,7 @@ describe('索引与占用', () => {
     })
     const r = store.getState()
 
+    await r.loadForVideo(VIDEO)
     r.beginUnit(VIDEO, 0)
     r.collect(VIDEO, 0, audio(500))
     await r.commit(VIDEO, 0, META)

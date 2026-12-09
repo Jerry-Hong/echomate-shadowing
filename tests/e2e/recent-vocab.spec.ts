@@ -25,7 +25,6 @@ async function loadTranscript(page: Page) {
 
 async function openCard(page: Page, needle: string) {
   await selectText(page, needle)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
 }
 

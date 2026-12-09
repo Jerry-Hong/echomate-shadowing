@@ -439,7 +439,6 @@ test.describe('最近练过', () => {
       // 收藏一个生词，让它挂在这个视频上
       const term = await selectFirstWord(window)
       expect(term).not.toBe('')
-      await window.getByTestId('lookup-trigger').click()
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
       await window.getByTestId('lookup-save').click()
       await expect(window.getByTestId('lookup-save')).toHaveAttribute('data-saved', 'true')
@@ -476,7 +475,6 @@ test.describe('最近练过', () => {
       await loadFromUrlBar(window, URL_A)
 
       const term = await selectFirstWord(window)
-      await window.getByTestId('lookup-trigger').click()
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
       await window.getByTestId('lookup-save').click()
       await expect(window.getByTestId('lookup-save')).toHaveAttribute('data-saved', 'true')

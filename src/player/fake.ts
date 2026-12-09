@@ -27,6 +27,22 @@ export class FakeAdapter implements PlayerAdapter {
     box.dataset.testid = 'fake-player'
     box.dataset.videoId = videoId
     box.textContent = `FAKE PLAYER · ${videoId}`
+    /**
+     * 测试缝：让 E2E 把播放位置直接挪到某处（`fake-seek` 事件，detail 是毫秒）。
+     *
+     * 应用自己不画进度条：用户拖的是 YouTube 原生的那条，应用只看得到"位置跳了"。
+     * 这个事件造的就是那个现象——既用来验"拖进度之后跟读接得上"，
+     * 也用来把"等这一句播完"从十几秒缩到一两秒。
+     * 只有这个假播放器认它——真实的 YouTube 适配器里没有这条路。
+     */
+    box.addEventListener('fake-seek', (e) => this.seekTo(Number((e as CustomEvent).detail)))
+    /**
+     * 同一类测试缝：模拟用户点了**播放器自己的**播放 / 暂停键。
+     * 真实的 YouTube 播放器带原生控件，用户会绕过应用直接操作它；
+     * 应用那一侧只看得到"状态变了"，这两个事件造的就是那个现象。
+     */
+    box.addEventListener('fake-play', () => this.play())
+    box.addEventListener('fake-pause', () => this.pause())
     this.opts.container.replaceChildren(box)
 
     this.opts.onStatus('ready')

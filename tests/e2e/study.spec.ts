@@ -1,6 +1,15 @@
 import { _electron, type ElectronApplication } from '@playwright/test'
 import { resolve } from 'node:path'
-import { CAPTIONS_FIXTURE, expect, readDb, shoot, test, unhover, fillUrl } from './fixtures'
+import {
+  CAPTIONS_FIXTURE,
+  expect,
+  readDb,
+  shoot,
+  test,
+  unhover,
+  fillUrl,
+  playToEndOf,
+} from './fixtures'
 import type { StudyResponse, StudyToday } from '@shared/types'
 
 /**
@@ -344,9 +353,10 @@ test('切到生词本、视频暂停时，数字仍在走', async ({ window }) =
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
 
-  await window.getByTestId('play-toggle').click()
+  // v2.2：没有播放键了。「继续」开始播第一句，播到句末它自己停下
+  await window.getByTestId('shadow-continue').click()
   await expect(window.locator('[data-testid="player-status"][data-status="playing"]')).toBeVisible()
-  await window.getByTestId('play-toggle').click()
+  await playToEndOf(window, 0)
   await expect(window.locator('[data-testid="player-status"][data-status="paused"]')).toBeVisible()
 
   // 视频停了，学习计时**没停**
@@ -622,7 +632,7 @@ test('到点出现提示条，播放没停、计时没停，不会出现第二�
   await fillUrl(window, VIDEO_URL)
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="player-status"][data-status="ready"]')).toBeVisible()
-  await window.getByTestId('play-toggle').click()
+  await window.getByTestId('shadow-continue').click()
   await expect(window.locator('[data-testid="player-status"][data-status="playing"]')).toBeVisible()
 
   const banner = window.getByTestId('study-reminder')

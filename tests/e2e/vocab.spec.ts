@@ -35,7 +35,6 @@ const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
  * （M3-4 期间讲解一个字都不存，那一版的断言正好相反。）
  */
 async function aiExplain(page: Page) {
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   await expect(page.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -638,7 +637,6 @@ test.describe('复习 · 显示什么（M5-2）', () => {
     await window.getByTestId('load-button').click()
     await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
     const term = await selectFirstWord(window, 0)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('dict-block')).toBeVisible()
     await window.getByTestId('lookup-save').click()

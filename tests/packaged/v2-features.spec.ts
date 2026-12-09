@@ -22,7 +22,7 @@ import { expect, launchPackaged, loadVideo, readDb, test, waitReady } from './fi
  * 不复制 `.db` 文件出去读。库是 WAL 模式（`db.ts` 的 `journal_mode = WAL`），
  * 只复制主库文件会漏掉还在 WAL 里、尚未 checkpoint 的那部分，
  * 表现是"刚写的数据查不到"——2026-10-22 核对真机数据时正是在这上面绕了一圈
- * （TDD §11g）。只读连接能看见运行中进程已提交的事务，`vad.spec` 那条
+ * （TDD §11g）。只读连接能看见运行中进程已提交的事务，当年 `vad.spec` 那条
  * 「自动跟读的设置在打包版里存得住」一直这么读、一直是绿的。
  */
 
@@ -110,9 +110,8 @@ test.describe('跟读录音（打包版）', () => {
   /**
    * 手拼一个最小的合法 WAV（44 字节头 + 一小段静音 PCM）。
    *
-   * **不走真实语音注入**：`__vadTestStream` 那个测试缝在打包产物里已经被剥掉，
-   * `vad.spec` 还有一条正面用例盯着"搜不到它"。所以打包版这一侧只能从
-   * `recording:save` 这个 IPC 入口进——而这恰好就是 §8 要验的那件事：
+   * **不走麦克风**：打包版这一侧不给页面装假麦克风（那一层由 tests/e2e/recording.spec.ts 验），
+   * 从 `recording:save` 这个 IPC 入口进——而这恰好就是 §8 要验的那件事：
    * 字节到了主进程之后，**到底写没写进应用数据目录**。
    */
   function wavBytes(samples = 160): number[] {

@@ -41,7 +41,6 @@ async function loadTranscript(page: Page) {
 /** 划词 → 点「AI 解词」→ 等到终态 */
 async function explain(page: Page, needle: string, settle: 'done' | 'error' | 'none' = 'done') {
   await selectText(page, needle)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   if (settle !== 'none') {
@@ -205,7 +204,7 @@ test.describe('讲解 · 来源提示', () => {
   test('搜索框里查的词不算这个视频的：入库时 video_id 为空', async ({ window, userDataDir }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('serendipity')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await window.getByTestId('lookup-ai').click()
     await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -235,7 +234,7 @@ test.describe('讲解 · 词形折叠', () => {
   test('查 went：讲解挂在 go 上，界面说清这层关系', async ({ window, userDataDir }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('went')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await window.getByTestId('lookup-ai').click()
     await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -370,7 +369,6 @@ test.describe('讲解 · 边生成边显示', () => {
     await expect(window.getByTestId('explain-text')).not.toBeEmpty()
 
     await selectText(window, 'graduated')
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-term')).toHaveText('graduated')
 
     // 新卡片上讲解块整个不在（还没点 AI 解词），AI 入口回到初始态
@@ -630,7 +628,6 @@ test.describe('讲解 · 随收藏存入', () => {
     const sentence = 'I never graduated from college.'
 
     await selectText(window, sentence)
-    await window.getByTestId('lookup-trigger').click()
     await expect(window.getByTestId('lookup-kind')).toHaveText('句子')
     // 还没解析时不给收藏，提示说清下一步该干什么
     await expect(window.getByTestId('lookup-save-blocked')).toContainText('先让 AI 解析')
@@ -790,7 +787,7 @@ test.describe('讲解 · 重新解词更新生词本', () => {
         划词那条路会直接报"全文里找不到"。搜索框那条路同样走完整的折叠逻辑。
       */
       await window.getByTestId('dict-search-input').fill('went')
-      await window.getByTestId('dict-search-go').click()
+      await window.getByTestId('dict-search-input').press('Enter')
       await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
       await window.getByTestId('lookup-ai').click()
       await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {

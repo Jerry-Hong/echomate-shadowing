@@ -38,7 +38,8 @@ function Step({
  * 字幕还没好时右栏显示的东西（v2.2，评估报告 B1）。
  *
  * 字幕实测要等约 25 秒，以前这段时间右列只有一个 11px 的「抓取中…」。
- * 现在分三步说清楚到哪了、通常要多久，并且告诉用户**视频已经能看了**。
+ * 现在分三步说清楚到哪了、通常要多久，并且告诉用户**视频已经能看了**
+ *（用视频上的原生控件；应用自己不画播放键）。
  *
  * ⚠️ 第三步（切句）没有自己的信号：抓字幕、补标点、切句在主进程里是同一次调用，
  * 回来就是全部做完。所以它在等待期间一直是"还没到"，不编一个假的中间状态。
@@ -99,7 +100,7 @@ export function CaptionsProgress({ onChangeVideo }: { onChangeVideo: () => void 
             <Step id="split" state="todo" title="切成跟读的句子" />
           </ol>
           <p className="ep-prep-lead">
-            视频已经可以播放。字幕准备好之前，可以先完整看一遍，熟悉内容。
+            视频已经可以播放。字幕准备好之前，可以先用视频上的控件看一遍，熟悉内容。
           </p>
           <p className="ep-prep-note">字幕只抓一次，之后再打开这个视频不用等。</p>
         </>
@@ -125,7 +126,7 @@ export function CaptionsProgress({ onChangeVideo }: { onChangeVideo: () => void 
               </button>
             </div>
           )}
-          {found && <p className="ep-prep-note">视频本身不受影响，仍然可以在左边播放。</p>}
+          {found && <p className="ep-prep-note">视频本身不受影响，仍然可以用视频上的控件播放。</p>}
         </>
       )}
 

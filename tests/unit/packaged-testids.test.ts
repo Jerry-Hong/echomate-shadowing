@@ -137,14 +137,6 @@ const COMPUTED: Array<{
     why: '跟读断句的旋钮，从该文件的 FIELDS 清单渲染',
   },
   {
-    prefix: 'vad-',
-    value: 'silenceMs',
-    templateFile: 'src/components/settings/VadSettings.tsx',
-    template: 'data-testid={`vad-${key}`}',
-    valueFile: 'src/components/settings/VadSettings.tsx',
-    why: '语音检测的旋钮，从该文件的 FIELDS 清单渲染',
-  },
-  {
     prefix: 'tab-',
     value: 'review',
     templateFile: 'src/App.tsx',

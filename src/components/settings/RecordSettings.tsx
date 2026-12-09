@@ -30,8 +30,6 @@ import { useRecordingStore } from '../../store/recording'
  */
 export function RecordSettings() {
   const record = usePlayerStore((s) => s.record)
-  const vadError = usePlayerStore((s) => s.vadError)
-  const setRecordEnabled = usePlayerStore((s) => s.setRecordEnabled)
   const setRecordMaxBytes = usePlayerStore((s) => s.setRecordMaxBytes)
 
   const usage = useRecordingStore((s) => s.usage)
@@ -67,7 +65,6 @@ export function RecordSettings() {
     <section
       className="settings-group"
       data-testid="record-settings"
-      data-enabled={record.enabled}
       data-max-bytes={record.maxBytes}
       data-used-bytes={usage.bytes}
       data-count={usage.count}
@@ -77,38 +74,11 @@ export function RecordSettings() {
     >
       <h3>跟读录音</h3>
 
-      <span className="row">
-        <button
-          type="button"
-          className={`badge toggle ${record.enabled ? 'on' : ''}`}
-          data-testid="record-enabled"
-          data-on={record.enabled}
-          onClick={() => void setRecordEnabled(!record.enabled)}
-        >
-          {record.enabled ? '已开启 ✓' : '开启跟读录音'}
-        </button>
-        <span className="muted hint">
-          开启后，每句跟读都会录下来，可以回听、和原声对比、不满意就重录。
-          <strong>不需要</strong>同时开自动跟读——手动按空格跟读时一样会录。
-        </span>
-      </span>
-
-      {/*
-        麦克风失败在这一组里也要说一声：只开了录音的用户不会去看
-        「自动跟读」那一组的报错（他压根没开那个开关）。
-        文案按用途分开写，所以这里显示的是"跟读录音不可用"那一句（shared/mic.ts）。
-      */}
-      {record.enabled && vadError && (
-        <p className="alert" data-testid="record-settings-error" role="alert">
-          {vadError}
-        </p>
-      )}
-
       {/* §6.5 的隐私文案。说三件事：存在哪、不上传、怎么删 */}
       <p className="muted hint" data-testid="record-privacy">
         {/* 同上：整句一行。这里原来在"不会上传、"后面换行，渲染成了"不会上传、 不会同步" */}
         录音<strong>只保存在本机</strong>
-        （应用数据目录里的 recordings 文件夹），不会上传、不会同步，也不参与查词和补标点这些联网功能。默认关闭，随时可以在下面一键删除全部录音。
+        （应用数据目录里的 recordings 文件夹），不会上传、不会同步，也不参与查词和补标点这些联网功能。只有你在跟读时按下「开始录音」才会录，随时可以在下面一键删除全部录音。
       </p>
 
       {/*

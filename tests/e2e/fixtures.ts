@@ -338,8 +338,6 @@ export interface SeedRecordings {
   maxBytes?: number
   /** 挂在哪个视频下。默认那个字幕替身用的 id */
   videoId?: string
-  /** 录音开关。默认 **true**——种了录音却关着开关，验不到任何东西 */
-  enabled?: boolean
 }
 
 /**
@@ -352,10 +350,7 @@ function seedRecordingsInto(userData: string, spec: SeedRecordings): void {
   const videoId = spec.videoId ?? 'UF8uR6Z6KLc'
   const db = openDb(join(userData, 'shadow.db'))
   try {
-    writeRecordConfig(db, {
-      enabled: spec.enabled ?? true,
-      ...(spec.maxBytes === undefined ? {} : { maxBytes: spec.maxBytes }),
-    })
+    if (spec.maxBytes !== undefined) writeRecordConfig(db, { maxBytes: spec.maxBytes })
     const pass = newRecordPass()
     for (let i = 0; i < spec.files; i += 1) {
       const res = saveRecording(
@@ -592,22 +587,13 @@ export async function waitReady(page: Page): Promise<void> {
 
 /** 把截图写到固定目录，方便人和 agent 事后直接翻看 */
 /**
- * 把「更多…」浮层点开。
- *
- * v2-M5 第 4 步把字幕头上那一排徽章（句数 / 字幕条数 / 来源 / 时间精度 /
- * 标点 / 重新补标点 / 读自本地库）收进了这个浮层（§7.1 第 7 条）——
- * 460px 宽的字幕列里那一排会折成两三行，把真正要看的全文挤下去。
- *
- * ⚠️ 这个助手改的**只是"怎么找到元素"**。浮层里的 testid、文案、data-*
- * 和搬家之前一个字不差，断言本身一条都没放宽。
- *
- * 已经开着就什么都不做：同一条用例里连着验好几个徽章时，
- * 第二次调用不该把它又关上。
+ * 打开「遮盖选项」浮层（v2.2）。遮盖模式和比例、「跟随播放」、字幕信息、「补标点」都在里面。
+ * 已经开着就什么都不做。
  */
 export async function openTranscriptInfo(page: Page): Promise<void> {
   const pop = page.getByTestId('transcript-info')
   if (await pop.isVisible()) return
-  await page.getByTestId('transcript-more').click()
+  await page.getByTestId('mask-options').click()
   await pop.waitFor()
 }
 
@@ -721,65 +707,120 @@ export function writeDb<T>(userDataDir: string, fn: (db: Database.Database) => T
 }
 
 /**
- * 通过进度条跳转到某个位置。
- * range 输入的 step 是 1000（拖动按秒对齐），传非整秒值 fill() 会直接报
- * Malformed value，所以这里向下对齐到步长。
+ * 把（假）播放器的播放位置直接挪到某处，返回挪到的毫秒数。
+ *
+ * 应用自己不画进度条：真实用户拖的是 YouTube 原生的那条，应用只看得到"位置跳了"。
+ * 这个函数走假播放器的 `fake-seek`，造的就是那个现象——
+ * 所以它等同于**用户拖了进度**：当前句会切到落点所在的那一句（见 store/player.ts）。
+ * 落点在当前句里面时，效果就只是"快进到这一句的某处"。
  */
 export async function seekTo(page: Page, ms: number): Promise<number> {
-  const seek = page.getByTestId('seek')
-  const step = Number((await seek.getAttribute('step')) ?? 1)
-  const max = Number((await seek.getAttribute('max')) ?? 0)
-  const aligned = Math.max(0, Math.min(Math.floor(ms / step) * step, Math.floor(max / step) * step))
-  await seek.fill(String(aligned))
-  return aligned
+  const target = Math.max(0, Math.round(ms))
+  await page.getByTestId('fake-player').evaluate((el, t) => {
+    el.dispatchEvent(new CustomEvent('fake-seek', { detail: t }))
+  }, target)
+  return target
+}
+
+/** 点第 index 句句尾的重播按钮（要先把鼠标移上去，它才显出来） */
+export async function replaySentence(page: Page, index: number): Promise<void> {
+  const row = page.getByTestId('sentence').nth(index)
+  await row.scrollIntoViewIfNeeded()
+  await row.hover()
+  await row.getByTestId('sentence-replay').click()
 }
 
 /**
- * 精确播放位置（毫秒）。
- * 不要读进度条的 value——range 的 step 是 1000，值会被吸附到整秒，
- * 拿它跟句子起止时间比会差最多 1 秒。
+ * 从第 index 句开始播，并把位置挪到这一句快结束的地方，然后等它在句末停下。
+ * 返回这一句的起止时间。
  */
+export async function playToEndOf(
+  page: Page,
+  index: number,
+): Promise<{ start: number; end: number }> {
+  const row = page.getByTestId('sentence').nth(index)
+  const start = Number(await row.getAttribute('data-start-ms'))
+  const end = Number(await row.getAttribute('data-end-ms'))
+  await replaySentence(page, index)
+  await seekTo(page, Math.max(start, end - 600))
+  await page
+    .locator(`[data-testid="shadow-bar"][data-paused="true"][data-index="${index}"]`)
+    .waitFor({ timeout: 8000 })
+  return { start, end }
+}
+
+/** 精确播放位置（挂在视频区上的 `data-current-ms`，由 200ms 的轮询写回） */
 export async function positionMs(page: Page): Promise<number> {
-  return Number(await page.getByTestId('controls').getAttribute('data-current-ms'))
+  return Number(await page.getByTestId('player-status').getAttribute('data-current-ms'))
+}
+
+/** 模拟用户点了播放器**自己的**播放 / 暂停键（YouTube 原生控件）。走假播放器的测试缝 */
+export async function nativePlay(page: Page): Promise<void> {
+  await page.getByTestId('fake-player').evaluate((el) => el.dispatchEvent(new CustomEvent('fake-play')))
+}
+
+export async function nativePause(page: Page): Promise<void> {
+  await page.getByTestId('fake-player').evaluate((el) => el.dispatchEvent(new CustomEvent('fake-pause')))
+}
+
+/** 等查词卡片出来，返回卡片标题上的那个词（就是实际被查的词） */
+async function lookedUpTerm(page: Page): Promise<string> {
+  const card = page.getByTestId('lookup-card')
+  await card.waitFor()
+  return ((await card.getByTestId('lookup-term').textContent()) ?? '').trim()
 }
 
 /**
- * 双击第 index 句的开头选中第一个词，返回实际被选中的词。
- *
- * 用真实的双击而不是脚本设选区——走的是浏览器自己的选词逻辑，
- * 和用户操作完全一致。返回值取自气泡上的 data-term，所以不用去猜选中了哪个词。
+ * **单击**第 index 句的第一个词（v2.2：单击一个词就查它，没有中间那个「查『xxx』」气泡了）。
+ * 等查词卡片出来，返回实际被查的词。
  */
 export async function selectFirstWord(page: Page, index = 0): Promise<string> {
-  const loc = page.getByTestId('sentence').nth(index)
+  const loc = page.getByTestId('sentence-text').nth(index)
   await loc.scrollIntoViewIfNeeded()
-
-  // 一句一行，但一句本身仍可能折行，boundingBox 的左上角不一定在文字上。
-  // 改成按第一个 client rect（这一句第一行的那一小块）算偏移量，才是它真正的开头。
-  //
-  // 也不要退化成 page.mouse.dblclick(绝对坐标)：那条路不会滚动，句子落在视口外时
-  // 选区变了、React 的 onMouseUp 却收不到，表现成"选中了但气泡不出来"。
   const position = await loc.evaluate((el) => {
     const box = el.getBoundingClientRect()
     const first = el.getClientRects()[0]
     return { x: first.left - box.left + 4, y: first.top - box.top + first.height / 2 }
   })
-
-  await loc.dblclick({ position })
-
-  const trigger = page.getByTestId('lookup-trigger')
-  await trigger.waitFor()
-  return (await trigger.getAttribute('data-term')) ?? ''
+  await loc.click({ position })
+  return lookedUpTerm(page)
 }
 
 /**
- * 选中一整句。
- *
- * 三击选中的范围不稳（跟折行有关），所以这里用 Range 精确圈住这一句，
- * 再派发真实的 mouseup 事件——走的还是组件上那个 onMouseUp 处理函数。
+ * 单击字幕里**第一次出现**的某个词（按整词匹配），等查词卡片出来。
+ * 点的是这个词在屏幕上的正中间——和用户拿鼠标点它是同一个动作。
+ */
+export async function clickWord(page: Page, word: string): Promise<string> {
+  const point = await page.evaluate((w) => {
+    const body = document.querySelector('[data-testid="transcript-body"]')
+    if (!body) throw new Error('全文视图还没出来')
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u')
+    let node: Node | null
+    while ((node = walker.nextNode())) {
+      if (!node.parentElement?.closest('[data-testid="sentence-text"]')) continue
+      const m = re.exec(node.textContent ?? '')
+      if (!m) continue
+      const range = document.createRange()
+      range.setStart(node, m.index)
+      range.setEnd(node, m.index + w.length)
+      node.parentElement.scrollIntoView({ block: 'center' })
+      const r = range.getClientRects()[0]
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    }
+    throw new Error(`全文里找不到单词 ${JSON.stringify(w)}`)
+  }, word)
+  await page.mouse.click(point.x, point.y)
+  return lookedUpTerm(page)
+}
+
+/**
+ * 拖选第 index 句的整句文字（用选区 + mouseup 模拟拖选松手），等查词卡片出来。
+ * 返回实际被查的文本。
  */
 export async function selectSentence(page: Page, index = 0): Promise<string> {
   await page.evaluate((i) => {
-    const el = document.querySelectorAll('[data-testid="sentence"]')[i]
+    const el = document.querySelectorAll('[data-testid="sentence-text"]')[i]
     const range = document.createRange()
     range.selectNodeContents(el)
     const sel = window.getSelection()!
@@ -787,45 +828,36 @@ export async function selectSentence(page: Page, index = 0): Promise<string> {
     sel.addRange(range)
     el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
   }, index)
-
-  const trigger = page.getByTestId('lookup-trigger')
-  await trigger.waitFor()
-  return (await trigger.getAttribute('data-term')) ?? ''
+  return lookedUpTerm(page)
 }
 
 /**
- * 精确选中全文里的某一段文字（必须原样存在）。
- *
- * 双击只能选到浏览器认的"词"，框不进标点；而查重出问题的恰恰是
- * "多框了一个句号"这种选区。所以这里按文本节点定位，再派发真实的 mouseup，
- * 走的还是组件上那个 onMouseUp 处理函数。
+ * 拖选字幕里第一次出现的一段文字（词组、带标点的片段都行），等查词卡片出来。
+ * 返回实际被查的文本（选区经过清理之后的样子）。
  */
 export async function selectText(page: Page, needle: string): Promise<string> {
   await page.evaluate((s) => {
     const body = document.querySelector('[data-testid="transcript-body"]')
     if (!body) throw new Error('全文视图还没出来')
-
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
     let node: Node | null
     while ((node = walker.nextNode())) {
+      // 只在句子的文字里找：查词卡片也在这个容器里，它里面的字不算
+      if (!node.parentElement?.closest('[data-testid="sentence-text"]')) continue
       const idx = (node.textContent ?? '').indexOf(s)
       if (idx < 0) continue
-
       const range = document.createRange()
       range.setStart(node, idx)
       range.setEnd(node, idx + s.length)
       const sel = window.getSelection()!
       sel.removeAllRanges()
       sel.addRange(range)
-      node.parentElement!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      node.parentElement.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
       return
     }
     throw new Error(`全文里找不到 ${JSON.stringify(s)}`)
   }, needle)
-
-  const trigger = page.getByTestId('lookup-trigger')
-  await trigger.waitFor()
-  return (await trigger.getAttribute('data-term')) ?? ''
+  return lookedUpTerm(page)
 }
 
 /**
@@ -855,4 +887,46 @@ export async function loadVideo(page: Page, url: string, timeout = 15_000): Prom
   await page
     .locator('[data-testid="player-status"][data-status="ready"]')
     .waitFor({ timeout })
+}
+
+/**
+ * 给页面装一支**假麦克风**（v2.2 手动录音）。
+ *
+ * 把 `navigator.mediaDevices.getUserMedia` 换成一个返回合成音频流的函数：
+ * 一个 440Hz 的正弦波接到 MediaStreamDestination 上。应用那一侧走的是**完全真实**的路径
+ * （AudioContext 采样 → 攒 PCM → 编 WAV → IPC 落盘），只是声音不来自硬件——
+ * 所以不碰真实的麦克风，也不会弹系统授权框。
+ *
+ * @param mode 'tone' 正常出声；'denied' 模拟用户拒绝授权；'missing' 模拟没有麦克风
+ *
+ * 页面上会留下 `window.__micCalls`：getUserMedia 被调了几次（用来验"第一次按下才要权限"）。
+ */
+export async function installFakeMic(
+  page: Page,
+  mode: 'tone' | 'denied' | 'missing' = 'tone',
+): Promise<void> {
+  await page.evaluate((m) => {
+    const w = globalThis as unknown as { __micCalls: number; __micCtx?: AudioContext }
+    w.__micCalls = 0
+    navigator.mediaDevices.getUserMedia = async () => {
+      w.__micCalls += 1
+      if (m === 'denied') throw new DOMException('Permission denied', 'NotAllowedError')
+      if (m === 'missing') throw new DOMException('Requested device not found', 'NotFoundError')
+      const ctx = (w.__micCtx ??= new AudioContext())
+      const osc = ctx.createOscillator()
+      osc.frequency.value = 440
+      const gain = ctx.createGain()
+      gain.gain.value = 0.3
+      const dest = ctx.createMediaStreamDestination()
+      osc.connect(gain)
+      gain.connect(dest)
+      osc.start()
+      return dest.stream
+    }
+  }, mode)
+}
+
+/** getUserMedia 到目前为止被调了几次（见 installFakeMic） */
+export async function micCalls(page: Page): Promise<number> {
+  return page.evaluate(() => (globalThis as unknown as { __micCalls: number }).__micCalls)
 }

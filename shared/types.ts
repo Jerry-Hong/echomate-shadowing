@@ -45,26 +45,6 @@ export interface ShadowConfig {
 }
 
 /**
- * VAD 自动跟读参数（v1 TDD §3.4）。
- *
- * **刻意不进断句指纹**（`shadowSignature` 只认 pauseMs）：这几个值只影响
- * "什么时候自动续播"，一个字都不会改变句子怎么切。混进指纹的后果是
- * 调一下灵敏度就把所有视频重切一遍——白算一次，还让人以为断句变了。
- *
- * 默认值、上下限、清洗和到 vad-web 参数的映射都在 shared/vad-config.ts。
- */
-export interface ShadowVadConfig {
-  /** 自动跟读总开关。默认关——开了才会请求麦克风 */
-  enabled: boolean
-  /** 从"停止说话"到"自动续播"的**总**时长（含 vad-web 自己的宽限期） */
-  silenceMs: number
-  /** 等用户开口的上限；超了就退回手动，不无限等下去 */
-  speechTimeoutMs: number
-  /** 0~100，越大越容易把声音判成人声。映射到 vad-web 的两个阈值 */
-  sensitivity: number
-}
-
-/**
  * 字幕遮盖模式（v2-M2 §4B.1）。
  *
  * · `none`   不遮盖——全文正常显示，等同 v1 行为
@@ -96,7 +76,6 @@ export interface MaskConfig {
  * v2-M2 的遮盖设置按同一条路加了 `mask`（TDD §10：**不新开 channel**）。
  */
 export interface ShadowSettings extends ShadowConfig {
-  vad: ShadowVadConfig
   mask: MaskConfig
   /** v2-M4 跟读录音（§6）。同样不新开 channel，挂在这条通道上 */
   record: RecordConfig
@@ -113,8 +92,6 @@ export interface ShadowSettings extends ShadowConfig {
  * 两者都要麦克风，这件事由接线层统一处理（§6.2 最后一条）。
  */
 export interface RecordConfig {
-  /** 录音总开关。**默认关**（§6.5：开了才会往磁盘上写东西） */
-  enabled: boolean
   /**
    * 录音允许占用的最大字节数。**0 = 不限**（§6.7）。
    *
@@ -133,7 +110,6 @@ export interface RecordConfig {
  */
 export interface ShadowSettingsPatch {
   pauseMs?: number
-  vad?: Partial<ShadowVadConfig>
   mask?: Partial<MaskConfig>
   record?: Partial<RecordConfig>
 }

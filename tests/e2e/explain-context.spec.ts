@@ -31,7 +31,6 @@ async function loadTranscript(page: Page) {
 
 async function explain(page: Page, needle: string) {
   await selectText(page, needle)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await page.getByTestId('lookup-ai').click()
   await expect(page.getByTestId('explain')).toHaveAttribute('data-status', 'done', {
@@ -90,7 +89,7 @@ test.describe('解词请求里带上视频标题 + 前后句', () => {
   test('搜索框里查的词：没有【视频】也没有【前后】', async ({ window }) => {
     await loadTranscript(window)
     await window.getByTestId('dict-search-input').fill('college')
-    await window.getByTestId('dict-search-go').click()
+    await window.getByTestId('dict-search-input').press('Enter')
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     await window.getByTestId('lookup-ai').click()
     await expect(window.getByTestId('explain')).toHaveAttribute('data-status', 'done', {

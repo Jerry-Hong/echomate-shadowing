@@ -38,14 +38,11 @@
     "e2e:packaged": "npm run dist:dir && playwright test --config playwright.packaged.config.ts",
     "e2e:packaged:live": "npm run dist:dir && LIVE=1 playwright test --config playwright.packaged.config.ts",
     "seg:review": "SMOKE=1 vitest run --config vitest.smoke.config.ts tests/smoke/seg-review.test.ts",
-    "vad:assets": "node scripts/vad-assets.mjs",
     "icon:icns": "node scripts/make-icns.mjs",
-    "e2e:dev": "playwright test --config playwright.dev.config.ts",
     "shots": "npm run build && node scripts/shoot-cards.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.125.0",
-    "@ricky0123/vad-web": "^0.0.31",
     "better-sqlite3": "^13.0.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

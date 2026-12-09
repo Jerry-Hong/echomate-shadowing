@@ -460,28 +460,6 @@
   background: var(--text);
 }
 
-.ep-watch {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 0 0;
-  border-top: 1px solid var(--line);
-}
-
-.ep-watch-time {
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.ep-watch-note {
-  flex: 1 1 200px;
-  color: var(--muted);
-  font-size: 13px;
-  text-align: right;
-}
-
 .ep-transcript {
   flex: 1;
   min-height: 0;
@@ -627,12 +605,168 @@
   gap: 20px;
 }
 
-/* ── 字幕栏的头 ── */
+/* ───────────────────────── 跟读控制（Shadow 左栏） ───────────────────────── */
+
+.ep-shadow {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 0 0;
+  border-top: 2px solid var(--text);
+}
+
+.ep-shadow-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.ep-shadow-main {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-shadow-sub {
+  color: var(--ep-text-2);
+}
+
+.ep-shadow-gap {
+  flex: 1 1 40px;
+}
+
+.ep-shadow-progress {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 状态：图标 + 文字，无边框、不可点 */
+.ep-rec-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--good-strong);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 正在录：全应用唯一用红色的地方（另一处是危险操作） */
+.ep-rec-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bad);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-rec-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bad);
+}
+
+.ep-rec-square {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--bad);
+}
+
+.ep-rec-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+
+.ep-rec-meter span {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--bad);
+}
+
+.ep-btn.ep-rec-stop {
+  border-color: var(--bad);
+  color: var(--bad);
+  font-weight: 700;
+}
+
+.ep-btn.ep-rec-stop:hover:not(:disabled) {
+  background: var(--bad-soft);
+}
+
+.ep-shadow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ep-btn.ep-shadow-continue {
+  flex: 1 1 140px;
+}
+
+.ep-btn.ep-shadow-continue.primary {
+  font-size: 15px;
+}
+
+.ep-shadow-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.ep-shadow-review-label {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-shadow-reviewing {
+  margin-left: 4px;
+  color: var(--ep-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ep-shadow-hint {
+  margin: 0;
+  color: var(--ep-text-2);
+  font-size: 13px;
+}
+
+.ep-shadow .alert.inline {
+  margin: 0;
+}
+
+.ep-shadow-note {
+  flex: none;
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ───────────────────────── 字幕栏（Shadow 右栏） ───────────────────────── */
 
 .ep-transcript-title {
+  position: relative;
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 
 .ep-transcript-title h1 {
@@ -643,8 +777,357 @@
   line-height: 1.3;
 }
 
+.ep-transcript-summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-transcript-summary[data-source='auto'] {
+  color: var(--warn);
+}
+
+/* 「遮盖选项」浮层：贴在头部下面，盖在字幕上（它是临时打开的东西，不把字幕往下推） */
+.ep-options {
+  position: absolute;
+  top: calc(100% - 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--text);
+  background: var(--surface);
+}
+
+.ep-options .mask-bar {
+  gap: 8px 10px;
+}
+
+.ep-options-note {
+  margin: -8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ep-options-head {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  align-self: stretch;
+}
+
+.ep-options .info-rows {
+  align-self: stretch;
+  padding: 0;
+}
+
+.ep-options-actions {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+/* 只有自动字幕：说明性质的一段，不是报错 */
+.ep-auto-note {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--warn);
+  color: var(--ep-text-2);
+  font-size: 13px;
+}
+
+.ep-auto-note p {
+  margin: 0;
+}
+
+.ep-transcript-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ep-transcript-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  scroll-behavior: smooth;
+}
+
+/*
+  一句一行。当前句是墨色 + 左边一条 2px 墨色竖线，其余句子浅一档。
+  **句子前面没有任何图标**；文字区域是文本光标——它是用来选词的，不是按钮。
+*/
+.ep-sentence {
+  flex: none;
+  padding: 7px 0 7px 14px;
+  border-left: 2px solid transparent;
+  color: var(--text-reading);
+}
+
+.ep-sentence[data-active='true'] {
+  border-left-color: var(--text);
+  color: var(--text);
+}
+
+.ep-sentence-text {
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.55;
+  cursor: text;
+}
+
+/* 换讲话人的记号由样式画，不进句子的文本（理由见 TranscriptPanel） */
+.ep-sentence[data-speaker-change='true'] .ep-sentence-text::before {
+  content: '>> ';
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ep-sentence[data-active='true'] .mask::before {
+  background: var(--mask-active);
+}
+
+/* 句尾的重播按钮：平时透明，鼠标移到这一句上或键盘聚焦到它时显出来 */
+.ep-replay {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 6px;
+  padding: 0;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  vertical-align: 2px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.ep-sentence:hover .ep-replay,
+.ep-replay:focus-visible {
+  opacity: 1;
+}
+
+.ep-replay:hover {
+  background: var(--surface-sunken);
+}
+
+.ep-replay:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.ep-transcript-foot {
+  flex: none;
+  margin: 0;
+  padding: 0 0 12px 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+
 /* 自检条在首屏最底下 */
 .ep-home > .selfcheck {
   margin: 0;
   padding-top: 12px;
+}
+
+/* index.css 里曾用伪元素给「继续」缀一个"空格"；现在键位是按钮里真的那个小方框 */
+[data-testid='shadow-continue']::after {
+  content: none;
+}
+
+/* ───────────────────────── 查词（Lookup） ───────────────────────── */
+
+/* 被查的词：全应用唯一的蓝色，一眼就是"你点的这个" */
+.ep-hit {
+  padding: 0 3px;
+  margin: 0 -3px;
+  background: var(--select);
+  color: var(--on-select);
+}
+
+/* 结果卡片：紧贴在那一句下面，墨色 1px 边框 */
+.ep-lookup {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 12px 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--text);
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.ep-lookup-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.ep-lookup-term {
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* 整句放不进标题的字号 */
+.ep-lookup-term[data-kind='sentence'] {
+  flex: 1 1 100%;
+  font-size: 17px;
+  font-weight: 400;
+}
+
+.ep-lookup-ipa {
+  color: var(--muted);
+}
+
+.ep-lookup-gap {
+  flex: 1;
+}
+
+.ep-lookup-kind {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-lookup-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ep-lookup-note .ep-link {
+  margin-left: 2px;
+}
+
+.ep-lookup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 已收藏：不再是"该按的那个键"，退成一句状态 */
+.ep-lookup .ep-btn.primary[data-saved='true'] {
+  border-color: var(--good-strong);
+  background: var(--surface);
+  color: var(--good-strong);
+  opacity: 1;
+  cursor: default;
+}
+
+.ep-lookup .dict {
+  margin: 0;
+  font-size: 15px;
+}
+
+.ep-lookup .explain {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ep-lookup .alert.inline {
+  margin: 0;
+}
+
+.ep-lookup .vocab-cleanup {
+  margin: 0;
+}
+
+/* 只有图标的小方按钮：32px。.bordered 是次要按钮的样子，不带是纯图标（关闭） */
+.ep-icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ep-icon-btn.bordered {
+  border: 1px solid var(--text);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.ep-icon-btn:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.ep-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ep-icon-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.ep-icon-btn[data-speaking='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+
+/* 字幕栏最底下：手动查词。不起眼——一条只有底线的输入框 */
+.ep-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60%;
+  overflow-y: auto;
+  padding: 0 0 16px 16px;
+}
+
+.ep-dock .ep-lookup {
+  margin: 0;
+}
+
+.ep-dict-search input {
+  width: 100%;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.ep-dict-search input::placeholder {
+  color: var(--muted);
+}
+
+.ep-dict-search input:focus {
+  border-bottom-color: var(--text);
 }

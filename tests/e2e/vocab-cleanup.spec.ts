@@ -126,7 +126,6 @@ async function settled(page: Page) {
 /** 划词 → 点「查词」→ 等卡片和提示都就绪 */
 async function openLookup(page: Page, index = 0) {
   await selectFirstWord(page, index)
-  await page.getByTestId('lookup-trigger').click()
   await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await settled(page)
 }

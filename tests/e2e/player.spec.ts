@@ -1,5 +1,15 @@
 import { existsSync } from 'node:fs'
-import { expect, fillUrl, loadVideo, positionMs, shoot, test } from './fixtures'
+import {
+  expect,
+  fillUrl,
+  loadVideo,
+  nativePause,
+  nativePlay,
+  positionMs,
+  seekTo,
+  shoot,
+  test,
+} from './fixtures'
 
 /**
  * 播放器本身的 E2E：加载、普通播放 / 暂停、换视频。跑在假播放器上：离线、确定性、几秒跑完。
@@ -7,13 +17,17 @@ import { expect, fillUrl, loadVideo, positionMs, shoot, test } from './fixtures'
  * 这些是被真验证的，只是不依赖 YouTube。
  * 真实 YouTube 播放见 player-live.spec.ts（npm run e2e:live）。
  *
- * ## v2.2 之后普通播放在哪儿
+ * ## 播放键和进度条在哪儿
  *
- * 字幕一就绪就是逐句跟读（shadow.spec.ts），**没有常驻的播放条了**。
- * 普通的播放 / 暂停只在字幕还没好时以「先看一遍」的形式出现（设计稿 Loading）：
- * 视频 0.4 秒就能播，字幕要等二十多秒，这段时间让用户先看着。
+ * **应用自己不画**。播放和进度用的是视频上的 YouTube 原生控件（拖进度、音量、倍速、全屏）。
+ * 字幕一就绪就是逐句跟读（shadow.spec.ts，原生控件和跟读怎么配合也在那边）；
+ * 字幕还没好时，用户就用原生控件先看一遍。
+ *
+ * 这一组跑的是假播放器，没有真的原生控件。"用户点了原生的播放 / 暂停、拖了进度条"
+ * 用假播放器的测试缝来造（fixtures 的 nativePlay / nativePause / seekTo）——
+ * 应用那一侧看到的现象和真实播放器一样：状态变了、位置跳了。
  * 所以这一组里和播放有关的用例都停在"字幕没好"的状态上——
- * 用一份抓不到字幕的替身（`fixtureCaptions: 'none'`），那一行会一直留着。
+ * 用一份抓不到字幕的替身（`fixtureCaptions: 'none'`）。
  */
 
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
@@ -24,9 +38,8 @@ test('非法链接给出明确提示，人还留在首屏，不会进入播放�
 
   await expect(window.getByTestId('player-error')).toContainText('YouTube')
   await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
-  // 播放视图没打开：视频区和它下面那一行都看不见，自然也点不到
+  // 播放视图没打开：视频区看不见，自然也点不到
   await expect(window.getByTestId('player-stage')).not.toBeVisible()
-  await expect(window.getByTestId('play-toggle')).not.toBeVisible()
   // 输入框里的东西还在，改一改就能再试
   await expect(window.getByTestId('url-input')).toHaveValue('https://vimeo.com/12345')
 })
@@ -52,57 +65,80 @@ test('粘贴链接后进入播放视图，播放器就绪并带着视频 id', as
   expect(existsSync(shot)).toBe(true)
 })
 
-test.describe('先看一遍（字幕还没好时的普通播放）', () => {
+test.describe('字幕还没好时：用视频上的原生控件看', () => {
   test.use({ fixtureCaptions: 'none' })
 
-  test('视频下面只有一个播放键和时间，没有进度条', async ({ window }) => {
+  const status = (window: import('@playwright/test').Page) => window.getByTestId('player-status')
+
+  test('应用自己不画播放键、进度条和时间', async ({ window }) => {
     await loadVideo(window, URL)
 
     await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'loading')
-    await expect(window.getByTestId('play-toggle')).toHaveText('先看一遍')
-    await expect(window.getByTestId('play-toggle')).toBeEnabled()
-    await expect(window.getByTestId('time-current')).toHaveText('0:00')
-    await expect(window.getByTestId('time-duration')).toHaveText('3:32')
-    // 设计稿里这一行没有进度条：字幕一好就逐句往下走，不靠拖
+    await expect(window.getByTestId('play-toggle')).toHaveCount(0)
+    await expect(window.getByTestId('controls')).toHaveCount(0)
     await expect(window.getByTestId('seek')).toHaveCount(0)
+    await expect(window.getByTestId('time-current')).toHaveCount(0)
     await expect(window.locator('[data-testid="play-main"] input[type="range"]')).toHaveCount(0)
+    // 视频下面什么按钮都没有：字幕没好之前没有跟读控制，播放用的是视频上的控件
+    await expect(window.locator('[data-testid="play-main"] button')).toHaveCount(0)
   })
 
-  test('点「先看一遍」后进度真的在前进，再点「暂停」后真的停住', async ({ window }) => {
+  test('点原生的播放键后进度真的在前进，点暂停后真的停住', async ({ window }) => {
     await loadVideo(window, URL)
     expect(await positionMs(window)).toBe(0)
 
-    await window.getByTestId('play-toggle').click()
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
-    await expect(window.getByTestId('play-toggle')).toHaveText('暂停')
-    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
+    await nativePlay(window)
+    await expect(status(window)).toHaveAttribute('data-status', 'playing')
 
-    // 等进度越过 1 秒，证明它真的在走而不是按钮上的字变了而已
+    // 等进度越过 1 秒，证明它真的在走而不是状态变了而已
     await expect.poll(() => positionMs(window), { timeout: 5000 }).toBeGreaterThan(1000)
 
-    await window.getByTestId('play-toggle').click()
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
-    await expect(window.getByTestId('play-toggle')).toHaveText('先看一遍')
-    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'paused')
+    await nativePause(window)
+    await expect(status(window)).toHaveAttribute('data-status', 'paused')
 
     const atPause = await positionMs(window)
     await window.waitForTimeout(1000)
     // 暂停后不允许再前进（留 300ms 容差给最后一次轮询）
     expect(await positionMs(window)).toBeLessThanOrEqual(atPause + 300)
 
-    const shot = await shoot(window, 'player-watch-first')
+    const shot = await shoot(window, 'player-native-controls')
     expect(existsSync(shot)).toBe(true)
+  })
+
+  test('拖原生进度条：位置跟着走，没有字幕时不影响别的', async ({ window }) => {
+    await loadVideo(window, URL)
+    await nativePlay(window)
+    await seekTo(window, 120_000)
+
+    await expect.poll(() => positionMs(window)).toBeGreaterThanOrEqual(120_000)
+    expect(await positionMs(window)).toBeLessThan(123_000)
+    await expect(status(window)).toHaveAttribute('data-status', 'playing')
   })
 
   test('空格键切换播放/暂停', async ({ window }) => {
     await loadVideo(window, URL)
 
-    await window.getByTestId('player-stage').click()
     await window.keyboard.press('Space')
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
+    await expect(status(window)).toHaveAttribute('data-status', 'playing')
 
     await window.keyboard.press('Space')
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'false')
+    await expect(status(window)).toHaveAttribute('data-status', 'paused')
+  })
+
+  /**
+   * 用鼠标点过视频之后，快捷键仍然有效。
+   *
+   * 真实的播放器是一个 iframe，点它之后键盘焦点会进到 iframe 里；
+   * 应用会把焦点要回来（PlayPage 里那段）。这里跑的是假播放器，没有 iframe，
+   * 所以验到的只是"焦点落在播放区之后快捷键仍然生效"这一半——
+   * 真实 iframe 抢焦点再还回来那一半自动化测不到。
+   */
+  test('点过视频区之后按空格仍然有效', async ({ window }) => {
+    await loadVideo(window, URL)
+    await window.getByTestId('player-stage').click()
+
+    await window.keyboard.press('Space')
+    await expect(status(window)).toHaveAttribute('data-status', 'playing')
   })
 
   /**
@@ -130,12 +166,12 @@ test.describe('先看一遍（字幕还没好时的普通播放）', () => {
     expect(
       await window.evaluate(() => (globalThis as unknown as { __space: boolean[] }).__space),
     ).toEqual([true])
-    await expect(window.getByTestId('play-toggle')).toHaveAttribute('data-playing', 'true')
+    await expect(status(window)).toHaveAttribute('data-status', 'playing')
   })
 
   test('链接里的时间戳会被当作起播位置', async ({ window }) => {
     await loadVideo(window, `${URL}&t=1m30s`)
-    await expect(window.getByTestId('time-current')).toHaveText('1:30')
+    await expect.poll(() => positionMs(window)).toBe(90_000)
   })
 
   test('换一个视频会重置进度，不会两个播放器同时跑', async ({ window }) => {

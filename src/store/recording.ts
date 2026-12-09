@@ -156,6 +156,15 @@ const pending = new Map<string, Float32Array[]>()
 
 const keyOf = (videoId: string, unitIndex: number) => `${videoId}:${unitIndex}`
 
+/**
+ * `entries` 现在装的是哪个视频的索引（null = 没有视频）。
+ *
+ * 存盘是异步的：按「继续」/ 换视频的那一刻录音才交去存，等它回来时
+ * 屏幕上可能已经是另一个视频了。不认一下的话，上一个视频第 5 句的录音
+ * 会被记到新视频的第 5 句名下——界面上凭空多出一行「回听」，播出来是别的话。
+ */
+let indexedVideo: string | null = null
+
 export function createRecordingStore(
   deps: RecordingDeps,
 ): UseBoundStore<StoreApi<RecordingState>> {
@@ -206,6 +215,7 @@ export function createRecordingStore(
       },
 
       async loadForVideo(videoId) {
+        indexedVideo = videoId
         try {
           const list = await deps.listRecordings(videoId)
           set({ entries: new Map(list.map((e) => [e.unitIndex, e])) })
@@ -266,7 +276,13 @@ export function createRecordingStore(
           return
         }
 
-        // 存成了：索引里补上这一句（界面据此显示麦克风图标和三个按钮）
+        // 屏幕上已经是别的视频了：文件存下了、占用也更新了，但索引不是它的
+        if (videoId !== indexedVideo) {
+          set({ saveError: null })
+          return
+        }
+
+        // 存成了：索引里补上这一句（界面据此显示「已录下」和回听那一行）
         const entry: RecordingEntry = {
           unitIndex,
           bytes: bytes.length,
@@ -316,6 +332,7 @@ export function createRecordingStore(
       },
 
       reset() {
+        indexedVideo = null
         pending.clear()
         if (get().entries.size > 0) set({ entries: new Map() })
       },

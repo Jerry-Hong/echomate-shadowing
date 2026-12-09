@@ -151,7 +151,6 @@ test('冷启动停在播放页，复习角标也有数（不用先去生词本�
   await window.getByTestId('load-button').click()
   await expect(window.locator('[data-testid="transcript"][data-status="ready"]')).toBeVisible()
   await selectFirstWord(window)
-  await window.getByTestId('lookup-trigger').click()
   await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
   await window.getByTestId('lookup-save').click()
   await expect(window.getByTestId('lookup-save')).toHaveAttribute('data-saved', 'true')
