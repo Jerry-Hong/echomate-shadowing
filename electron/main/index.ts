@@ -20,7 +20,7 @@ import { flushStudy, registerStudyLifecycle, type StudyLifecycle } from './servi
 import { LlmAccess } from './services/llm/access'
 import { serveRenderer, type RendererServer } from './services/renderer-server'
 import { ytDlpVersion } from './services/ytdlp'
-import { createYtDlpProvisioner } from './services/ytdlp-provision'
+import { createYtDlpProvisioner, prewarmYtDlp } from './services/ytdlp-provision'
 import { createCaptionsSource } from './services/captions-source'
 
 // E2E 测试用独立 userData 目录，避免污染真实数据库（见 tests/e2e）。
@@ -56,6 +56,11 @@ function registerIpc(): { dictService: DictService } {
     ytDlpProgressSink(() => mainWindow),
   )
   registerYtDlpIpc(ytdlp)
+  /*
+    启动后在后台把 yt-dlp 准备好（下载 / 跑热），别等用户第一次贴链接时才开始。
+    晚 1.5 秒再动：让窗口先出来，不和启动抢资源。理由和边界见 prewarmYtDlp 的注释。
+  */
+  setTimeout(() => void prewarmYtDlp(ytdlp), 1500)
   registerCaptionsIpc(() => db, llm, createCaptionsSource(process.env, ytdlp))
   const { dictService } = registerLookupIpc(() => db, llm)
   /*

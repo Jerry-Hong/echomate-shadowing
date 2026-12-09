@@ -91,6 +91,8 @@ export interface YtDlpProvisioner {
   status(): YtDlpStatus
   /** 取消正在进行的下载。没有在下载时什么都不做 */
   cancel(): void
+  /** 等后台的下载 / 升级收尾（没有在飞的就立刻返回）。可选：只有真会下载的实现才需要 */
+  whenIdle?(): Promise<void>
 }
 
 /**
@@ -136,6 +138,8 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
      * 没人会跑），而且 2026-10-28 那次真实下载之后要调的就是这个值。
      */
     stallTimeoutMs?: number
+    /** 解压的实现。**只为测试留的缝**：单测里没有真的 zip，换成一个拷文件的替身 */
+    extract?: ExtractImpl
     /**
      * 进度的**唯一**出口，构造时给一次。
      *
@@ -162,43 +166,48 @@ export class GithubYtDlpProvisioner implements YtDlpProvisioner {
   }
 
   async ensure(options: EnsureOptions = {}): Promise<string> {
-    /*
-      ## 旧的单文件版：能用，但要换掉
-
-      2.1.0 及以前下载的是单文件版（`<binDir>/yt-dlp`），每次启动约 22 秒。
-      已经装了它的用户不会再走"第一次下载"那条路，所以要在这里主动换成文件夹版，
-      否则这次修复对老用户等于没发生。
-
-      ⚠️ **换不成就接着用旧的**：没网、GitHub 连不上时，老用户原本是能抓字幕的
-      （只是慢），不能因为"想升级"反而把他们挡在外面。失败一次后这次运行里不再试。
-    */
-    let legacyFallback: string | null = null
     if (!options.force) {
       const existing = findYtDlpPath(this.binDir, this.env, this.cwd)
       if (existing) {
+        /*
+          ## 旧的单文件版：能用，先用着，后台换掉
+
+          2.1.0 及以前下载的是单文件版（`<binDir>/yt-dlp`），每次启动 6～22 秒。
+          已经装了它的用户不会再走"第一次下载"那条路，所以要在这里主动换成文件夹版，
+          否则这次修复对老用户等于没发生。
+
+          ⚠️ **不让调用方等这次升级**：下载 54MB 加首次运行要几十秒，让正在等字幕的人
+          为"以后会快"多等这么久是本末倒置。这一次照旧用旧的，换好之后下一次自然用新的
+          （候选顺序里文件夹版在前）。换不成（没网等）就一直用旧的，这次运行里不再试。
+        */
         const isLegacy = !!this.binDir && existing === legacyBinPath(this.binDir)
-        if (!isLegacy || this.upgradeFailed) return existing
-        legacyFallback = existing
+        if (isLegacy && !this.upgradeFailed) this.upgradeInBackground()
+        return existing
       }
     }
+    return this.startDownload()
+  }
+
+  /** 等后台的下载 / 升级收尾。没有在飞的就立刻返回。给启动预热和测试用 */
+  async whenIdle(): Promise<void> {
+    await this.inFlight?.catch(() => {})
+  }
+
+  private upgradeInBackground(): void {
+    if (this.inFlight) return
+    void this.startDownload().catch((e) => {
+      this.upgradeFailed = true
+      console.warn('[yt-dlp] 没能换成文件夹版，继续用旧的单文件版（会慢）：', e)
+    })
+  }
+
+  private startDownload(): Promise<string> {
     if (!this.inFlight) {
       this.controller = new AbortController()
-      const fallback = legacyFallback
-      const run = this.download(this.controller.signal).catch((e) => {
-        if (!fallback) throw e
-        this.upgradeFailed = true
-        console.warn('[yt-dlp] 没能换成文件夹版，这次继续用旧的单文件版（会慢）：', e)
-        return fallback
-      })
-      this.inFlight = run.finally(() => {
+      this.inFlight = this.download(this.controller.signal).finally(() => {
         this.inFlight = null
         this.controller = null
-        /*
-          ⚠️ 结束时**一定要推一个 null**，成功失败都推。
-          少了这一下，界面上那条「下载中…」就永远挂着，而且看起来像卡死——
-          2026-10-28 打包用例 ④ 就是这么红的：自检栏停在下载中，
-          「检查」按钮再也没出现过。
-        */
+        // 结束推一个 null：成功和失败都推，界面靠它把进度条收起来
         this.onProgress?.(null)
       })
     }
@@ -586,4 +595,41 @@ export function createYtDlpProvisioner(
     env,
     onProgress,
   })
+}
+
+/**
+ * 启动时在后台把 yt-dlp 准备好（v2.1.1）。
+ *
+ * ## 为什么
+ *
+ * "贴链接 → 字幕出现"里最慢的两段都只发生一次，但以前都压在**用户第一次贴链接**的时候：
+ *   · 第一次使用：下载 54MB + 新文件首次运行被系统扫一遍，实测合计约 30 秒；
+ *   · 每次开机后第一次运行也可能慢一些。
+ * 把它们挪到启动时后台做，用户找视频、复制链接的那段时间就把这笔账付掉了。
+ * 准备好之后抓一次字幕实测约 3 秒。
+ *
+ * ⚠️ **做不到"任何情况下都在几秒内"**：全新安装后几秒钟内就贴链接的话，
+ * 下载还没完，这一次仍然要等它（进度照常显示）。
+ *
+ * ## 什么时候不做
+ *
+ * 测试环境一律不做（网络闸开着，或者下载源被换成了替身）：
+ * 那些用例要验的正是"还没下载"这个状态，启动时偷偷下好就验不到了。
+ *
+ * 失败一律吞掉：这是预热，不是用户发起的操作。没网时什么都不说，
+ * 等用户真的贴链接时，原来那条路会给出该有的提示和「重试」。
+ */
+export async function prewarmYtDlp(
+  provisioner: YtDlpProvisioner,
+  env: Env = process.env,
+): Promise<void> {
+  if (networkBlocked(env) || env.SHADOW_YTDLP_BASE_URL) return
+  try {
+    const path = await provisioner.ensure()
+    // 跑一次把它"跑热"。刚下载完的那份在自检时已经跑过，这里再跑一次只要 0.4 秒
+    await ytDlpVersion(path).catch(() => {})
+    await provisioner.whenIdle?.()
+  } catch {
+    // 见上：预热失败不打扰用户
+  }
 }

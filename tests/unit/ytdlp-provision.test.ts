@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createYtDlpProvisioner,
   GithubYtDlpProvisioner,
+  prewarmYtDlp,
   SUMS_ASSET,
   YTDLP_ASSET,
   YtDlpProvisionError,
@@ -50,7 +51,7 @@ let cwd: string
  */
 const BIN = () => join(home, 'yt-dlp_macos', 'yt-dlp_macos')
 /** 2.1.0 及以前留下的单文件版 */
-const LEGACY = () => BIN()
+const LEGACY = () => join(home, 'yt-dlp')
 
 /** 预先放一份"已经装好的"文件夹版 */
 function seed(content: string): void {
@@ -558,15 +559,17 @@ describe('旧的单文件版：自动换成文件夹版', () => {
    * 2.1.0 及以前下载的是单文件版，每次启动约 22 秒。已经装了它的用户不会再走
    * "第一次下载"那条路——不在 ensure() 里主动换，这次修复对老用户等于没发生。
    */
-  it('只有旧的单文件版时，ensure 会下载文件夹版、返回新路径，并把旧的删掉', async () => {
+  it('只有旧的单文件版时：这一次先用旧的，后台换成文件夹版，下一次用新的', async () => {
     writeFileSync(LEGACY(), FAKE_BINARY)
     chmodSync(LEGACY(), 0o755)
     const { p, calls } = make()
 
-    const path = await p.ensure()
+    // 不让正在等字幕的人为"以后会快"多等一次下载
+    await expect(p.ensure()).resolves.toBe(LEGACY())
+    await p.whenIdle()
 
-    expect(path).toBe(BIN())
     expect(calls.length).toBe(3)
+    await expect(p.ensure()).resolves.toBe(BIN())
     expect(existsSync(LEGACY())).toBe(false)
     expect(leftovers()).toEqual([])
   })
@@ -575,15 +578,17 @@ describe('旧的单文件版：自动换成文件夹版', () => {
    * ⚠️ 换不成就接着用旧的。没网时老用户原本是能抓字幕的（只是慢），
    * 不能因为"想升级"反而把他们挡在外面。
    */
-  it('换的时候失败了就退回旧的那份，而且这次运行里不再重试', async () => {
+  it('后台换的时候失败了就一直用旧的那份，而且这次运行里不再重试', async () => {
     writeFileSync(LEGACY(), FAKE_BINARY)
     chmodSync(LEGACY(), 0o755)
     const { p, calls } = make({ binStatus: 404 })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     await expect(p.ensure()).resolves.toBe(LEGACY())
+    await p.whenIdle()
     const afterFirst = calls.length
     await expect(p.ensure()).resolves.toBe(LEGACY())
+    await p.whenIdle()
 
     expect(calls.length).toBe(afterFirst)
     expect(existsSync(LEGACY())).toBe(true)
@@ -617,5 +622,37 @@ describe('旧的单文件版：自动换成文件夹版', () => {
     await expect(p.ensure()).rejects.toMatchObject({ code: 'YTDLP_DOWNLOAD' })
     expect(existsSync(BIN())).toBe(false)
     expect(leftovers()).toEqual([])
+  })
+})
+
+describe('启动预热', () => {
+  it('把 yt-dlp 准备好：没有就下载，之后 ensure 不再联网', async () => {
+    const { p, calls } = make()
+
+    await prewarmYtDlp(p, {})
+
+    expect(existsSync(BIN())).toBe(true)
+    const after = calls.length
+    await p.ensure()
+    expect(calls.length).toBe(after)
+  })
+
+  it('失败不抛 —— 预热不是用户发起的，没网时什么都不说', async () => {
+    const { p } = make({ binStatus: 404 })
+    await expect(prewarmYtDlp(p, {})).resolves.toBeUndefined()
+    expect(existsSync(BIN())).toBe(false)
+  })
+
+  /**
+   * 测试环境要验的正是"还没下载"这个状态。启动时偷偷下好，那些用例就验不到了。
+   */
+  it('网络闸开着、或者下载源是替身时一律不动', async () => {
+    const { p, calls } = make()
+
+    await prewarmYtDlp(p, { SHADOW_NO_NETWORK: '1' })
+    await prewarmYtDlp(p, { SHADOW_YTDLP_BASE_URL: 'http://127.0.0.1:1/releases' })
+
+    expect(calls).toEqual([])
+    expect(existsSync(BIN())).toBe(false)
   })
 })
