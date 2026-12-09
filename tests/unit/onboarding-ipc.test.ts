@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, type Db } from '../../electron/main/services/db'
-import { onboardingPending, registerOnboardingIpc } from '../../electron/main/ipc/onboarding'
-import { readOnboardingDone, writeOnboardingDone } from '../../electron/main/services/settings'
+import { cleanUpInterruptedReplay, onboardingPending, registerOnboardingIpc } from '../../electron/main/ipc/onboarding'
+import { readOnboardingDone, readReplaySample, writeOnboardingDone } from '../../electron/main/services/settings'
 
 /**
  * 首次启动引导在主进程这一侧的事：「走完了没有」记在哪儿、怎么读。
@@ -108,9 +108,21 @@ describe('引导走完了没有', () => {
 })
 
 describe('onboarding IPC 契约', () => {
-  it('恰好注册一条通道', () => {
+  it('恰好注册两条通道', () => {
     registerOnboardingIpc(() => db)
-    expect([...handlers.keys()]).toEqual(['onboarding:complete'])
+    expect([...handlers.keys()]).toEqual(['onboarding:complete', 'onboarding:replay-sample'])
+  })
+
+  it('onboarding:replay-sample 只认 true；false 和别的值都抹掉那一行', () => {
+    registerOnboardingIpc(() => db)
+    const mark = handlers.get('onboarding:replay-sample')!
+    mark({}, true)
+    expect(readReplaySample(db!)).toBe(true)
+    mark({}, false)
+    expect(readReplaySample(db!)).toBe(false)
+    mark({}, true)
+    mark({}, 'yes')
+    expect(readReplaySample(db!)).toBe(false)
   })
 
   it('onboarding:complete 写下那一行；库没起来时不抛', () => {
@@ -121,5 +133,38 @@ describe('onboarding IPC 契约', () => {
     handlers.clear()
     registerOnboardingIpc(() => null)
     expect(() => handlers.get('onboarding:complete')!({})).not.toThrow()
+  })
+})
+
+/**
+ * 从菜单重看引导，半路关了窗口（或退出了应用）：示例视频是那一趟才进库的，
+ * 下次开窗口时主进程替渲染层拿掉，不留在「最近练过」里。
+ */
+describe('半路中断的重看引导', () => {
+  const addVideo = (videoId: string) =>
+    db!
+      .prepare("INSERT INTO videos (video_id, url, title, created_at) VALUES (?, ?, 't', 1)")
+      .run(videoId, `https://www.youtube.com/watch?v=${videoId}`)
+  const videoIds = () => (db!.prepare('SELECT video_id FROM videos ORDER BY video_id').all() as { video_id: string }[]).map((r) => r.video_id)
+
+  it('记着"示例视频是这一趟加的"：拿掉示例视频，别的视频不动，那一行也抹掉', () => {
+    addVideo('dQw4w9WgXcQ')
+    addVideo('H14bBuluwB8')
+    registerOnboardingIpc(() => db)
+    handlers.get('onboarding:replay-sample')!({}, true)
+
+    cleanUpInterruptedReplay(db, dir)
+    expect(videoIds()).toEqual(['dQw4w9WgXcQ'])
+    expect(readReplaySample(db!)).toBe(false)
+  })
+
+  it('没记着（示例视频本来就在库里、或者重看正常结束了）：什么都不动', () => {
+    addVideo('H14bBuluwB8')
+    cleanUpInterruptedReplay(db, dir)
+    expect(videoIds()).toEqual(['H14bBuluwB8'])
+  })
+
+  it('库没起来：不抛', () => {
+    expect(() => cleanUpInterruptedReplay(null, dir)).not.toThrow()
   })
 })

@@ -562,7 +562,14 @@
   border-radius: 3px;
   background: var(--surface);
   cursor: pointer;
-  /* 方块走过去的同时底色和边框跟着换：说明是同一个开关换了状态（全应用唯一允许位移的常规控件） */
+}
+
+/*
+  方块走过去的同时底色和边框跟着换：说明是同一个开关换了状态（全应用唯一允许位移的常规控件）。
+  补间只在拨动的那一下（data-sliding，见 Switch.tsx）：写在上面那条里的话，
+  鼠标移开时底色会从悬停的灰褪 120ms 才回到白，悬停的进出都该是硬切。
+*/
+.slide-switch[data-sliding] {
   transition:
     background-color var(--mo-fast) var(--mo-inout),
     border-color var(--mo-fast) var(--mo-inout);
@@ -574,8 +581,9 @@
 }
 
 /*
-  悬停是即时的（全应用的悬停都没有过渡）。鼠标点开关时人正停在它上面，
-  所以底色也是硬切，只有方块滑过去——那一下已经够说明"换了状态"。
+  悬停是即时的（全应用的悬停都没有过渡，移进移出都是）。鼠标点开关时人正停在它上面，
+  所以那时底色也是硬切，只有方块滑过去——那一下已经够说明"换了状态"。
+  点旁边的标签也一样：悬停在标签上时开关自己也算悬停。补间只剩键盘拨的时候。
 */
 .slide-switch:hover:not(:disabled) {
   border-color: var(--text);

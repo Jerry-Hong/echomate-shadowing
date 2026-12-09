@@ -46,7 +46,9 @@ export type OnboardingCommand =
 
 /**
  * 从菜单重看引导时记下的"原来在哪儿"，结束时照着回去。
- * 只在内存里：重看是一次性的，中途退出应用的话，下次启动本来就从首屏开始。
+ * 只在内存里：中途关了窗口或退出应用的话，下次开窗口本来就从首屏开始。
+ * 那时唯一会留下的是这一趟加进库的示例视频，所以它另外在库里记了一行（markReplaySample），
+ * 主进程开窗口时照着拿掉。引导里的录音只在内存里（useRecordingStore.sandbox），播放选项也是借的，都不落库。
  */
 interface ReplayOrigin {
   page: Page
@@ -56,8 +58,6 @@ interface ReplayOrigin {
   studyRunning: boolean
   /** 示例视频是不是这一趟才进的视频库（是的话结束时整个拿掉） */
   addedSample: boolean
-  /** 示例视频原有的录音（哪几句）。这一趟新录的结束时删掉；null = 没读到，不动 */
-  sampleRecordings: Set<number> | null
 }
 
 interface OnboardingState {
@@ -158,36 +158,44 @@ async function forgetUnusedSample(): Promise<void> {
 /**
  * 重看结束后把示例视频收拾干净，让用户的数据和重看之前一样。
  *
- * 示例视频是这一趟才进库的：整个拿掉（连同这一趟录的音）。字幕要是还在路上，
- * 主进程抓完会把它写回库里，所以等视频库下一次刷新时看到它再删一次。
- * 原来就在库里：只删这一趟新录的那几句，原有的录音不动。
+ * 先等最后一段录音交完，再收起录音的沙盒：引导里录的那几句只在内存里，收起就没了，
+ * 不会晚一步落到示例视频真的录音上（用户自己录过的那几句原样留着）。
+ *
+ * 示例视频是这一趟才进库的：整个拿掉，再抹掉库里"这一趟加的"那一行。字幕要是还在路上，
+ * 主进程抓完会把它写回库里，所以等视频库下一次刷新时看到它再删一次，那一行也等到那时才抹。
  */
 async function cleanUpAfterReplay(o: ReplayOrigin, samplePending: boolean): Promise<void> {
   await new Promise((r) => setTimeout(r, SAVE_SETTLE_MS))
+  useRecordingStore.getState().sandbox(null)
+  if (!o.addedSample) return
+  const unmark = () =>
+    window.api.markReplaySample(false).catch((e) => {
+      console.warn('[onboarding] 没能抹掉"示例视频是重看时加的"那一行：', e)
+    })
+  const removeSample = async () => {
+    await window.api.removeVideos([GUIDE_VIDEO_ID])
+    await useVideosStore.getState().load()
+  }
   try {
-    if (o.addedSample) {
-      const removeSample = async () => {
-        await window.api.removeVideos([GUIDE_VIDEO_ID])
-        await useVideosStore.getState().load()
-      }
-      await removeSample()
-      if (samplePending) {
-        const off = useVideosStore.subscribe((v) => {
-          if (!v.items.some((x) => x.videoId === GUIDE_VIDEO_ID)) return
-          off()
-          // 这期间用户自己打开了这个视频（它也在「从这些开始」里）：那是他的了，不删
-          if (usePlayerStore.getState().videoId !== GUIDE_VIDEO_ID) void removeSample()
-        })
-        // 两分钟还没回来的字幕就不会再回来了（抓字幕自己的超时比这短）
-        setTimeout(off, 120_000)
-      }
-    } else if (o.sampleRecordings) {
-      const now = await window.api.listRecordings(GUIDE_VIDEO_ID)
-      for (const r of now) {
-        if (!o.sampleRecordings.has(r.unitIndex)) await window.api.removeRecording(GUIDE_VIDEO_ID, r.unitIndex)
-      }
+    await removeSample()
+    if (!samplePending) {
+      await unmark()
+      return
     }
-    await useRecordingStore.getState().loadUsage()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const off = useVideosStore.subscribe((v) => {
+      if (!v.items.some((x) => x.videoId === GUIDE_VIDEO_ID)) return
+      off()
+      if (timer) clearTimeout(timer)
+      // 这期间用户自己打开了这个视频（它也在「从这些开始」里）：那是他的了，不删
+      const mine = usePlayerStore.getState().videoId === GUIDE_VIDEO_ID
+      void (mine ? Promise.resolve() : removeSample()).finally(unmark)
+    })
+    // 两分钟还没回来的字幕就不会再回来了（抓字幕自己的超时比这短）
+    timer = setTimeout(() => {
+      off()
+      void unmark()
+    }, 120_000)
   } catch (e) {
     console.warn('[onboarding] 重看引导之后没能把示例视频收拾干净：', e)
   }
@@ -224,6 +232,10 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
     micGranted = false
     const samplePending = get().sample === 'pending'
     set({ stage: 'off', confirming: false, asking: false, replaying: false })
+    // 引导里正在录的那一句就地结束（只进内存的沙盒，见 cleanUpAfterReplay）
+    usePlayerStore.getState().recordStop()
+    // 换回用户自己的播放选项，要在打开原来的视频之前：加载时按它设速度
+    usePlayerStore.getState().holdGuidePlayOptions(false)
     useUiStore.getState().setPage(o.page)
     if (o.video) send({ kind: 'open', url: o.video.url, resume: o.video.resume })
     else send({ kind: 'home' })
@@ -409,6 +421,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
       try {
         // 正在录的那一句就地结束并保存（存在原来的视频名下，要在换视频之前）
         const player = usePlayerStore.getState()
+        const wasRecording = player.rec.phase !== 'idle'
         player.recordStop()
         player.recordStopReview()
 
@@ -424,10 +437,11 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
         const studyRunning = study.timer.running
         if (studyRunning) await study.pause()
 
-        const [library, recordings, access] = await Promise.all([
+        const [library, access] = await Promise.all([
           window.api.listVideos().catch(() => null),
-          window.api.listRecordings(GUIDE_VIDEO_ID).catch(() => null),
           window.api.micAccess().catch(() => 'not-determined' as const),
+          // 刚才那一句的最后一段还要几百毫秒才落盘；要是正好录的就是示例视频，得在沙盒收进来之前落定
+          wasRecording ? new Promise((r) => setTimeout(r, SAVE_SETTLE_MS)) : null,
         ])
         // 等 IPC 的这段时间里也可能有别的东西把引导打开了（理论上没有，防一手）
         if (get().stage !== 'off') {
@@ -436,15 +450,15 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
         }
 
         const addedSample = library !== null && !library.some((v) => v.videoId === GUIDE_VIDEO_ID)
-        origin = {
-          page: useUiStore.getState().page,
-          video,
-          studyRunning,
-          addedSample,
-          sampleRecordings: recordings ? new Set(recordings.map((r) => r.unitIndex)) : null,
-        }
+        origin = { page: useUiStore.getState().page, video, studyRunning, addedSample }
         micGranted = access === 'granted'
         sampleAddedByGuide = addedSample
+        // 半路关窗口时主进程靠这一行把示例视频拿掉（见 ReplayOrigin）。记不下也照常重看
+        if (addedSample) void window.api.markReplaySample(true).catch(() => {})
+        // 引导里录的只进内存，不覆盖用户在示例视频上自己录过的那几句
+        useRecordingStore.getState().sandbox(GUIDE_VIDEO_ID)
+        // 引导要句末停下才往下走：借默认的播放选项，用户关了「每句播完停下」也不会卡在第一步
+        usePlayerStore.getState().holdGuidePlayOptions(true)
 
         // 盖在上面的东西都收掉：介绍要盖住整个窗口，设置、查词卡片、小浮层不该留在底下
         const ui = useUiStore.getState()

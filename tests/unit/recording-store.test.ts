@@ -52,6 +52,7 @@ beforeEach(() => {
   // 片段攒在模块级的 Map 里（它变得太频繁，不该进 state）。
   // 每条测试之间必须清掉，否则上一条的片段会漏进下一条
   s.store.getState().reset()
+  s.store.getState().sandbox(null)
 })
 
 describe('一句里的多段语音', () => {
@@ -483,5 +484,67 @@ describe('空间满了的说明', () => {
     expect(store.getState().confirming).toBe(false)
     expect(store.getState().usage).toEqual(usage(0, 0))
     expect(store.getState().fullHit).toBe(false)
+  })
+})
+
+describe('重看引导时示例视频的录音只在内存里（sandbox）', () => {
+  const SAMPLE = 'H14bBuluwB8'
+  const mine = { unitIndex: 0, bytes: 90156, durationMs: 2816, ...META, createdAt: 1 }
+
+  it('不落盘、不碰用户原有的那条；回听读到的是内存里这一条', async () => {
+    const getRecording = vi.fn(async () => new Uint8Array([1, 2, 3]))
+    const listRecordings = vi.fn(async () => [mine])
+    const { store, saved, deps } = setup({ getRecording, listRecordings })
+    const r = store.getState()
+
+    r.sandbox(SAMPLE)
+    await r.loadForVideo(SAMPLE)
+    // 引导里这个视频看起来一句都没录过，和第一次走引导一样
+    expect(store.getState().entries.size).toBe(0)
+    expect(listRecordings).not.toHaveBeenCalled()
+
+    r.beginUnit(SAMPLE, 0)
+    r.collect(SAMPLE, 0, audio(400))
+    await r.commit(SAMPLE, 0, META)
+    expect(saved).toHaveLength(0)
+    expect(store.getState().entries.get(0)?.durationMs).toBe(400)
+    const bytes = await r.read(SAMPLE, 0)
+    expect(bytes && durationOf(bytes)).toBe(400)
+    expect(getRecording).not.toHaveBeenCalled()
+
+    // 重录：只删内存里的，不去删盘上用户自己的那条
+    await r.forget(SAMPLE, 0)
+    expect(deps.removeRecording).not.toHaveBeenCalled()
+    expect(await r.read(SAMPLE, 0)).toBeNull()
+  })
+
+  it('收起之后内存里的丢掉，没交出去的片段也不会晚一步落盘；再打开读的是盘上的', async () => {
+    const listRecordings = vi.fn(async () => [mine])
+    const { store, saved } = setup({ listRecordings })
+    const r = store.getState()
+
+    r.sandbox(SAMPLE)
+    await r.loadForVideo(SAMPLE)
+    r.beginUnit(SAMPLE, 0)
+    r.collect(SAMPLE, 0, audio(400))
+    await r.commit(SAMPLE, 0, META)
+    r.collect(SAMPLE, 0, audio(200))
+
+    // 屏幕上还是示例视频（原来就在看它）：索引换回盘上用户自己的那条
+    r.sandbox(null)
+    await vi.waitFor(() => expect(store.getState().entries.get(0)?.bytes).toBe(90156))
+    await r.commit(SAMPLE, 0, META)
+    expect(saved).toHaveLength(0)
+  })
+
+  it('别的视频照常落盘（重看开始前那一句的最后一段还在路上）', async () => {
+    const { store, saved } = setup()
+    const r = store.getState()
+    r.sandbox(SAMPLE)
+    r.beginUnit(VIDEO, 2)
+    r.collect(VIDEO, 2, audio(300))
+    await r.commit(VIDEO, 2, META)
+    expect(saved).toHaveLength(1)
+    expect(saved[0].videoId).toBe(VIDEO)
   })
 })

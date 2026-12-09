@@ -1,5 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test'
-import { expect, goHome, installFakeMic, loadVideo, playToEndOf, readDb, seekTo, test } from './fixtures'
+import { expect, goHome, installFakeMic, loadVideo, openPlayOptions, playToEndOf, readDb, seekTo, setPlayOption, test } from './fixtures'
 
 /**
  * 菜单栏（electron/main/menu.ts）：中文的五个菜单、「设置…」（⌘,）、「重新看一遍上手引导」。
@@ -63,6 +63,13 @@ const studyMs = (dir: string) =>
   readDb(dir, (db) => (db.prepare('SELECT COALESCE(SUM(ms), 0) AS ms FROM study_days').get() as { ms: number }).ms)
 const hasVideo = (dir: string, id: string) =>
   readDb(dir, (db) => db.prepare('SELECT 1 FROM videos WHERE video_id = ?').get(id) !== undefined)
+/** 某个视频某一句的录音，用来认出"还是不是原来那一条" */
+const recordingRow = (dir: string, id: string, unit: number) =>
+  readDb(dir, (db) =>
+    db
+      .prepare('SELECT file, bytes, duration_ms AS ms, created_at AS at FROM recordings WHERE video_id = ? AND unit_index = ?')
+      .get(id, unit) as { file: string; bytes: number; ms: number; at: number } | undefined,
+  )
 const recordingUnits = (dir: string, id: string) =>
   readDb(dir, (db) =>
     (db.prepare('SELECT unit_index AS i FROM recordings WHERE video_id = ? ORDER BY unit_index').all(id) as Array<{
@@ -316,5 +323,119 @@ test.describe('重新看一遍上手引导', () => {
     await expect(bar(window)).toHaveAttribute('data-index', '1')
     await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
     expect(recordingUnits(userDataDir, VIDEO)).toEqual([1])
+  })
+  /**
+   * 引导的「先听一句」要等句末停下才往下走。用户自己关了「每句播完停下」时，
+   * 重看要借默认的播放选项（只在内存里），不然会一直卡在第一步；结束后换回用户的那一份，库里也没被改。
+   */
+  test('关了「每句播完停下」也能走完：引导里句末照样停，结束后还是关着', async ({ app, window, userDataDir }) => {
+    await setMicAccess(app, 'not-determined')
+    await loadVideo(window, URL)
+    await setPlayOption(window, 'opt-pause')
+    const savedPause = () =>
+      readDb(userDataDir, (db) =>
+        (db.prepare("SELECT value FROM settings WHERE key = 'shadow.play.pauseAtEnd'").get() as { value: string } | undefined)
+          ?.value,
+      )
+    await expect.poll(savedPause).toBe('0')
+
+    await clickMenu(app, 'replay-onboarding')
+    await expect(cover(window)).toHaveAttribute('data-screen', 'intro')
+    await window.getByTestId('onboarding-next').click()
+    await window.getByTestId('onboarding-mic-later').click()
+    await expect(banner(window)).toHaveAttribute('data-step', 'listen')
+    await window.keyboard.press('Space')
+    await expect(bar(window)).toHaveAttribute('data-phase', 'playing')
+    const end = Number(await window.getByTestId('sentence').first().getAttribute('data-end-ms'))
+    await seekTo(window, end - 500)
+    // 句末停在第 1 句上，引导走到下一步；没有一句一句往下播
+    await expect(banner(window)).toHaveAttribute('data-step', 'speak', { timeout: 8000 })
+    await expect(bar(window)).toHaveAttribute('data-index', '0')
+    await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+
+    await window.keyboard.press('Escape')
+    await window.getByTestId('onboarding-confirm-skip').click()
+    await expect(banner(window)).toHaveCount(0)
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-video-id', VIDEO)
+    await openPlayOptions(window)
+    await expect(window.getByTestId('opt-pause')).toHaveAttribute('data-on', 'false')
+    expect(savedPause()).toBe('0')
+  })
+
+  /**
+   * 示例视频也在「从这些开始」里，用户可能早就在上面录过第 1 句。
+   * 引导里录的那一遍只放在内存里，不能把他自己的那条覆盖掉（一句只留一条）。
+   */
+  test('示例视频的第 1 句早就录过：引导里再录一遍，原来那条一个字节都不变', async ({ app, window, userDataDir }) => {
+    await setMicAccess(app, 'granted')
+    await installFakeMic(window)
+    await loadVideo(window, `https://www.youtube.com/watch?v=${SAMPLE}`)
+    await playToEndOf(window, 0)
+    await window.keyboard.press('Enter')
+    await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
+    await window.waitForTimeout(1500)
+    await window.keyboard.press('Enter')
+    await expect.poll(() => recordingRow(userDataDir, SAMPLE, 0)).toBeTruthy()
+    // 存盘是一段一段来的，等它不再变
+    await window.waitForTimeout(1200)
+    const mine = recordingRow(userDataDir, SAMPLE, 0)!
+
+    await loadVideo(window, URL)
+    await clickMenu(app, 'replay-onboarding')
+    await expect(cover(window)).toHaveAttribute('data-screen', 'intro')
+    await window.getByTestId('onboarding-next').click()
+    await expect(cover(window)).toHaveAttribute('data-screen', 'mic-ok')
+    await window.getByTestId('onboarding-next').click()
+    await expect(banner(window)).toHaveAttribute('data-step', 'listen')
+    // 引导里这个视频看起来没录过：没有回听那一行
+    await expect(window.getByTestId('record-review-row')).toHaveCount(0)
+
+    await window.keyboard.press('Space')
+    const end = Number(await window.getByTestId('sentence').first().getAttribute('data-end-ms'))
+    await seekTo(window, end - 500)
+    await expect(banner(window)).toHaveAttribute('data-step', 'record', { timeout: 8000 })
+    await window.keyboard.press('Enter')
+    await expect(banner(window)).toHaveAttribute('data-step', 'stop')
+    await window.waitForTimeout(700)
+    await window.keyboard.press('Enter')
+    // 录下了（在内存里），引导照样走到回听；能真的听到刚录的那一遍
+    await expect(banner(window)).toHaveAttribute('data-step', 'review')
+    await window.keyboard.press('KeyL')
+    await expect(bar(window)).toHaveAttribute('data-review', /^mine:/)
+
+    await window.keyboard.press('Escape')
+    await window.getByTestId('onboarding-confirm-skip').click()
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-video-id', VIDEO)
+    // 等引导里最后一段该交的都交完（重看收尾时会等一秒）
+    await window.waitForTimeout(2000)
+    expect(recordingRow(userDataDir, SAMPLE, 0)).toEqual(mine)
+    expect(recordingUnits(userDataDir, SAMPLE)).toEqual([0])
+  })
+
+  /**
+   * 重看的"原处"只在渲染层的内存里。半路关了窗口（macOS 上应用还在，点 Dock 再开一个），
+   * 那一趟加进库的示例视频要由主进程在开新窗口时拿掉，不能一直留在「最近练过」里。
+   */
+  test('半路关了窗口再打开：示例视频不留在「最近练过」里，也不再出引导', async ({ app, window, userDataDir }) => {
+    await setMicAccess(app, 'not-determined')
+    await loadVideo(window, URL)
+    await clickMenu(app, 'replay-onboarding')
+    await window.getByTestId('onboarding-next').click()
+    await window.getByTestId('onboarding-mic-later').click()
+    await expect(banner(window)).toHaveAttribute('data-step', 'listen')
+    await expect.poll(() => hasVideo(userDataDir, SAMPLE)).toBe(true)
+
+    const next = app.waitForEvent('window')
+    await app.evaluate(({ app: a, BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].close()
+      setTimeout(() => a.emit('activate'), 300)
+    })
+    const w2 = await next
+    await expect(w2.getByTestId('topbar')).toBeVisible()
+    await expect(w2.getByTestId('onboarding')).toHaveCount(0)
+    await expect(w2.getByTestId('guide-banner')).toHaveCount(0)
+    expect(hasVideo(userDataDir, SAMPLE)).toBe(false)
+    expect(hasVideo(userDataDir, VIDEO)).toBe(true)
+    await expect(w2.getByTestId('library-item')).toHaveCount(1)
   })
 })

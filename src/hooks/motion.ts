@@ -49,15 +49,17 @@ export interface EchoTarget {
  *
  * 一个实例同时只亮一个按钮：连按时先把上一个熄掉再亮新的（同一个按钮也是重新计时）。
  * 调用方在窗口失焦、组件卸载时调 `clear()`，否则定时器没跑完的那个会一直亮着。
+ *
+ * 开关拨动时的 `data-sliding`（见 Switch.tsx）是同一个"挂一下、到点拿掉"，换个属性名复用。
  */
-export function createKeyEcho(ms = KEY_ECHO_MS) {
+export function createKeyEcho(ms = KEY_ECHO_MS, attr = 'data-echo') {
   let lit: EchoTarget | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
 
   const clear = () => {
     if (timer) clearTimeout(timer)
     timer = null
-    lit?.removeAttribute('data-echo')
+    lit?.removeAttribute(attr)
     lit = null
   }
 
@@ -66,7 +68,7 @@ export function createKeyEcho(ms = KEY_ECHO_MS) {
     echo(target: EchoTarget | null): boolean {
       clear()
       if (!target || target.disabled || target.closest('[inert]')) return false
-      target.setAttribute('data-echo', '')
+      target.setAttribute(attr, '')
       lit = target
       timer = setTimeout(clear, ms)
       return true

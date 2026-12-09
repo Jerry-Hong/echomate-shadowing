@@ -195,6 +195,12 @@ interface PlayerState {
   loadShadowConfig(): Promise<void>
   /** 改播放选项里的一项并记住。速度会立刻设到播放器上 */
   setPlayOption(patch: Partial<PlayOptions>): Promise<void>
+  /**
+   * 重看上手引导时（`on = true`）换成默认的播放选项：句末停下、不循环、1×。
+   * 引导的「先听一句」要等句末停下才往下走，用户关了「每句播完停下」的话会一直卡在第一步。
+   * 只换内存里的这一份，**不落库**；`on = false` 换回用户自己的。
+   */
+  holdGuidePlayOptions(on: boolean): void
   /** 录音空间上限（设置页的四个档位，§6.7）。0 = 不限 */
   setRecordMaxBytes(maxBytes: number): Promise<void>
 
@@ -291,6 +297,10 @@ let landing: { index: number; at: number } | null = null
 let rateApplied = false
 /** 存好的播放选项读回来过没有（只在第一次读回来时把速度设到播放器上，见 loadShadowConfig） */
 let playOptionsLoaded = false
+/**
+ * 重看上手引导期间被换下来的、用户自己的播放选项（见 holdGuidePlayOptions）。null = 没在换
+ */
+let heldPlayOptions: PlayOptions | null = null
 /**
  * 回听用的 `<audio>` 元素与它当前那个 `blob:` URL（v2-M4 §6.3）。
  *
@@ -720,8 +730,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     async loadShadowConfig() {
       const saved = await window.api.getShadowConfig()
       const playOptions = sanitizePlayOptions(saved.play ?? {})
+      // 引导正借用着默认选项：读回来的是用户的那份，记在换下来的位置上，结束时换回
+      if (heldPlayOptions) heldPlayOptions = playOptions
       set({
-        playOptions,
+        ...(heldPlayOptions ? {} : { playOptions }),
         record: sanitizeRecordConfig(saved.record),
         // 指纹按**主进程清洗后**的参数算，和它落库时用的是同一个函数
         segSig: shadowSignature(saved),
@@ -733,8 +745,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
        */
       if (!playOptionsLoaded) {
         playOptionsLoaded = true
-        set({ rate: playOptions.rate })
-        adapter?.setRate(playOptions.rate)
+        const rate = get().playOptions.rate
+        set({ rate })
+        adapter?.setRate(rate)
       }
       // 占用是全局的（不分视频），启动时读一次：§6.7 要求启动时也判一次
       // "是不是已经超出上限"，而那个判断只需要占用和上限两个数
@@ -756,7 +769,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         set({ rate: next.rate })
         adapter?.setRate(next.rate)
       }
+      // 引导借用的那份只在内存里，引导期间的改动不记，用户自己的那份原样留着
+      if (heldPlayOptions) return
       await window.api.setShadowConfig({ play: patch })
+    },
+
+    holdGuidePlayOptions(on) {
+      if (on === (heldPlayOptions !== null)) return
+      const next = on ? DEFAULT_PLAY_OPTIONS : heldPlayOptions!
+      heldPlayOptions = on ? get().playOptions : null
+      set({ playOptions: next, rate: next.rate })
+      adapter?.setRate(next.rate)
     },
 
     attachReviewAudio(el) {

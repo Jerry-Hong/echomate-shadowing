@@ -60,6 +60,16 @@ describe('按键回声（key-echo）', () => {
     expect(locked.has('data-echo')).toBe(false)
   })
 
+  it('换个属性名复用（开关拨动时的 data-sliding）：只碰那一个属性', () => {
+    const slide = createKeyEcho(KEY_ECHO_MS, 'data-sliding')
+    const btn = fakeButton()
+    slide.echo(btn)
+    expect(btn.has('data-sliding')).toBe(true)
+    expect(btn.has('data-echo')).toBe(false)
+    vi.advanceTimersByTime(KEY_ECHO_MS)
+    expect(btn.has('data-sliding')).toBe(false)
+  })
+
   it('clear()（窗口失焦、卸载）立刻熄掉，之后定时器到点也不出错', () => {
     const echo = createKeyEcho()
     const btn = fakeButton()

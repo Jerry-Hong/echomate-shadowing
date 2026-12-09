@@ -364,6 +364,21 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
     }
     await expect(window.locator('.ob-target')).toHaveCount(0)
 
+    /*
+      完成页的说明条最高，视频被让得最矮。每个新用户都看这一屏：视频要在满宽的深色外框里居中，
+      不能缩在左边、右边空出一大块白地，外框和下面那排按钮一样宽。
+    */
+    const frame = (await window.getByTestId('player-status').boundingBox())!
+    const stage = (await window.getByTestId('player-stage').boundingBox())!
+    const controls = (await window.getByTestId('shadow-bar').boundingBox())!
+    expect(Math.abs(stage.width / stage.height - 16 / 9)).toBeLessThan(0.01)
+    expect(Math.round(frame.x)).toBe(Math.round(controls.x))
+    expect(Math.round(frame.width)).toBe(Math.round(controls.width))
+    expect(Math.abs(stage.x + stage.width / 2 - (frame.x + frame.width / 2))).toBeLessThan(1)
+    expect(await window.getByTestId('player-status').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+      'rgb(18, 18, 18)',
+    )
+
     // 「接着练这个」：横幅收掉，留在这个视频上，提示行回来
     await window.getByTestId('guide-finish-stay').click()
     await expect(banner(window)).toHaveCount(0)

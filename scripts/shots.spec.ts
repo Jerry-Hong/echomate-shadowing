@@ -6,13 +6,13 @@
  *
  * ## 怎么跑
  *
- *   npm run build
- *   （给 out/main/index.js 打不显示窗口的补丁，和跑端到端测试前一样）
- *   npm run shots                    # 两个尺寸全部重截
+ *   npm run shots                    # 构建、打不显示窗口的补丁，两个尺寸全部重截
  *   npm run shots -- -g 08           # 只截名字里带 08 的
  *   npm run shots -- --project min   # 只截最小窗口
  *
- * 补丁没打会被 playwright.shots.config.ts 拒掉：几十次启动每次都弹窗口，人没法用这台电脑。
+ * 补丁是 scripts/hide-windows.mjs（`npm run hide-windows`），只改 out/main/index.js。
+ * 绕过 npm 脚本直接跑 playwright 时，产物上没有补丁会被 playwright.shots.config.ts 拒掉：
+ * 几十次启动每次都弹窗口，人没法用这台电脑。
  *
  * ## 输出
  *

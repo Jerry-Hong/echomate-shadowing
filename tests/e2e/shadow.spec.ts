@@ -71,7 +71,10 @@ test.describe('字幕就绪就是跟读', () => {
     const panel = (await bar(window).boundingBox())!
     expect(panel.y).toBeGreaterThanOrEqual(stage.y + stage.height)
     expect(panel.y - (stage.y + stage.height)).toBeLessThan(40)
-    expect(Math.round(panel.x)).toBe(Math.round(stage.x))
+    // 和视频的深色外框左右对齐（窗口不够高时视频在外框里居中缩窄，外框始终满宽）
+    const frame = (await window.getByTestId('player-status').boundingBox())!
+    expect(Math.round(panel.x)).toBe(Math.round(frame.x))
+    expect(Math.round(panel.x + panel.width)).toBe(Math.round(frame.x + frame.width))
     const line = await bar(window).evaluate((el) => {
       const cs = getComputedStyle(el)
       return `${cs.borderTopWidth} ${cs.borderTopColor}`

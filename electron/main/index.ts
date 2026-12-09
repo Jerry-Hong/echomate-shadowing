@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { registerCaptionsIpc } from './ipc/captions'
 import { registerExplainIpc } from './ipc/explain'
 import { registerLookupIpc } from './ipc/lookup'
-import { onboardingPending, registerOnboardingIpc } from './ipc/onboarding'
+import { cleanUpInterruptedReplay, onboardingPending, registerOnboardingIpc } from './ipc/onboarding'
 import { registerRecordingIpc } from './ipc/recording'
 import { registerReviewIpc } from './ipc/review'
 import { registerStudyIpc } from './ipc/study'
@@ -128,6 +128,15 @@ function registerIpc(): { dictService: DictService } {
 }
 
 function createWindow(): void {
+  /*
+    上一个窗口是在重看引导的半路关掉的（macOS 上关窗口不退出，点 Dock 又开一个；或者直接退出了应用）：
+    先把那一趟加进库的示例视频拿掉，新窗口的首屏才和重看之前一样。
+  */
+  try {
+    cleanUpInterruptedReplay(db, app.getPath('userData'))
+  } catch (e) {
+    console.warn('[onboarding] 没能收拾上次没走完的重看引导：', e)
+  }
   const win = new BrowserWindow({
     /**
      * 默认窗口大小。**v2-M5 从 1200×800 改成 1440×880。**

@@ -5,9 +5,10 @@ import { defineConfig } from '@playwright/test'
  * `npm run shots` 的配置：把界面的每个画面截成图（scripts/shots.spec.ts）。
  *
  * 跑的是 `out/` 里的构建产物，和端到端测试同一套启动方式（tests/e2e/fixtures.ts）。
- * 所以先 `npm run build`，**再给产物打"不显示窗口"的补丁**：截图要起几十次应用，
- * 不打补丁的话每次都会弹一个窗口出来抢焦点。补丁只改 out/（不进版本库），
- * 标记是 `__E2E_HIDDEN__`，检查不到就拒绝运行。
+ * `npm run shots` 先构建，**再给产物打"不显示窗口"的补丁**（scripts/hide-windows.mjs）：
+ * 截图要起几十次应用，不打补丁的话每次都会弹一个窗口出来抢焦点。补丁只改 out/（不进版本库），
+ * 标记是 `__E2E_HIDDEN__`。直接 `npx playwright test --config playwright.shots.config.ts`
+ * 绕过 npm 脚本时检查不到标记就拒绝运行。
  * 确实想看着窗口弹出来跑（比如在一台没人用的机器上），设 `SHOTS_SHOW_WINDOWS=1`。
  */
 const MAIN = 'out/main/index.js'
@@ -16,12 +17,12 @@ if (process.env.SHOTS_SHOW_WINDOWS !== '1') {
   try {
     built = readFileSync(MAIN, 'utf8')
   } catch {
-    throw new Error(`没有找到 ${MAIN}：先 npm run build，再给产物打不显示窗口的补丁。`)
+    throw new Error(`没有找到 ${MAIN}：用 npm run shots（它会先构建、再打不显示窗口的补丁）。`)
   }
   if (!built.includes('__E2E_HIDDEN__')) {
     throw new Error(
       `${MAIN} 没有打过不显示窗口的补丁，截图会一直弹窗口，拒绝运行。\n` +
-        'npm run build 之后先打补丁（见 scripts/shots.spec.ts 文件头），' +
+        '用 npm run shots，或者 npm run build 之后先 npm run hide-windows，' +
         '或者设 SHOTS_SHOW_WINDOWS=1 接受窗口弹出来。',
     )
   }

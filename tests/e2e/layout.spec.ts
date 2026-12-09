@@ -233,6 +233,37 @@ test.describe('最小窗口', () => {
     expect(height, 'minHeight 声明了但没钳住').toBe(declared)
   })
 
+  /**
+   * 视频缩窄时的外框：深色、满宽，左右和下面那排跟读控制对齐；视频在里面居中。
+   * 只缩视频不留外框的话，右边会空出一条白地，视频的右缘和下面的墨线、按钮对不上。
+   */
+  async function expectFramed(page: Page, main: { x: number; width: number }) {
+    const frame = await box(page, 'player-status')
+    const stage = await box(page, 'player-stage')
+    const controls = await box(page, 'shadow-bar')
+    expect(Math.round(frame.x)).toBe(Math.round(main.x + 48))
+    expect(Math.round(frame.width)).toBe(Math.round(main.width - 48 - 32))
+    expect(Math.round(frame.x)).toBe(Math.round(controls.x))
+    expect(Math.round(frame.x + frame.width)).toBe(Math.round(controls.x + controls.width))
+    expect(Math.round(stage.height)).toBe(Math.round(frame.height))
+    expect(Math.abs(stage.x + stage.width / 2 - (frame.x + frame.width / 2)), '视频没在外框里居中').toBeLessThan(1)
+    const bg = await page.getByTestId('player-status').evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(bg, '外框不是墨色实底，两边会露出白地').toBe('rgb(18, 18, 18)')
+  }
+
+  /**
+   * 默认窗口（1440×880，最常用的那个）：跟读控制给「播放选项」浮层留了高度（见 play.css 的 .ep-shadow），
+   * 视频因此比满宽矮一点。外框仍满宽，视频居中、16:9，不能出现视频右缘和下面那排按钮对不齐。
+   */
+  test('默认窗口：视频 16:9，外框和跟读控制一样宽，视频在里面居中', async ({ window, app }) => {
+    await resize(window, app, 1440, 880)
+    await openVideo(window)
+    const main = await box(window, 'play-main')
+    const stage = await box(window, 'player-stage')
+    expect(Math.abs(stage.width / stage.height - 16 / 9), '视频不是 16:9').toBeLessThan(0.01)
+    await expectFramed(window, main)
+  })
+
   /** 最小窗口下的几何：两栏不折行、不横向滚动；视频满宽、16:9；跟读控制整块在可视区里，左栏不出滚动条 */
   async function expectFitsAtMinimum(page: Page, label: string) {
     const main = await box(page, 'play-main')
@@ -298,9 +329,9 @@ test.describe('最小窗口', () => {
 
   /**
    * 窗口又宽又矮时左栏很宽，满宽的 16:9 视频比窗口能给的还高。
-   * 这时视频按剩下的高度反推宽度：仍是 16:9、靠左，跟读控制照样整块看得见。
+   * 这时视频按剩下的高度反推宽度：仍是 16:9、在满宽的深色外框里居中，跟读控制照样整块看得见。
    */
-  test('又宽又矮：视频按高度反推宽度，仍是 16:9、靠左，跟读控制不被挤出去', async ({ window, app }) => {
+  test('又宽又矮：视频按高度反推宽度，仍是 16:9、在满宽的外框里居中，跟读控制不被挤出去', async ({ window, app }) => {
     const [, declaredH] = await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].getMinimumSize(),
     )
@@ -311,7 +342,7 @@ test.describe('最小窗口', () => {
     const stage = await box(window, 'player-stage')
     expect(Math.abs(stage.width / stage.height - 16 / 9), '视频不是 16:9').toBeLessThan(0.01)
     expect(stage.width, '这个尺寸下视频本来就放得下满宽，用例没验到缩窄').toBeLessThan(main.width - 48 - 32 - 20)
-    expect(Math.round(stage.x)).toBe(Math.round(main.x + 48))
+    await expectFramed(window, main)
 
     const mainY = await window
       .getByTestId('play-main')

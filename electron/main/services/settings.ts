@@ -80,6 +80,12 @@ const KEYS = {
   */
   onboardingDoneAt: 'onboarding.doneAt',
   /*
+    从菜单重看上手引导、而且示例视频是这一趟才进视频库的：'1'。没在重看 = 没有这一行。
+    重看结束时渲染层把示例视频拿掉、删掉这一行；中途关了窗口或退出应用，
+    下次开窗口时主进程看到这一行就替它收拾（见 ipc/onboarding.ts 的 cleanUpInterruptedReplay）。
+  */
+  onboardingReplaySample: 'onboarding.replaySample',
+  /*
     用到时才出现的提示（shared/tips.ts）。每条一行：`tips.seen.lookup` / `tips.seen.listen`，
     看过（点了「知道了」或者用过那个功能）= '1'，没看过 = 没有这一行。
   */
@@ -387,6 +393,16 @@ export function readOnboardingDone(db: Db): boolean {
 export function writeOnboardingDone(db: Db, now: number): void {
   if (readOnboardingDone(db)) return
   set(db, KEYS.onboardingDoneAt, String(Math.floor(now)))
+}
+
+/** 重看引导时示例视频是不是这一趟加进库的、还没收拾（见 KEYS.onboardingReplaySample） */
+export function readReplaySample(db: Db): boolean {
+  return get(db, KEYS.onboardingReplaySample) === '1'
+}
+
+export function writeReplaySample(db: Db, added: boolean): void {
+  if (added) set(db, KEYS.onboardingReplaySample, '1')
+  else db.prepare('DELETE FROM settings WHERE key = ?').run(KEYS.onboardingReplaySample)
 }
 
 // ---------------------------------------------------------------------------

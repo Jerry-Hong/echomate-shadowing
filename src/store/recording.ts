@@ -141,6 +141,14 @@ export interface RecordingState {
   clearAll(): Promise<void>
   /** 换视频 / 回到"等待链接"：清掉索引、占用照旧（占用是全局的） */
   reset(): void
+  /**
+   * 重看上手引导时，这个视频的录音只放在内存里、不落盘；传 null 收起，内存里那几条一起丢掉。
+   *
+   * 示例视频也在「从这些开始」里，用户可能早就录过引导要录的第 1 句。一句只留一条，
+   * 引导里那一遍照常存的话会把他自己的那条覆盖掉，事后也找不回来。
+   * 引导期间这个视频看起来是"一句都没录过"，和第一次走引导时一样。
+   */
+  sandbox(videoId: string | null): void
 }
 
 /**
@@ -161,6 +169,10 @@ const keyOf = (videoId: string, unitIndex: number) => `${videoId}:${unitIndex}`
  * 会被记到新视频的第 5 句名下——界面上凭空多出一行「回听」，播出来是别的话。
  */
 let indexedVideo: string | null = null
+
+/** 录音只放在内存里的那个视频（见 sandbox），和它在内存里的录音，key 是句号 */
+let sandboxVideo: string | null = null
+const sandboxed = new Map<number, { bytes: Uint8Array; entry: RecordingEntry }>()
 
 export function createRecordingStore(
   deps: RecordingDeps,
@@ -204,6 +216,10 @@ export function createRecordingStore(
 
       async loadForVideo(videoId) {
         indexedVideo = videoId
+        if (videoId === sandboxVideo) {
+          set({ entries: new Map([...sandboxed].map(([i, r]) => [i, r.entry])) })
+          return
+        }
         try {
           const list = await deps.listRecordings(videoId)
           set({ entries: new Map(list.map((e) => [e.unitIndex, e])) })
@@ -231,6 +247,22 @@ export function createRecordingStore(
 
         const bytes = encodeWav(segments)
         if (!bytes) return
+
+        if (videoId === sandboxVideo) {
+          const entry: RecordingEntry = {
+            unitIndex,
+            bytes: bytes.length,
+            durationMs: wavDurationMs(segments),
+            ...meta,
+            createdAt: Date.now(),
+          }
+          sandboxed.set(unitIndex, { bytes, entry })
+          if (videoId === indexedVideo) {
+            set({ saveError: null, entries: new Map(get().entries).set(unitIndex, entry) })
+            announce(`第 ${unitIndex + 1} 句的录音已存上`)
+          }
+          return
+        }
 
         let res: RecordingSaveResponse
         try {
@@ -289,6 +321,7 @@ export function createRecordingStore(
       },
 
       read(videoId, unitIndex) {
+        if (videoId === sandboxVideo) return Promise.resolve(sandboxed.get(unitIndex)?.bytes ?? null)
         return deps.getRecording(videoId, unitIndex).catch((e) => {
           console.warn('[record] 取录音失败：', e)
           return null
@@ -300,6 +333,10 @@ export function createRecordingStore(
         const next = new Map(get().entries)
         next.delete(unitIndex)
         set({ entries: next, saveError: null })
+        if (videoId === sandboxVideo) {
+          sandboxed.delete(unitIndex)
+          return
+        }
 
         try {
           const res = await deps.removeRecording(videoId, unitIndex)
@@ -320,6 +357,7 @@ export function createRecordingStore(
       async clearAll() {
         const res = await deps.clearRecordings()
         pending.clear()
+        sandboxed.clear()
         applyUsage(res.usage, { entries: new Map(), saveError: null, confirming: false })
       },
 
@@ -327,6 +365,22 @@ export function createRecordingStore(
         indexedVideo = null
         pending.clear()
         if (get().entries.size > 0) set({ entries: new Map() })
+      },
+
+      sandbox(videoId) {
+        const prev = sandboxVideo
+        if (prev === videoId) return
+        sandboxVideo = videoId
+        sandboxed.clear()
+        if (prev === null) {
+          // 屏幕上正是这个视频：盘上那几条先不显示，引导里它是"一句都没录过"
+          if (indexedVideo === videoId) set({ entries: new Map() })
+          return
+        }
+        // 收起时丢掉引导里还没交出去的片段，不让它们晚一步落到真的录音里
+        for (const key of [...pending.keys()]) if (key.startsWith(`${prev}:`)) pending.delete(key)
+        // 屏幕上还是这个视频的话（原来就在看示例视频），索引里那几条是内存里的：换回盘上的
+        if (indexedVideo === prev) void get().loadForVideo(prev)
       },
     }
   })

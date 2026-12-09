@@ -380,6 +380,11 @@ const api = {
   firstRun: process.argv.includes('--shadow-first-run'),
   /** 引导走完或被跳过。只写本地库 */
   completeOnboarding: (): Promise<void> => ipcRenderer.invoke('onboarding:complete'),
+  /**
+   * 重看引导：示例视频是这一趟才进库的（true），或者已经收拾掉了（false）。
+   * 半路关了窗口的话，主进程下次开窗口时照这一行把它拿掉
+   */
+  markReplaySample: (added: boolean): Promise<void> => ipcRenderer.invoke('onboarding:replay-sample', added),
 
   /**
    * 启动加载画面的测试缝（主进程按 `SHADOW_SPLASH` 传旗标）：

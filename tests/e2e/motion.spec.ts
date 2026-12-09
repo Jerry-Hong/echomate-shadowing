@@ -157,6 +157,46 @@ test.describe('亲手点出来的结果没有过渡', () => {
   })
 })
 
+test.describe('开关', () => {
+  /**
+   * 悬停进出都是硬切。底色和边框的补间只在拨动的那一下（data-sliding）：
+   * 写在开关本身上的话，鼠标一移开底色会从悬停的灰褪 120ms 才回到白。
+   */
+  test('鼠标移开时底色立刻回去；鼠标不在上面时拨它，底色和方块一起走', async ({ window }) => {
+    await open(window)
+    await openPlayOptions(window)
+    const sw = window.getByTestId('opt-loop')
+    const bg = () => sw.evaluate((el) => getComputedStyle(el).backgroundColor)
+
+    await sw.hover()
+    expect(await bg()).toBe('rgb(244, 244, 244)')
+    await window.mouse.move(5, 5)
+    // 移开之后读的第一次就是白底，而且没有任何正在走的过渡
+    const after = await sw.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, t: getComputedStyle(el).transitionDuration }))
+    expect(after).toEqual({ bg: 'rgb(255, 255, 255)', t: '0s' })
+
+    await watchAttr(window, 'data-sliding')
+    await window.locator('label[for="opt-loop"]').click()
+    await expect(sw).toHaveAttribute('data-on', 'true')
+    await expect.poll(() => motionLog(window)).toEqual(['+opt-loop', '-opt-loop'])
+    // 摘掉之后又是没有过渡的
+    expect((await motionOf(sw)).transitionDuration).toBe('0s')
+
+    /*
+      鼠标不在开关上时拨它（键盘的空格就是这样，这里直接调 click 代替）：拨动的同一帧里
+      底色和边框带着补间，方块滑过去的同时换色。点标签不算——悬停在标签上时开关自己也算悬停，照样硬切
+    */
+    await window.mouse.move(5, 5)
+    const during = await window.evaluate(() => {
+      const el = document.querySelector('[data-testid="opt-loop"]') as HTMLElement
+      el.click()
+      return getComputedStyle(el).transitionDuration
+    })
+    expect(during).toBe('0.12s, 0.12s')
+    await expect(sw).toHaveAttribute('data-on', 'false')
+  })
+})
+
 test.describe('只做进场：有动画名，关掉立刻不在', () => {
   test('播放选项浮层', async ({ window }) => {
     await open(window)

@@ -1,7 +1,8 @@
 import { ipcMain } from 'electron'
 import { GUIDE_VIDEO_ID } from '@shared/starter-videos'
 import type { Db } from '../services/db'
-import { readOnboardingDone, writeOnboardingDone } from '../services/settings'
+import { readOnboardingDone, readReplaySample, writeOnboardingDone, writeReplaySample } from '../services/settings'
+import { removeVideos } from '../services/videos'
 
 type Env = Record<string, string | undefined>
 
@@ -41,12 +42,29 @@ export function onboardingPending(db: Db | null, env: Env = process.env, now: nu
 }
 
 /**
- * 首次启动引导在主进程这一侧只有一条通道：记下"走完了"。
+ * 从菜单重看引导的半路关了窗口或退出了应用：示例视频是那一趟才进库的，替渲染层把它拿掉。
+ *
+ * 重看是渲染层内存里的一段流程，正常结束时它自己收拾；半路窗口没了，那段内存跟着没了，
+ * 示例视频就会一直留在「最近练过」里。所以开始时在库里记一行，每次开窗口先看一眼。
+ * 引导里的录音只在内存里（store/recording.ts 的 sandbox），这里不用管。
+ */
+export function cleanUpInterruptedReplay(db: Db | null, root: string): void {
+  if (db === null || !readReplaySample(db)) return
+  removeVideos(db, root, [GUIDE_VIDEO_ID])
+  writeReplaySample(db, false)
+}
+
+/**
+ * 首次启动引导在主进程这一侧的通道：记下"走完了"；重看时记下 / 抹掉"示例视频是这一趟加的"。
  * 麦克风被拒时的「打开系统设置」和跟读控制里的是同一个按钮，通道在 ipc/extras.ts。
  */
 export function registerOnboardingIpc(getDb: () => Db | null): void {
   ipcMain.handle('onboarding:complete', (): void => {
     const db = getDb()
     if (db) writeOnboardingDone(db, Date.now())
+  })
+  ipcMain.handle('onboarding:replay-sample', (_e, added: unknown): void => {
+    const db = getDb()
+    if (db) writeReplaySample(db, added === true)
   })
 }

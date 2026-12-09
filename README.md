@@ -179,7 +179,7 @@ npm run shots        # 把每个画面截成图，默认窗口和最小窗口各
 
 - 在中国大陆 `npm install` 下载 Electron 很慢的话，可以先设 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 和 `ELECTRON_CUSTOM_DIR="{{ version }}"`（花括号原样写）。
 - ⚠️ `npm run dev`（不带 `:tmp`）和直接双击 `dist/` 里打出来的 `.app` 都会使用**真实数据目录**；开发和试用请用 `npm run dev:tmp`。
-- `npm run shots` 跑的是 `npm run build` 的产物，要先给产物打"不显示窗口"的补丁，否则它拒绝运行（几十次启动会一直弹窗口）。说明在 `scripts/shots.spec.ts` 文件头。
+- `npm run shots` 把每个画面截成图（输出在 `artifacts/shots/`，说明在 `scripts/shots.spec.ts` 文件头）。它会先构建，再给 `out/main/index.js` 打"不显示窗口"的补丁（`scripts/hide-windows.mjs`），几十次启动都不弹窗口。跑端到端测试时也不想看到窗口的话，`npm run build && npm run hide-windows` 之后再跑分组命令。补丁只改构建产物，正常启动的应用照常显示窗口。
 
 ## 免责声明
 
