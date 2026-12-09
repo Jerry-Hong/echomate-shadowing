@@ -36,6 +36,17 @@ import type { StudyDayEntry, StudyResponse, StudyToday } from '@shared/types'
  * **浏览器那一份实现（browserDeps）故意写得没有一行逻辑**——
  * 这样单测跑的和真实跑的是同一段代码，差别只在时钟和通道从哪儿来。
  */
+/**
+ * 今天的目标到了没有。没设目标（0）永远不算到。
+ *
+ * 顶栏的数字、浮层里的进度条和大数字都看它：三处各写一遍的话，
+ * 迟早出现"顶栏绿了、浮层还说还差 0:01"。启动时已经达成也是直接绿，不分"刚刚达成"——
+ * 变绿本来就是 0ms 的硬切，没有要单独播的东西。
+ */
+export function goalReached(todayMs: number, goalMs: number): boolean {
+  return goalMs > 0 && todayMs >= goalMs
+}
+
 export interface StudyDeps {
   /** 墙钟。只用来回答"这一段算哪一天" */
   now(): number

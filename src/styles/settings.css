@@ -34,6 +34,11 @@
   padding: 32px 24px;
   background: var(--settings-scrim);
   -webkit-app-region: no-drag;
+  /*
+    45% 的黑一下子盖满窗口像闪了一下：遮罩连同面板整体淡入一次，说明底下的页面还在。
+    只动这一层，面板不上移不缩放；焦点第一帧就进了面板，Esc 随时能关（关是立刻的）。
+  */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
 }
 
 /*
@@ -184,6 +189,8 @@
   line-height: 1.6;
   text-align: left;
   cursor: default;
+  /* 白底墨线没有影子，压在白底上硬切时看不清边界：淡入一次。不位移，里面的控件第一帧就能点 */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
 }
 
 .today-pop > * {
@@ -306,7 +313,8 @@
 .today-bar-fill {
   height: 4px;
   background: var(--text);
-  transition: width 0.3s ease;
+  /* 有确切数值的进度：宽度线性跟到新值。「减少动态效果」下直接跳（时长变量归零） */
+  transition: width var(--mo-slow) linear;
 }
 
 /* 达成：条和右边那半句变绿（大数字也是，见 .today-time） */
@@ -317,12 +325,6 @@
 .today-progress[data-reached='true'] .today-progress-left {
   color: var(--good-strong);
   font-weight: 600;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .today-bar-fill {
-    transition: none;
-  }
 }
 
 /* 第三、四段：上面一条细线 */

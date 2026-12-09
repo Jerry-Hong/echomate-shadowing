@@ -16,6 +16,8 @@
   font-size: 14px;
   line-height: 1.6;
   text-align: left;
+  /* 和出错提醒同一个动作：淡入一次。它在系统框弹出之前出现，系统框出来之后应用不再动 */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
 }
 
 /* 带按钮的那一种，行距放宽到 8px（设计稿右栏） */

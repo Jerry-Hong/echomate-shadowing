@@ -162,8 +162,11 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
 
       {status === 'streaming' && (
         <p className="explain-progress" data-testid="explain-progress">
-          <span className="explain-dot" aria-hidden="true" />
-          <span>正在生成…</span>
+          {/*
+            静止的一行字，和「查词典…」同一个做法。以前这里有个一直呼吸的圆点：
+            它在阅读区正中、是全应用唯一不停的动画，而此刻用户在读卡片，不该有东西在动。
+          */}
+          <span>正在生成讲解…</span>
           {stall && (
             /*
               `data-tone`：thinking = 推理型模型在想（中性灰，v2.1-M4-7）；waiting = 真的在干等（橙）。

@@ -10,6 +10,7 @@ import { StarterVideos } from '../components/StarterVideos'
 import { TranscriptPanel } from '../components/TranscriptPanel'
 import { RecentVideos } from '../components/VideoLibrary'
 import { isKeyboardFocused } from '../hooks/focusModality'
+import { createKeyEcho } from '../hooks/motion'
 import { findUnitByText } from '@shared/transcript'
 import { parseVideoId } from '@shared/youtube'
 import { useCaptionsStore } from '../store/captions'
@@ -210,6 +211,11 @@ export function PlayPage() {
    * 麦克风会反复开关，按住空格会一句没听就一路跳下去。
    */
   useEffect(() => {
+    /*
+      按键回声：键位印在按钮上，按了键这个按钮回应一下（见 hooks/motion 的 createKeyEcho）。
+      只给按了之后自己外观不变的按钮——「继续」和录音键按下去本来就换主次、变红，不加。
+    */
+    const keyEcho = createKeyEcho()
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
 
@@ -239,13 +245,19 @@ export function PlayPage() {
       const keyboardFocused = onButton && isKeyboardFocused(el)
       const shadowing = s.units.length > 0
 
-      const run = (fn: () => void) => {
+      /** @param echo 这个键印在哪个按钮上（它的 data-testid）。给了就让那个按钮回应一下 */
+      const run = (fn: () => void, echo?: string) => {
         e.preventDefault()
         // 按住不放的重复：键照样吃掉（不让空格滚页面），动作不再做
         if (e.repeat) return
         // 焦点留在鼠标点过的按钮上：把它放掉，不然空格松开时浏览器还会再"点"它一次。
         // 用键盘走到的按钮不放：放掉的话焦点环就没了，人不知道自己停在哪
         if (onButton && !keyboardFocused) el.blur()
+        // 回声在动作之前、同一帧：按钮是不是按不了（disabled / inert）要按按键这一刻的样子判。
+        // 用 Tab 停在别的按钮上时不亮：那时焦点环在别处，再亮一个会让人分不清键落在了哪
+        if (echo && !keyboardFocused) {
+          keyEcho.echo(page.querySelector<HTMLButtonElement>(`[data-testid="${echo}"]`))
+        }
         fn()
       }
 
@@ -269,28 +281,35 @@ export function PlayPage() {
           break
         case 'ArrowDown':
         case 'KeyR':
-          run(s.shadowRepeat)
+          run(s.shadowRepeat, 'shadow-repeat')
           break
         case 'ArrowLeft':
-          run(s.shadowPrev)
+          run(s.shadowPrev, 'shadow-prev')
           break
         case 'ArrowRight':
-          run(s.shadowNext)
+          run(s.shadowNext, 'shadow-next')
           break
         case 'KeyL':
-          run(() => void s.recordListen())
+          run(() => void s.recordListen(), 'record-listen')
           break
         case 'KeyO':
         case 'KeyC':
-          run(() => void s.recordCompare())
+          run(() => void s.recordCompare(), 'record-compare')
           break
         case 'KeyM':
           run(() => void useMaskStore.getState().toggle())
           break
       }
     }
+    // 窗口失焦、页面卸载时把亮着的那个熄掉：定时器没跑完的话它会一直灰着
+    const onBlur = () => keyEcho.clear()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('blur', onBlur)
+      keyEcho.clear()
+    }
   }, [])
 
   /**

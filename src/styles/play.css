@@ -62,6 +62,18 @@
   cursor: not-allowed;
 }
 
+/*
+  按键回声：快捷键真的执行时，对应的按钮显示一下和鼠标按下相同的灰，120ms 后切回（JS 设、定时去掉）。
+  进出都是硬切。只给按了之后自己外观不变的那几个键（上一句、下一句、重复本句、两个回听）
+*/
+.ep-btn[data-echo] {
+  background: var(--surface-sunken);
+}
+
+.ep-btn.primary[data-echo] {
+  background: var(--primary-hover);
+}
+
 .ep-btn.primary {
   padding: 0 22px;
   background: var(--primary);
@@ -533,6 +545,11 @@
 .ep-step {
   display: flex;
   gap: 12px;
+  /*
+    这一步轮到了 / 做完了：这一行字由灰到墨。圆圈记号是硬切的——它的边框宽度是瞬间变的，
+    颜色渐变会露出一个没边的白圈；对勾也不描（命中缓存时三步几乎同时完成）
+  */
+  transition: color var(--mo-fast) var(--mo-out);
 }
 
 .ep-step[data-state='todo'] {
@@ -584,6 +601,11 @@
   height: 6px;
   border-radius: 3px;
   background: var(--text);
+}
+
+/* 有确切百分比时宽度线性跟到新值：连续往前走，看得出没卡住 */
+.ep-progress:not([data-indeterminate='true']) .ep-progress-fill {
+  transition: width var(--mo-slow) linear;
 }
 
 /* 不知道进度时不编百分比：一小段墨色来回走，表示"在动" */
@@ -659,6 +681,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+  句末停下、轮到用户：状态行换字一下（"正在播原声"和"轮到你了"在同一位置、同样字重，
+  硬切看不出换过）。「继续」翻黑仍是硬切。之后界面完全静止。引导进行中不播
+*/
+.ep-shadow[data-phase='turn'] .ep-shadow-main {
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
+.ep-shadow[data-guiding] .ep-shadow-main {
+  animation: none;
+}
+
 .ep-shadow-sub {
   color: var(--ep-text-2);
 }
@@ -717,10 +751,20 @@
   height: 16px;
 }
 
+/*
+  六根条的高度线性跟到新的音量：读起来是跟着声音在动，而不是随机闪。屏幕上唯一一直在动的东西。
+  录音的红色本身（按钮红边、红点、「正在录」）故意没有任何过渡：它必须和麦克风同帧
+*/
 .ep-rec-meter span {
   width: 3px;
   border-radius: 2px;
   background: var(--bad);
+  transition: height var(--mo-meter) linear;
+}
+
+/* 录音真的存上的那一刻：对勾从左到右露出一次（全应用唯一"画出来"的对勾）。文字和回听一行硬切 */
+.ep-rec-done[data-just-saved] svg {
+  animation: mo-wipe var(--mo-slow) var(--mo-out);
 }
 
 .ep-btn.ep-rec-stop {
@@ -762,11 +806,31 @@
   font-size: 13px;
 }
 
+/* 「原声接我的」换人说话的那一下，屏幕上同步换字（组件给它按回听阶段换 key） */
 .ep-shadow-reviewing {
   margin-left: 4px;
   color: var(--ep-text-2);
   font-size: 13px;
   font-weight: 600;
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
+/*
+  正在出声的那个回听按钮：底边一条静止的 2px 墨线，说明"是它在响，按别的可以打断"。
+  不走进度（估出来的时长会和声音差几百毫秒），也不反白成墨底（墨色实底留给「继续」）
+*/
+.ep-shadow-review .ep-btn {
+  position: relative;
+}
+
+.ep-shadow-review .ep-btn[data-playing]::after {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--text);
 }
 
 .ep-shadow-hint {
@@ -896,6 +960,11 @@
   border: 1px solid var(--text);
   background: var(--surface);
   /*
+    「遮盖选项」「播放选项」浮层淡入一次：白底墨线没有影子，硬切时看不清边界。
+    不位移不缩放（播放选项要量自己的位置），里面的开关和分段第一帧就能点；关闭是立刻的
+  */
+  animation: mo-appear var(--mo-fast) var(--mo-out);
+  /*
     不伸出窗口底边：自动字幕时这里多一段「补标点」，在矮窗口里可能装不下，
     那时在浮层自己里面滚。272px ≈ 浮层顶边到窗口顶的距离再留一点余量。
   */
@@ -933,7 +1002,22 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  scroll-behavior: smooth;
+  /*
+    跟随滚动是平滑还是直接到位由 TranscriptPanel 一处决定（用户自己换的句直接到位），
+    这里不写 scroll-behavior：写了的话连按十次 → 会有一栏字幕在后面追
+  */
+}
+
+/*
+  字幕准备好的那一刻：正文整块淡入一次（不逐句错开），余光看得到"好了"。
+  属性只挂 300ms，从生词本切回来不会重播。标题那一块不动，否则遮盖选项浮层会被字幕挡住
+*/
+.ep-transcript-body[data-just-ready] {
+  animation: mo-appear var(--mo-slow) var(--mo-out);
+}
+
+.ep-transcript-body[data-just-ready] .ex-note {
+  animation: none;
 }
 
 /*
@@ -949,11 +1033,19 @@
   padding: 7px 16px 7px 14px;
   border-left: 2px solid transparent;
   color: var(--text-reading);
+  /*
+    换句是不对称的：新的当前句立刻变墨、立刻出竖线（下面那条 0ms），
+    刚离开的那一句慢半拍褪成灰，留下"从那里来"的痕迹。用过渡不用关键帧：连按时从当前值接着走，不会叠
+  */
+  transition:
+    color var(--mo-fast) var(--mo-out),
+    border-left-color var(--mo-fast) var(--mo-out);
 }
 
 .ep-sentence[data-active='true'] {
   border-left-color: var(--text);
   color: var(--text);
+  transition-duration: 0ms;
 }
 
 .ep-sentence-text {
@@ -1034,6 +1126,8 @@
 
 /* 被查的词：全应用唯一的蓝色，一眼就是"你点的这个" */
 .ep-hit {
+  /* 蓝色和查词卡片都是点下去的同一帧出现、同一帧消失：不受句子褪色的影响，卡片也不写任何动效 */
+  transition: none;
   padding: 0 3px;
   margin: 0 -3px;
   background: var(--select);
@@ -1128,12 +1222,22 @@
 }
 
 /* 已收藏：不再是"该按的那个键"，退成一句状态 */
+/*
+  收藏存上：墨底一下子变白底绿字像按钮坏了，过渡一下说明"还是这个按钮，它完成了"。
+  不透明度（保存中那一下的 0.4）一起过渡，不然会先闪一下全黑实底。
+  过渡只写在已收藏上，悬停照旧即时
+*/
 .ep-lookup .ep-btn.primary[data-saved='true'] {
   border-color: var(--good-strong);
   background: var(--surface);
   color: var(--good-strong);
   opacity: 1;
   cursor: default;
+  transition:
+    background-color var(--mo-fast) var(--mo-out),
+    color var(--mo-fast) var(--mo-out),
+    border-color var(--mo-fast) var(--mo-out),
+    opacity var(--mo-fast) var(--mo-out);
 }
 
 .ep-lookup .dict {

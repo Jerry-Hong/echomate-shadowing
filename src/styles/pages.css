@@ -126,6 +126,15 @@
   cursor: not-allowed;
 }
 
+/* 按键回声（空格看答案、1 / 2 / 3 评分）：和鼠标按下同一个灰，120ms 后切回。见 hooks/keyEcho */
+.review-page button[data-echo] {
+  background: var(--surface-sunken);
+}
+
+.review-page .btn-primary[data-echo] {
+  background: var(--primary-hover);
+}
+
 /* 危险按钮：同一种次要按钮，只把字换成红的（边框不变，设计稿如此） */
 .vocab-page .btn-secondary.danger {
   color: var(--bad);
@@ -289,6 +298,11 @@
   line-height: 1.2;
   /* 整句当词条时很长，允许折行，但别让一个超长的词把页面撑出横向滚动 */
   overflow-wrap: anywhere;
+  /*
+    评完分换到下一张：新题面换字一下（组件按词条 id 加序号换 key）。键盘评分时页面骨架完全一样，
+    这一下是唯一说明"那个键收到了，这是新的一张"的信号。上一张的答案和评分键是立刻没的
+  */
+  animation: mo-swap var(--mo-fast) var(--mo-out);
 }
 
 /* 整句卡片的题面就是那句话本身，44px 排不下一句，退到原句的字号 */
@@ -316,12 +330,19 @@
   font-size: 15px;
 }
 
+/* 答案翻开：「看答案」立刻没了，答案整块淡入。不翻转、不展开高度，1 / 2 / 3 第一帧就能按 */
 .review-back {
   display: flex;
   flex-direction: column;
   gap: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
+  animation: mo-appear var(--mo-fast) var(--mo-out);
+}
+
+/* 评完最后一张：「今天的复习都做完了」用和换卡同一个换字出现一次，别的庆祝都没有 */
+.review-done-line[data-just-finished] {
+  animation: mo-swap var(--mo-fast) var(--mo-out);
 }
 
 .review-ask {

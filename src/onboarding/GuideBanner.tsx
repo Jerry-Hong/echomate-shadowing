@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useOnboardingStore } from './store'
 import type { GuideView } from './useGuide'
 
@@ -41,12 +41,50 @@ export function GuideBanner({ guide }: { guide: GuideView }) {
     return () => window.removeEventListener('resize', measure)
   })
 
+  /*
+    拖窗口缩放期间小三角直接跟手，不滑（滑的话它总落在按钮后面半拍）：
+    缩放时给横幅挂 data-resizing 关掉过渡，停下一会儿再摘掉。
+    直接改属性而不进 state：缩放一秒触发几十次，不值得为此重渲染。
+  */
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const onResize = () => {
+      ref.current?.setAttribute('data-resizing', '')
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => ref.current?.removeAttribute('data-resizing'), 150)
+    }
+    window.addEventListener('resize', onResize)
+    return () => {
+      if (timer) clearTimeout(timer)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [])
+
+  /*
+    换步时文字要不要"换一下"（guide-copy-swap）。小三角要滑的那几步不换——那时它是唯一在动的东西；
+    小三角不动的换步（同一个按钮连着两步、没有要指的按钮）才让文字从 0.35 淡出来，
+    不然会以为横幅还是上一步的说明。在渲染时就定下来（不是 effect）：属性要和新文字同一帧出现。
+  */
+  const [copy, setCopy] = useState({ step: guide.step, target: guide.target, swap: false })
+  if (copy.step !== guide.step) {
+    setCopy({
+      step: guide.step,
+      target: guide.target,
+      swap: guide.target === null || guide.target === copy.target,
+    })
+  }
+
   if (guide.step === 'finish') {
     return (
       <div className="ob-banner ob-banner-done" role="status" data-testid="guide-banner" data-step="finish">
         <span className="ob-banner-label">{guide.copy.label}</span>
-        <strong className="ob-banner-done-title">{guide.copy.title}</strong>
-        <span className="ob-banner-body">{guide.copy.body}</span>
+        {/* 完成这一步没有小三角：文字换一下。之前锁住的按钮是立刻全部可用的，不做延迟亮起 */}
+        <strong className="ob-banner-done-title" data-swap>
+          {guide.copy.title}
+        </strong>
+        <span className="ob-banner-body" data-swap>
+          {guide.copy.body}
+        </span>
         <div className="ob-banner-actions">
           {replaying ? (
             // 从菜单重看的：人是从别处过来的，只有一条路，回到刚才在练的地方
@@ -82,7 +120,12 @@ export function GuideBanner({ guide }: { guide: GuideView }) {
       <span className="ob-banner-label" data-testid="guide-label">
         {guide.copy.label}
       </span>
-      <span className="ob-banner-text">
+      {/* 要换字的那一步换 key，节点重挂载、动画播一次（横幅是 role=status，读屏也正好重念） */}
+      <span
+        className="ob-banner-text"
+        key={copy.swap ? `swap-${guide.step}` : 'text'}
+        data-swap={copy.swap || undefined}
+      >
         <strong data-testid="guide-title">{guide.copy.title}</strong>
         <span className="ob-banner-body">{guide.copy.body}</span>
       </span>

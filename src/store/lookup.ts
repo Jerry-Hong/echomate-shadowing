@@ -8,6 +8,7 @@ import type {
   SavedExplain,
 } from '@shared/types'
 import { useExplainStore } from './explain'
+import { announce } from './announce'
 
 /**
  * ⚠️ 只有两个状态（v2.1-M3-4 从四个减下来的）。
@@ -241,6 +242,8 @@ export const useLookupStore = create<LookupState>((set, get) => ({
     set({ saving: true })
     const res = await window.api.saveVocab(toSave)
     set({ saving: false, saved: res.ok, error: res.ok ? null : res.error })
+    // 按钮变绿是给看得见的人的，读屏用户靠这一句
+    if (res.ok) announce('已收藏到生词本')
   },
 
   forgetSaved: () => set({ saved: false }),

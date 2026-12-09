@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { STUDY_GOAL_OPTIONS_MIN } from '@shared/study-config'
 import { formatTime } from '@shared/youtube'
-import { useStudyStore } from '../store/study'
+import { goalReached, useStudyStore } from '../store/study'
 import { CheckinPanel } from './CheckinPanel'
 import { SegGroup } from './SegGroup'
 
@@ -13,7 +13,7 @@ import { SegGroup } from './SegGroup'
  * 达成之后条和字变绿、右边写「已达成」——**这就是达成的全部反馈**（v2.2 去掉了全宽横幅）。
  */
 function GoalProgress({ todayMs, goalMs }: { todayMs: number; goalMs: number }) {
-  const reached = todayMs >= goalMs
+  const reached = goalReached(todayMs, goalMs)
   const percent = Math.min(100, Math.floor((todayMs / goalMs) * 100))
   // 大数字是向下取整到秒显示的，剩余就得按那个整秒数来减，两边才对得上
   const leftMs = goalMs - Math.floor(todayMs / 1000) * 1000
@@ -95,7 +95,7 @@ export function TodayPanel({ onClose }: { onClose: () => void }) {
   }, [onClose])
 
   const hasGoal = goalMs > 0
-  const reached = hasGoal && todayMs >= goalMs
+  const reached = goalReached(todayMs, goalMs)
 
   return (
     <div className="today-pop" data-testid="today-panel" ref={ref} role="dialog" aria-label="今日已练">

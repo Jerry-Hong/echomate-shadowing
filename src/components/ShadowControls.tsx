@@ -6,6 +6,7 @@ import { formatTime } from '@shared/youtube'
 import { GuideBanner } from '../onboarding/GuideBanner'
 import type { GuideControl } from '../onboarding/guide'
 import { useGuide } from '../onboarding/useGuide'
+import { ONE_SHOT_MS, useFlash } from '../hooks/motion'
 import { useLookupStore } from '../store/lookup'
 import { micLevel, usePlayerStore } from '../store/player'
 import { useRecordingStore } from '../store/recording'
@@ -199,6 +200,12 @@ export function ShadowControls() {
   const n = shadowIndex + 1
 
   /**
+   * 录音**刚刚**存上（对勾要画一次）。认的是这条录音的创建时间：切回一句本来就有录音的句子、
+   * 切页回来时它早就是旧的，不会重播。entry 换成新对象（重录）时再判一次。
+   */
+  const justSaved = useFlash(entry && Date.now() - entry.createdAt < ONE_SHOT_MS * 3 ? entry : null)
+
+  /**
    * 首次启动的上手引导（设计稿 Guide1～5）。不在引导里时是 null，下面一切照常。
    *
    * 引导是在**这套真实的控件**上走的：它不另画按钮，只做三件事——
@@ -305,6 +312,8 @@ export function ShadowControls() {
       // 麦克风此刻是不是真的开着。界面上有红点和音量条，这个属性是它的客观出口
       data-rec={rec.phase}
       data-review={review ? `${review.kind}:${review.stage}` : ''}
+      // 引导进行中：句末不做状态行换字，引导换步时只让小三角在动（见 play.css）
+      data-guiding={guiding || undefined}
     >
       {/* ---- 第 1 行：第几句、轮到谁；右边是录音状态和进度 ---- */}
       <div className="ep-shadow-status">
@@ -326,7 +335,7 @@ export function ShadowControls() {
         {phase === 'recording' && <RecordingLive startedAt={rec.startedAt} />}
 
         {phase === 'done' && entry && (
-          <span className="ep-rec-done" data-testid="record-done">
+          <span className="ep-rec-done" data-testid="record-done" data-just-saved={justSaved || undefined}>
             <Icon name="check" /> 已录下 {seconds(entry.durationMs)} 秒
           </span>
         )}
@@ -442,6 +451,9 @@ export function ShadowControls() {
             type="button"
             className={`ep-btn${ring('listen')}`}
             data-testid="record-listen"
+            // 正在出声的是它：底边一条静止的墨线（play.css），读屏念成"已按下"
+            data-playing={review?.kind === 'mine' || undefined}
+            aria-pressed={review?.kind === 'mine'}
             inert={locked('listen')}
             onClick={() => void recordListen()}
           >
@@ -451,6 +463,8 @@ export function ShadowControls() {
             type="button"
             className={`ep-btn${ring('compare')}`}
             data-testid="record-compare"
+            data-playing={review?.kind === 'compare' || undefined}
+            aria-pressed={review?.kind === 'compare'}
             inert={locked('compare')}
             onClick={() => void recordCompare()}
           >
@@ -458,7 +472,12 @@ export function ShadowControls() {
           </button>
           {review && (
             <>
-              <span className="ep-shadow-reviewing" data-testid="record-review-state">
+              {/* 按回听阶段换 key：从原声换到自己的录音那一下，这行字重新淡出来一次 */}
+              <span
+                key={`${review.kind}:${review.stage}`}
+                className="ep-shadow-reviewing"
+                data-testid="record-review-state"
+              >
                 {review.kind === 'compare' && review.stage === 'original'
                   ? '正在播原声…'
                   : '正在播你的录音…'}

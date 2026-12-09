@@ -2,6 +2,7 @@ import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import { isRecordFull } from '@shared/record-config'
 import { encodeWav, wavDurationMs } from '@shared/wav'
 import type { RecordingEntry, RecordingSaveResponse, RecordingUsage } from '@shared/types'
+import { announce } from './announce'
 
 /**
  * 跟读录音的**数据**那一侧（v2-M4 §6）：片段收集、落盘、索引、占用。
@@ -283,6 +284,8 @@ export function createRecordingStore(
           createdAt: Date.now(),
         }
         set({ saveError: null, entries: new Map(get().entries).set(unitIndex, entry) })
+        // 看得见的人有绿色对勾，读屏用户靠这一句
+        announce(`第 ${unitIndex + 1} 句的录音已存上`)
       },
 
       read(videoId, unitIndex) {
