@@ -8,10 +8,8 @@ import type { RecordingEntry, RecordingSaveResponse, RecordingUsage } from '@sha
  *
  * ## 它不负责什么
  *
- * · **录音的两个配置**（开关、空间上限）不在这里，在 `player.ts`——
- *   和 `vad` 并排。理由：开关决定"要不要开麦"，而麦克风挂在那个 store 上
- *   （§6.2 最后一条）。配置和引擎不同住的话，"开了录音但麦没开"
- *   这种事迟早发生，而且界面上看不出原因。
+ * · **录音的配置**（空间上限）不在这里，在 `player.ts`——开麦、收麦也在那边，
+ *   配置和引擎住在一起。
  * · **什么时候该收集**由 `player.ts` 说（它认识跟读状态机）。
  *   这里只提供 `beginUnit / collect / commit` 三个动作，自己不做任何判断。
  * · **播放**（回听、原声→我的）也在 `player.ts`：那要操作播放器。

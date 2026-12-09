@@ -464,6 +464,13 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
   const [keychainSkipped, setKeychainSkipped] = useState<object | null>(null)
   /** 补标点卡在「先说明钥匙串」这一步：不是失败，是等用户点继续 */
   const needsKeychain = punctuationError?.code === 'KEYCHAIN_CONSENT'
+  /*
+    在「遮盖选项」里点了「补标点」、结果是要先说明钥匙串：把浮层收起来。
+    说明长在字幕栏里、正好被浮层盖住——不收的话那颗按钮看起来就是点了没反应。
+  */
+  useEffect(() => {
+    if (needsKeychain) setOptionsOpen(false)
+  }, [needsKeychain, punctuationError])
   const bodyRef = useRef<HTMLDivElement>(null)
 
   const sourceLabel = source === 'manual' ? '人工字幕' : '自动字幕 (ASR)'

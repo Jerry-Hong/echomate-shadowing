@@ -81,8 +81,8 @@ export function registerCaptionsIpc(
   /**
    * 返回的是**清洗后**的值，设置页直接拿它回显——界面上看到的就是真正生效的。
    *
-   * 入参是**补丁**不是整份配置：v1-M5 把 VAD 参数挂到了同一条通道上，
-   * 整份写下去会让"拖断句滑块"顺手落四个 VAD 键（见 writeShadowSettings）。
+   * 入参是**补丁**不是整份配置：遮盖和录音上限也挂在同一条通道上，
+   * 整份写下去会让"拖断句滑块"顺手落它们的键（见 writeShadowSettings）。
    */
   ipcMain.handle('shadow:setConfig', (_e, patch: ShadowSettingsPatch): ShadowSettings => {
     const db = getDb()

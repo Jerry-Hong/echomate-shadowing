@@ -43,7 +43,7 @@ export function clampHistoryDays(raw: unknown): number {
  * v2-M3 的三条**都是新增**，`shadow:*` 一个字没动（v2.1-M6 又加了三条，见函数末尾）。为什么目标不挂到
  * `shadow:getConfig` 上（v1/M2 那套"给已有返回值加字段"的做法）：
  * 计时器在 tab 栏、三个页面都显示，它读一个目标值不该连带取一份
- * 跟读断句 + VAD + 遮盖的配置；而 `shadow:getConfig` 的返回形状
+ * 跟读断句 + 遮盖 + 录音的配置；而 `shadow:getConfig` 的返回形状
  * 身上压着设置页和一整组 E2E。
  *
  * 六条通道都**只读写本地库，一次网络都不打**。

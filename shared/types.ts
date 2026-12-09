@@ -69,8 +69,8 @@ export interface MaskConfig {
 /**
  * `shadow:getConfig` / `shadow:setConfig` 的载荷。
  *
- * **是 ShadowConfig 的超集，不是替代**——v1 不新增 IPC channel（§5），
- * VAD 参数就挂在这条已有的通道上多带一个字段。
+ * **是 ShadowConfig 的超集，不是替代**——不新增 IPC channel（§5），
+ * 别的设置就挂在这条已有的通道上多带一个字段。
  * 老形状 `{ pauseMs }` 原样还在，读它的地方一行都不用改。
  *
  * v2-M2 的遮盖设置按同一条路加了 `mask`（TDD §10：**不新开 channel**）。
@@ -86,10 +86,7 @@ export interface ShadowSettings extends ShadowConfig {
  *
  * 默认值、档位与清洗在 shared/record-config.ts，主/渲染共用同一份。
  *
- * **为什么和 VAD 分开成两个开关**：它们要的东西不一样。自动跟读要的是
- * "听到你读完就替你按继续"，录音要的是"把你读的存下来"。只开录音
- * （手动跟读也录，§6.1）是一个明确支持的组合，所以不能共用一个 enabled。
- * 两者都要麦克风，这件事由接线层统一处理（§6.2 最后一条）。
+ * 只剩上限一项：录音由用户在跟读时按回车开始和结束（v2.2），没有"开着就每句都录"的开关。
  */
 export interface RecordConfig {
   /**
@@ -106,7 +103,7 @@ export interface RecordConfig {
  *
  * 为什么不是整个对象：设置页"打开时不往库里写东西"是一条被 E2E 钉住的约束
  * （写了就再也分不出"用户从没碰过这个旋钮"和"用户手动选了默认值"）。
- * 拖断句滑块只该落 `shadow.pauseMs` 一行，不该顺手把四个 VAD 键也写进去。
+ * 拖断句滑块只该落 `shadow.pauseMs` 一行，不该顺手把别的键也写进去。
  */
 export interface ShadowSettingsPatch {
   pauseMs?: number

@@ -177,8 +177,9 @@ test.describe('设置是盖在当前页面上的浮层', () => {
    */
   test('打开设置不动底下的跟读页：播放器没有被重建，字幕还看得见', async ({ window }) => {
     await open(window)
-    const at = await seekTo(window, 42_000)
-    expect(at).toBeGreaterThan(30_000)
+    // 等同用户拖了原生进度条；应用是轮询到"位置跳了"的，所以等它读到
+    await seekTo(window, 42_000)
+    await expect.poll(() => positionMs(window)).toBeGreaterThan(30_000)
 
     await window.getByTestId('settings-open').click()
     await expect(panel(window)).toBeVisible()

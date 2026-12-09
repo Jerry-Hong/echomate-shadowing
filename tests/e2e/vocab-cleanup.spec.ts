@@ -159,8 +159,8 @@ async function confirmText(page: Page): Promise<string | null> {
 
 const dueBadge = (page: Page) => page.getByTestId('tab-due-count')
 
-/** 查词卡片的正文那一块。⚠️ 只取直接子元素：词典块里面也有一个 `.lookup-body` */
-const cardBody = (page: Page) => page.locator('[data-testid="lookup-card"] > .lookup-body')
+/** 查词卡片的正文那一块：词典释义 */
+const cardBody = (page: Page) => page.getByTestId('lookup-card').getByTestId('dict-block')
 
 test.describe('查词弹窗里的清理提示（M5-4）', () => {
   test('999 条不提示；到 1,000 条，下一次查词弹窗里出现提示，写明不可恢复，不挡查词结果', async ({
@@ -191,7 +191,7 @@ test.describe('查词弹窗里的清理提示（M5-4）', () => {
     }
 
     // 不挡查词结果：标题行在它上面，查词正文在它下面、照常显示
-    const head = (await page.locator('.lookup-head').boundingBox())!
+    const head = (await page.locator('.ep-lookup-head').boundingBox())!
     const box = (await notice(page).boundingBox())!
     const body = cardBody(page)
     await expect(body).toBeVisible()

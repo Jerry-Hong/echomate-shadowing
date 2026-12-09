@@ -210,14 +210,14 @@ const api = {
     ipcRenderer.invoke('review:setConfig', config),
 
   /**
-   * M8 跟读断句参数 + v1-M5 自动跟读（VAD）参数。
+   * M8 跟读断句参数，连带遮盖和录音上限。
    *
    * setShadowConfig 返回的是主进程**清洗后**的值（超范围会被钳制），
    * 设置页要拿返回值回显，而不是回显自己刚发出去的那个——
    * 否则界面显示 99999ms、实际生效 2000ms，两边永远对不上。
    *
-   * v1 **不新增 channel**（TDD §5）：VAD 参数挂在这条已有通道上多带一个
-   * `vad` 字段。入参改成补丁，只写提到的那部分（见 ShadowSettingsPatch）。
+   * **不新增 channel**（TDD §5）：遮盖、录音都挂在这条已有通道上各带一个字段。
+   * 入参是补丁，只写提到的那部分（见 ShadowSettingsPatch）。
    */
   getShadowConfig: (): Promise<ShadowSettings> => ipcRenderer.invoke('shadow:getConfig'),
   setShadowConfig: (patch: ShadowSettingsPatch): Promise<ShadowSettings> =>

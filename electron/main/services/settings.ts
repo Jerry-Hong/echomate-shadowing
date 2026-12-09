@@ -164,12 +164,12 @@ export function writeShadowConfig(db: Db, config: Partial<ShadowConfig>): Shadow
 }
 
 // ---------------------------------------------------------------------------
-// v1-M5 自动跟读（VAD）
+// v2-M2 字幕遮盖
 // ---------------------------------------------------------------------------
 
 /**
- * 遮盖模式与比例。和 VAD 一样**读写分开两个函数**：
- * 切一下遮盖模式不该顺手把断句参数和四个 VAD 键也写进库里。
+ * 遮盖模式与比例。**读写分开两个函数**：
+ * 切一下遮盖模式不该顺手把断句参数也写进库里。
  */
 export function readMaskConfig(db: Db): MaskConfig {
   return sanitizeMaskConfig({
@@ -231,8 +231,8 @@ export function writeStudyBeep(db: Db, raw: unknown): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * 录音开关 + 空间上限。和 VAD、遮盖一样**读写分开两个函数**：
- * 开一下录音不该顺手把断句和四个 VAD 键也写进库里。
+ * 录音的空间上限（开关在 v2.2 去掉了）。和遮盖一样**读写分开两个函数**：
+ * 改一下上限不该顺手把断句的键也写进库里。
  */
 export function readRecordConfig(db: Db): RecordConfig {
   return sanitizeRecordConfig({
@@ -244,18 +244,13 @@ export function readRecordConfig(db: Db): RecordConfig {
 export function writeRecordConfig(db: Db, patch: Partial<RecordConfig>): RecordConfig {
   const clean = sanitizeRecordConfig({ ...readRecordConfig(db), ...patch })
   const tx = db.transaction(() => {
-    // 布尔存 '1'/'0'，沿用 v1 约定（读的那侧两种写法都认）
     set(db, KEYS.recordMaxBytes, String(clean.maxBytes))
   })
   tx()
   return clean
 }
 
-// ---------------------------------------------------------------------------
-// v2-M5 界面状态
-// ---------------------------------------------------------------------------
-
-/** `shadow:getConfig` 的完整视图：断句 + VAD + 遮盖 + 录音 + 界面 */
+/** `shadow:getConfig` 的完整视图：断句 + 遮盖 + 录音 */
 export function readShadowSettings(db: Db): ShadowSettings {
   return {
     ...readShadowConfig(db),
@@ -269,7 +264,7 @@ export function readShadowSettings(db: Db): ShadowSettings {
  *
  * 这不是洁癖：设置页"一打开不往库里写东西"是被 E2E 钉住的约束
  * （写了就再也分不出"从没碰过"和"手动选了默认值"）。整份对象写下去的话，
- * 拖一下断句滑块会连带落四个 VAD 键，那条用例当场变红——而它是对的。
+ * 拖一下断句滑块会连带落遮盖和录音的键，那条用例当场变红——而它是对的。
  */
 export function writeShadowSettings(db: Db, patch: ShadowSettingsPatch): ShadowSettings {
   const tx = db.transaction(() => {
