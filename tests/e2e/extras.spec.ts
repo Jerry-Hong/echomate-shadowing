@@ -269,7 +269,7 @@ test.describe('用到时才出现的提示', () => {
       const listen = window.getByTestId('tip-listen')
       await expect(listen).toBeVisible()
       await expect(window.getByTestId('tip-listen-text')).toHaveText(
-        '按 L 听自己的。按 C 先放原声，紧接着放你的。',
+        '按 L 听自己的。按 O 先放原声，紧接着放你的。',
       )
       // 位置：回听那一行下面
       const rowBox = (await window.getByTestId('record-review-row').boundingBox())!

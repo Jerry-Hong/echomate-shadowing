@@ -763,81 +763,107 @@
 }
 
 /*
-  播放选项（设计稿 Shadow）：跟读控制正下方，一条细线隔开。
-  一行三项，窄了整项换行（开关和它的文字不拆开）。
+  「播放选项」（设计稿 PopPlay）：入口在状态行最右、进度的右边；点开是一个小浮层。
+  浮层的边框、内边距、分段选择、每组之间的细线和「遮盖选项」是同一套（.ep-options，见 mask.css），
+  这里只管它自己的那几样：挂在哪、多宽、第一组上面不要线、小号开关。
 */
-.ep-play-options {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 28px;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--line);
-}
 
-.ep-play-option {
+/* 进度 + 入口是一组。换行时整组靠右（margin-left: auto），不会掉到下一行的最左 */
+.ep-shadow-tail {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--text);
-  font-size: 13px;
-  white-space: nowrap;
+  gap: 16px;
+  margin-left: auto;
 }
 
-.ep-play-option label {
+/* 浮层的定位基准：贴着入口弹出，右边和入口对齐 */
+.ep-popt-anchor {
+  position: relative;
+  display: flex;
+}
+
+/* 入口开着的时候加粗，看得出浮层是它打开的（两个浮层的入口同一个规矩） */
+.ep-link[aria-haspopup='dialog'][aria-expanded='true'] {
+  font-weight: 700;
+}
+
+.ep-options.ep-popt {
+  top: calc(100% + 8px);
+  left: auto;
+  right: 0;
+  /* 左栏最窄时也比它宽得多；再窄的窗口里跟着窗口走，不伸出去 */
+  width: min(360px, calc(100vw - 96px));
+  /* 最高多高由组件量出来写在行内样式上（见 PlayOptions.tsx），这里只是量之前的兜底 */
+  max-height: calc(100vh - 24px);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* 入口下面装不下时朝上开：底边贴着入口上方（朝哪边由组件量了再定） */
+.ep-options.ep-popt[data-side='above'] {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+/* 标签点了也能拨开关 */
+.ep-popt .ep-options-row-title {
   cursor: pointer;
 }
 
-/* 小号开关：36×20 的轨道 + 14px 的圆点。别的（颜色、悬停、焦点）和大号是同一套 */
+/* 第一组上面没有分隔线 */
+.ep-popt .ep-options-row:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+/* 「速度」那一组：上面一条分隔线 */
+.ep-popt-rate {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.ep-popt .seg-btn {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+  小号开关（组件规范「开关」）：36×20 的方角轨道 + 12px 的方块。
+  关着是白底灰边灰块，开着是墨色实底白块。悬停、焦点和大号是同一套。
+*/
 .slide-switch.slide-switch-small {
+  box-sizing: border-box;
   width: 36px;
   height: 20px;
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
+  background: var(--surface);
 }
 
 .slide-switch-small .slide-switch-knob {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+.slide-switch.slide-switch-small:hover:not(:disabled) {
+  border-color: var(--text);
+  background: var(--surface-sunken);
+}
+
+.slide-switch.slide-switch-small[data-on='true'] {
+  border-color: var(--text);
+  background: var(--text);
+}
+
+.slide-switch.slide-switch-small[data-on='true']:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
 }
 
 .slide-switch-small[data-on='true'] .slide-switch-knob {
   left: 19px;
-}
-
-/* 小号分段选择：每项高 26px。长相同组件规范：墨色描边的容器，选中项墨色实底 */
-.seg.seg-small {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--text);
-  border-radius: 3px;
-  background: none;
-}
-
-.seg-small .seg-btn {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 3px;
-  color: var(--primary-hover);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.seg-small .seg-btn:hover:not(.on):not(:disabled) {
-  background: var(--surface-sunken);
-  color: var(--text);
-}
-
-.seg-small .seg-btn.on {
-  background: var(--text);
-  color: var(--on-primary);
-  font-weight: 600;
-}
-
-.seg-small .seg-btn:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+  background: var(--surface);
 }
 
 /* ───────────────────────── 字幕栏（Shadow 右栏） ───────────────────────── */

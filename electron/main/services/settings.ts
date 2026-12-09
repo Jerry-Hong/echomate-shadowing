@@ -44,7 +44,7 @@ const KEYS = {
   // v2.2 达成目标时响不响一声。**默认关**：没存过 = 关，只有用户在设置页打开过才是 '1'
   studyBeep: 'study.timer.beep',
   recordMaxBytes: 'shadow.record.maxBytes',
-  // 播放选项（跟读控制下面那一行）。开关存 '1' / '0'，速度存数字
+  // 播放选项（跟读控制的「播放选项」浮层）。开关存 '1' / '0'，速度存数字
   playLoop: 'shadow.play.loop',
   playPauseAtEnd: 'shadow.play.pauseAtEnd',
   playRate: 'shadow.play.rate',

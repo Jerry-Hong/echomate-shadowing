@@ -243,7 +243,7 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
     await expect(window.getByTestId('shadow-state')).toHaveText('第 1 句 · 准备好了')
     await expect(window.getByTestId('shadow-sub')).toHaveText('先听一遍原声')
     await expect(window.getByTestId('guide-label')).toHaveText('上手试一次 · 1 / 4')
-    await expect(window.getByTestId('guide-title')).toHaveText('先听一句。点「播放这一句」，或者按空格。')
+    await expect(window.getByTestId('guide-title')).toHaveText('先听一句。点「播放这一句」，或者按 Space。')
 
     const play = window.getByTestId('shadow-continue')
     await expect(play).toContainText('播放这一句')
@@ -256,8 +256,8 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
     // 引导期间提示行让位给横幅
     await expect(window.getByTestId('shadow-hint')).toHaveCount(0)
 
-    // 不是这一步的键：一个都不收
-    for (const key of ['Enter', 'ArrowRight', 'KeyR', 'KeyC', 'KeyL', 'KeyM']) {
+    // 不是这一步的键：一个都不收。改键之后的新键（↓ / O）和备用键（R / C）一样锁着
+    for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'KeyR', 'KeyO', 'KeyC', 'KeyL', 'KeyM']) {
       await window.keyboard.press(key)
     }
     await window.waitForTimeout(400)
@@ -348,7 +348,7 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
     await expect(banner(window)).toHaveAttribute('data-step', 'review')
     expect(doneInDb(userDataDir)).toBe(false)
 
-    await window.keyboard.press('KeyC')
+    await window.keyboard.press('KeyO')
     await expect(bar(window)).toHaveAttribute('data-review', /^compare:/)
     // 回听正在播：还是第四步
     await expect(banner(window)).toHaveAttribute('data-step', 'review')
@@ -400,7 +400,7 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
 
     await expect(banner(window)).toHaveAttribute('data-step', 'speak')
     await expect(window.getByTestId('guide-label')).toHaveText('上手试一次 · 2 / 2')
-    await expect(window.getByTestId('guide-title')).toHaveText('轮到你了。开口读一遍，读完按空格继续下一句。')
+    await expect(window.getByTestId('guide-title')).toHaveText('轮到你了。开口读一遍，读完按 Space 继续下一句。')
     await expect(window.getByTestId('guide-nomic-note')).toContainText('系统设置 › 隐私与安全性 › 麦克风')
     await expect(window.getByTestId('record-toggle')).toBeDisabled()
     await expect(window.getByTestId('shadow-continue')).toHaveClass(/ob-target/)

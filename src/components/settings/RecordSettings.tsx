@@ -74,7 +74,7 @@ export function RecordSettings() {
             只有这一句（Settings.dc.html）。「录音只存在这台电脑上、不会上传」那句承诺
             设计稿放在首次启动的麦克风那一屏（Onb2），系统的麦克风授权框里也有。
           */}
-          录音由你在跟读时按回车开始和结束。已用 <span data-testid="record-usage">{formatBytes(usage.bytes)}</span>，满了会提醒你清理。
+          录音由你在跟读时按 ↩ 开始和结束。已用 <span data-testid="record-usage">{formatBytes(usage.bytes)}</span>，满了会提醒你清理。
         </>
       }
       attrs={{

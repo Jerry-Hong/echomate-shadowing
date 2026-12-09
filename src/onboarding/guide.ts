@@ -10,11 +10,11 @@
  * 引导的一步。
  *
  *   listen   先听一句（等这一句播完停下）
- *   record   按回车开始录音
- *   stop     再按回车结束录音
+ *   record   按 ↩ 开始录音
+ *   stop     再按 ↩ 结束录音
  *   review   回听：原声接我的 / 听我的
  *   reviewing  回听正在播（界面上和 review 是同一步，等它播完）
- *   speak    没有麦克风时的第二步：开口读一遍，按空格继续
+ *   speak    没有麦克风时的第二步：开口读一遍，按 Space 继续
  *   finish   完成
  */
 export type GuideStep = 'listen' | 'record' | 'stop' | 'review' | 'reviewing' | 'speak' | 'finish'
@@ -138,15 +138,21 @@ const ALL_CONTROLS: ReadonlySet<GuideControl> = new Set([
   'stop-review',
 ])
 
-/** 每个按钮对应的快捷键（`KeyboardEvent.code`）。和 PlayPage 里的键位表是同一套 */
+/**
+ * 每个按钮对应的快捷键（`KeyboardEvent.code`）。和 PlayPage 里的键位表是同一套。
+ * R、C 是改键之前的老键位，按钮上不再标，但还管用——所以在这里也算同一个按钮：
+ * 按钮锁着的时候，备用键一样过不去。
+ */
 const KEY_OF: Record<string, GuideControl> = {
   Space: 'continue',
   Enter: 'record',
   NumpadEnter: 'record',
+  ArrowDown: 'repeat',
   KeyR: 'repeat',
   ArrowLeft: 'prev',
   ArrowRight: 'next',
   KeyL: 'listen',
+  KeyO: 'compare',
   KeyC: 'compare',
 }
 
@@ -174,32 +180,32 @@ export function guideCopy(step: GuideStep, mic: boolean): GuideCopy {
     case 'listen':
       return {
         label: of(1),
-        title: '先听一句。点「播放这一句」，或者按空格。',
+        title: '先听一句。点「播放这一句」，或者按 Space。',
         body: '播完会自动停下来等你。',
       }
     case 'record':
       return {
         label: of(2),
-        title: '轮到你了。按回车开始录音，然后开口读。',
+        title: '轮到你了。按 ↩ 开始录音，然后开口读。',
         body: '读得不像没关系，这一步就是为了听出差别。',
       }
     case 'stop':
       return {
         label: of(3),
-        title: '读完了，再按一次回车结束录音。',
+        title: '读完了，再按一次 ↩ 结束录音。',
         body: '录音不会自己停，什么时候结束由你决定。',
       }
     case 'review':
     case 'reviewing':
       return {
         label: of(4),
-        title: '按 C：先放原声，紧接着放你的录音。',
-        body: '听听节奏和语调差在哪。不满意就按回车重录。',
+        title: '按 O：先放原声，紧接着放你的录音。',
+        body: '听听节奏和语调差在哪。不满意就按 ↩ 重录。',
       }
     case 'speak':
       return {
         label: of(2),
-        title: '轮到你了。开口读一遍，读完按空格继续下一句。',
+        title: '轮到你了。开口读一遍，读完按 Space 继续下一句。',
         body: '没有麦克风权限也能这样练，只是不能录音和回听。',
       }
     case 'finish':

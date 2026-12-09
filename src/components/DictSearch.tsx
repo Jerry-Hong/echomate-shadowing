@@ -36,7 +36,7 @@ export function DictSearch() {
       <input
         type="search"
         value={text}
-        placeholder="查一个字幕里没有的词，回车"
+        placeholder="查一个字幕里没有的词，按 ↩"
         aria-label="手动查词"
         data-testid="dict-search-input"
         onChange={(e) => setText(e.target.value)}

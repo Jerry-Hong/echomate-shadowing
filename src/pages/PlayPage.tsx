@@ -103,6 +103,8 @@ export function PlayPage() {
       setUrl(target)
       // 上一个视频上开着的查词卡片不带到新视频上（它贴着的那一句已经不存在了）
       useLookupStore.getState().close()
+      // 「遮盖选项」「播放选项」浮层同理：换了视频就收起
+      useUiStore.getState().closePopover()
       if (stageRef.current) void load(target, stageRef.current)
       await fetchCaptions(target)
       // §4A.3 的第二个刷新时机：加载完一个视频。放在 await 之后，
@@ -123,6 +125,7 @@ export function PlayPage() {
     usePlayerStore.getState().teardown()
     useCaptionsStore.getState().reset()
     useLookupStore.getState().close()
+    useUiStore.getState().closePopover()
     setUrl('')
   }, [])
 
@@ -172,8 +175,11 @@ export function PlayPage() {
   /**
    * 快捷键（v2.2，评估报告 C2）。跟读时手不用离开键盘，键位就写在对应的按钮上：
    *
-   *   空格 继续 · R 重复本句 · ← / → 上一句 / 下一句 · 回车 开始 / 结束录音 ·
-   *   L 听我的 · C 原声接我的 · M 切换遮盖
+   *   Space 继续 · ↓ 重复本句 · ← / → 上一句 / 下一句 · ↩ 开始 / 结束录音 ·
+   *   L 听我的 · O 原声接我的 · M 切换遮盖
+   *
+   * R（重复本句）和 C（原声接我的）是改键之前的老键位：按钮上不再标，按了仍然有效，
+   * 免得用惯了的人突然按不动。↓ 被用掉之后不再滚页面（下面统一 preventDefault）；↑ 不动。
    *
    * 字幕还没好时只有空格：普通的播放 / 暂停（和点视频上的播放键是一回事）。
    *
@@ -240,7 +246,7 @@ export function PlayPage() {
       switch (e.code) {
         case 'Escape':
           // 查词卡片开着：Esc 关掉它（卡片在字幕流里，不抢焦点，所以由这里统一收）
-          // 「遮盖选项」浮层开着时 Esc 是关浮层的：它自己听，并且不让这一下传到这里
+          // 「遮盖选项」「播放选项」浮层开着时 Esc 是关浮层的：浮层自己听，并且不让这一下传到这里
           if (useLookupStore.getState().status !== 'idle') run(useLookupStore.getState().close)
           break
         case 'Enter':
@@ -248,6 +254,7 @@ export function PlayPage() {
           if (keyboardFocused) return
           run(s.recordToggle)
           break
+        case 'ArrowDown':
         case 'KeyR':
           run(s.shadowRepeat)
           break
@@ -260,6 +267,7 @@ export function PlayPage() {
         case 'KeyL':
           run(() => void s.recordListen())
           break
+        case 'KeyO':
         case 'KeyC':
           run(() => void s.recordCompare())
           break

@@ -98,8 +98,8 @@ test.describe('复习页的版面', () => {
 
     // 键位直接写在按钮上
     const reveal = card.getByTestId('review-reveal')
-    await expect(reveal).toHaveText('看答案 空格')
-    await expect(reveal.locator('kbd')).toHaveText('空格')
+    await expect(reveal).toHaveText('看答案 Space')
+    await expect(reveal.locator('kbd')).toHaveText('Space')
     expect(await solidButtons(window)).toEqual(['review-reveal'])
 
     // 报头放不下的两个数退到卡片下面

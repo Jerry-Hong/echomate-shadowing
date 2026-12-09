@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { maskedWordIndices, splitWords } from '@shared/mask'
 import { hasOwnPunctuation } from '@shared/punctuation-rule'
 import { StatusNote } from './StatusNote'
@@ -14,6 +14,8 @@ import { useLookupStore } from '../store/lookup'
 import { useMaskStore } from '../store/mask'
 import { usePlayerStore } from '../store/player'
 import { useUiStore } from '../store/ui'
+import { useModalFocus } from '../hooks/useModalFocus'
+import { usePopoverDismiss } from '../hooks/usePopoverDismiss'
 
 /** 一个词在这一句原文里的起止下标（左闭右开） */
 interface WordSpan {
@@ -209,6 +211,7 @@ function wordsBetween(a: number, b: number): { first: number; last: number } | n
  * 来源是自动字幕时多出「补标点」的入口和说明。
  */
 function OptionsPopover({
+  triggerRef,
   onClose,
   follow,
   onFollow,
@@ -222,6 +225,8 @@ function OptionsPopover({
   punctuationError,
   onRepunctuate,
 }: {
+  /** 打开它的那个「遮盖选项」按钮 */
+  triggerRef: RefObject<HTMLButtonElement | null>
   onClose: () => void
   follow: boolean
   onFollow: (next: boolean) => void
@@ -236,45 +241,9 @@ function OptionsPopover({
   onRepunctuate: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-
-  /**
-   * 点外面 / 按 Esc 关掉。和今日目标浮层（StudyGoalPopover）同一套做法：
-   * 用 mousedown 而不是 click——点在别的按钮上时先关浮层，
-   * 那个按钮照常响应；用 click 的话顺序反过来，用户会觉得"第一下只是关浮层"。
-   */
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node | null
-      if (!target) return
-      if (ref.current?.contains(target)) return
-      // 触发器自己不算"外面"，否则点它会关一次又开一次
-      if ((target as HTMLElement).closest?.('[data-testid="mask-options"]')) return
-      onClose()
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        /*
-          不往 window 传：播放页在那儿听 Esc 关查词卡片。一下 Esc 只关最上面这一层。
-          （靠"浮层还在不在 DOM 里"来判断行不通——事件冒到 window 之前 React 已经把它卸了。）
-        */
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    /**
-     * 点视频也算"点外面"。视频是一个 iframe，点在它里面的鼠标事件到不了这个文档——
-     * 能看到的只有窗口失去焦点（焦点进了 iframe）。切到别的应用时也会收起，无妨。
-     */
-    window.addEventListener('blur', onClose)
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('blur', onClose)
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [onClose])
+  // 点外面 / 按 Esc / 点视频关掉；Tab 在浮层里转，关掉后焦点回到「遮盖选项」。和「播放选项」同一套
+  usePopoverDismiss(ref, triggerRef, onClose)
+  useModalFocus(true, ref, triggerRef)
 
   return (
     <div
@@ -447,9 +416,14 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
   useEffect(() => () => dragEnd.current?.(), [])
 
   const [follow, setFollow] = useState(true)
-  /** 「遮盖选项」浮层开着吗。纯界面状态，**不存** */
-  const [optionsOpen, setOptionsOpen] = useState(false)
-  const closeOptions = useCallback(() => setOptionsOpen(false), [])
+  /**
+   * 「遮盖选项」浮层开着吗。纯界面状态，**不存**。
+   * 放在界面 store 里：它和跟读控制的「播放选项」同一时间只开一个。
+   */
+  const optionsOpen = useUiStore((s) => s.popover === 'mask')
+  const togglePopover = useUiStore((s) => s.togglePopover)
+  const closeOptions = useUiStore((s) => s.closePopover)
+  const optionsTrigger = useRef<HTMLButtonElement>(null)
   const openSettings = useUiStore((s) => s.openSettings)
   /*
     钥匙串说明点了「这次不用」的是哪一次结果。记对象而不是记布尔：
@@ -463,8 +437,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
     说明长在字幕栏里、正好被浮层盖住——不收的话那颗按钮看起来就是点了没反应。
   */
   useEffect(() => {
-    if (needsKeychain) setOptionsOpen(false)
-  }, [needsKeychain, punctuationError])
+    if (needsKeychain) closeOptions()
+  }, [needsKeychain, punctuationError, closeOptions])
   const bodyRef = useRef<HTMLDivElement>(null)
 
   const sourceLabel = source === 'manual' ? '人工字幕' : '自动字幕 (ASR)'
@@ -745,12 +719,13 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
         <div className="ep-head-links">
           <button
             type="button"
+            ref={optionsTrigger}
             className="ep-link"
             data-testid="mask-options"
             data-open={optionsOpen}
             aria-haspopup="dialog"
             aria-expanded={optionsOpen}
-            onClick={() => setOptionsOpen((v) => !v)}
+            onClick={() => togglePopover('mask')}
           >
             遮盖选项
           </button>
@@ -758,6 +733,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
 
         {optionsOpen && (
           <OptionsPopover
+            triggerRef={optionsTrigger}
             onClose={closeOptions}
             follow={follow}
             onFollow={setFollow}

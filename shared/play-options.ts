@@ -2,7 +2,7 @@ import { shouldPauseForUnit } from './shadow'
 import type { PlayOptions, ShadowUnit } from './types'
 
 /**
- * 播放选项（跟读控制下面那一行：单句循环 / 每句播完停下 / 速度）——
+ * 播放选项（跟读控制的「播放选项」浮层：单句循环 / 每句播完停下 / 速度）——
  * 默认值、清洗，以及两个开关怎么决定"句末做什么、继续去哪儿"。
  *
  * 两个开关是**正交**的，各管一件事：

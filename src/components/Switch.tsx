@@ -4,9 +4,9 @@
  * 是一个真 `<button role="switch">`：键盘能 Tab 到、空格 / 回车能拨，读屏念成"开关"。
  * 旁边那行"开着会发生什么"的说明由调用方写（设置页每一行本来就有标题和说明），
  * 所以这里不带文字，用 `labelledBy` 指回那一行的标题。
- * 旁边是一个可点的 `<label htmlFor>` 时（播放选项那一行）给 `id`，名字就由那个 label 来。
+ * 旁边是一个可点的 `<label htmlFor>` 时（「播放选项」浮层）给 `id`，名字就由那个 label 来。
  *
- * `size="small"` 是 36×20 的小号（设计稿 Shadow 的播放选项）：挤在一行里的次要开关用。
+ * `size="small"` 是 36×20 的小号（设计稿 PopPlay）：方角轨道、方块。
  */
 export function Switch({
   testId,

@@ -34,9 +34,9 @@ describe('micFailureCopy', () => {
     }
   })
 
-  it('设备和启动失败的下一步是再按回车', () => {
-    expect(micFailureCopy('device').body).toContain('回车')
-    expect(micFailureCopy('init').body).toContain('回车')
+  it('设备和启动失败的下一步是再按 ↩', () => {
+    expect(micFailureCopy('device').body).toContain('按 ↩。')
+    expect(micFailureCopy('init').body).toContain('再按一次 ↩ 试试')
   })
 
   /** 自动跟读已经删掉了：任何一句都不该再提它，也不该说"已切换为手动" */

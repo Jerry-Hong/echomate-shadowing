@@ -532,7 +532,7 @@ test('停在句末且这句有录音：状态行右边写「已录下」，多�
     await row
       .locator('button.ep-btn')
       .evaluateAll((els) => els.map((b) => (b.textContent ?? '').replace(/\s+/g, ' ').trim())),
-  ).toEqual(['听我的 L', '原声接我的 C'])
+  ).toEqual(['听我的 L', '原声接我的 O'])
 
   await shoot(window, 'col-3-paused-with-recording')
 })

@@ -122,7 +122,7 @@ export function shadowPhaseOf(s: {
  * 现在"听"和"接下来按什么"在同一处，而且每个按钮上都标着自己的快捷键。
  *
  * 四行：
- *   1. 第几句、现在轮到谁；右边是录音状态和进度
+ *   1. 第几句、现在轮到谁；右边是录音状态、进度和「播放选项」的入口
  *   2. 上一句 / 重复本句 / 开始录音 / 继续 / 下一句
  *   3. 回听（只在停在这一句、而且这一句有录音时出现）
  *   4. 一行随阶段变的提示
@@ -141,7 +141,7 @@ export function ShadowControls() {
   const shadowRepeat = usePlayerStore((s) => s.shadowRepeat)
   const shadowPrev = usePlayerStore((s) => s.shadowPrev)
   const shadowNext = usePlayerStore((s) => s.shadowNext)
-  // 播放选项的两个开关：状态行和提示要照它们说（会不会停、空格接的是哪一句）
+  // 播放选项的两个开关：状态行和提示要照它们说（会不会停、Space 接的是哪一句）
   const loop = usePlayerStore((s) => s.playOptions.loop)
   const pauseAtEnd = usePlayerStore((s) => s.playOptions.pauseAtEnd)
 
@@ -240,22 +240,22 @@ export function ShadowControls() {
           ? `第 ${n} 句 · 正在播原声`
           : `第 ${n} 句 · 轮到你了`
   /**
-   * 循环开着时空格接的是这一句，→ 才去下一句（最后一句没有下一句，就不提 →）。
-   * 提示里说"按空格……"的那半句跟着换。
+   * 循环开着时 Space 接的是这一句，→ 才去下一句（最后一句没有下一句，就不提 →）。
+   * 提示里说"按 Space……"的那半句跟着换。
    */
   const hasNext = shadowIndex >= 0 && shadowIndex < units.length - 1
   const spaceDoes = !loop
-    ? '按空格继续下一句'
+    ? '按 Space 继续下一句'
     : hasNext
-      ? '按空格再听一遍，按 → 去下一句'
-      : '按空格再听一遍'
+      ? '按 Space 再听一遍，按 → 去下一句'
+      : '按 Space 再听一遍'
   const statusSub =
     phase === 'ended'
       ? '按 ← 回到最后一句'
       : phase === 'waiting'
         ? guiding
           ? '先听一遍原声'
-          : '按空格播这一句'
+          : '按 Space 播这一句'
         : phase === 'playing'
         ? pauseAtEnd
           ? '播完会停下等你'
@@ -263,7 +263,7 @@ export function ShadowControls() {
             ? '单句循环中'
             : '连续播放中'
         : phase === 'recording'
-          ? '读完按回车结束'
+          ? '读完按 ↩ 结束'
           : lookingUp
             ? '查完词再读也行，不会催你'
             : phase === 'done'
@@ -276,10 +276,10 @@ export function ShadowControls() {
       ? '整个视频都读完了。想再练哪一句，在右边那一句的句尾点重播。'
       : phase === 'waiting'
         ? pauseAtEnd
-          ? '按空格开始。这一句播完会自动停下，等你跟读。'
+          ? '按 Space 开始。这一句播完会自动停下，等你跟读。'
           : loop
-            ? '按空格开始。这一句会一直重复。'
-            : '按空格开始。会连续播下去，不会停。'
+            ? '按 Space 开始。这一句会一直重复。'
+            : '按 Space 开始。会连续播下去，不会停。'
         : phase === 'playing'
         ? pauseAtEnd
           ? '这一句播完会自动停下。'
@@ -287,308 +287,311 @@ export function ShadowControls() {
             ? hasNext
               ? '这一句会一直重复。按 → 去下一句。'
               : '这一句会一直重复。'
-            : '连续播放，不会停。想跟读，打开下面的「每句播完停下」。'
+            : '连续播放，不会停。想跟读，打开「播放选项」里的「每句播完停下」。'
         : phase === 'recording'
-          ? '麦克风开着。读完按回车结束录音，不会自动停。'
+          ? '麦克风开着。读完按 ↩ 结束录音，不会自动停。'
           : phase === 'done'
             ? loop
-              ? `${spaceDoes}。不满意按回车重录。`
-              : `满意就${spaceDoes}，不满意按回车重录。`
+              ? `${spaceDoes}。不满意按 ↩ 重录。`
+              : `满意就${spaceDoes}，不满意按 ↩ 重录。`
             : loop
-              ? `想录下来和原声对比，按回车开始录音。不录也可以，读完${spaceDoes}。`
-              : '想录下来和原声对比，按回车开始录音。不录也可以，读完按空格继续。'
+              ? `想录下来和原声对比，按 ↩ 开始录音。不录也可以，读完${spaceDoes}。`
+              : '想录下来和原声对比，按 ↩ 开始录音。不录也可以，读完按 Space 继续。'
 
   return (
-    <>
-      <section
-        className="ep-shadow"
-        aria-label="跟读控制"
-        data-testid="shadow-bar"
-        data-phase={phase}
-        data-paused={pausedForShadow}
-        data-index={shadowIndex}
-        // 用户主动选中的那一句（重播 / 重复本句 / 上一句下一句 / 回到原句）。空 = 自动推进来的。
-        // 挂出来是因为它决定"这一句停不停"，而那在界面上看不出区别
-        data-sticky={stickyUnit ?? ''}
-        // 精确播放位置。界面上不显示时间，测试靠它确认"真的在走 / 真的停住了"
-        data-current-ms={currentMs}
-        data-record-unit={entry ? shadowIndex : ''}
-        data-record-full={recordFull}
-        // 麦克风此刻是不是真的开着。界面上有红点和音量条，这个属性是它的客观出口
-        data-rec={rec.phase}
-        data-review={review ? `${review.kind}:${review.stage}` : ''}
-      >
-        {/* ---- 第 1 行：第几句、轮到谁；右边是录音状态和进度 ---- */}
-        <div className="ep-shadow-status">
-          <strong className="ep-shadow-main" data-testid="shadow-state">
-            {statusMain}
-          </strong>
-          <span className="ep-shadow-sub" data-testid="shadow-sub">
-            {statusSub}
+    <section
+      className="ep-shadow"
+      aria-label="跟读控制"
+      data-testid="shadow-bar"
+      data-phase={phase}
+      data-paused={pausedForShadow}
+      data-index={shadowIndex}
+      // 用户主动选中的那一句（重播 / 重复本句 / 上一句下一句 / 回到原句）。空 = 自动推进来的。
+      // 挂出来是因为它决定"这一句停不停"，而那在界面上看不出区别
+      data-sticky={stickyUnit ?? ''}
+      // 精确播放位置。界面上不显示时间，测试靠它确认"真的在走 / 真的停住了"
+      data-current-ms={currentMs}
+      data-record-unit={entry ? shadowIndex : ''}
+      data-record-full={recordFull}
+      // 麦克风此刻是不是真的开着。界面上有红点和音量条，这个属性是它的客观出口
+      data-rec={rec.phase}
+      data-review={review ? `${review.kind}:${review.stage}` : ''}
+    >
+      {/* ---- 第 1 行：第几句、轮到谁；右边是录音状态和进度 ---- */}
+      <div className="ep-shadow-status">
+        <strong className="ep-shadow-main" data-testid="shadow-state">
+          {statusMain}
+        </strong>
+        <span className="ep-shadow-sub" data-testid="shadow-sub">
+          {statusSub}
+        </span>
+        <span className="ep-shadow-gap" />
+
+        {/*
+          录音的三种状态画法完全不同（评估报告 D1：以前「录音开着」和「正在录」
+          都是红点加一行小字，分不清）：
+            · 没在录 —— 什么都不显示；
+            · 正在录 —— 红色圆点 +「正在录 0:03」+ 音量条；
+            · 录完了 —— 绿色对勾 +「已录下 3.2 秒」。
+        */}
+        {phase === 'recording' && <RecordingLive startedAt={rec.startedAt} />}
+
+        {phase === 'done' && entry && (
+          <span className="ep-rec-done" data-testid="record-done">
+            <CheckIcon /> 已录下 {seconds(entry.durationMs)} 秒
           </span>
-          <span className="ep-shadow-gap" />
+        )}
 
-          {/*
-            录音的三种状态画法完全不同（评估报告 D1：以前「录音开着」和「正在录」
-            都是红点加一行小字，分不清）：
-              · 没在录 —— 什么都不显示；
-              · 正在录 —— 红色圆点 +「正在录 0:03」+ 音量条；
-              · 录完了 —— 绿色对勾 +「已录下 3.2 秒」。
-          */}
-          {phase === 'recording' && <RecordingLive startedAt={rec.startedAt} />}
-
-          {phase === 'done' && entry && (
-            <span className="ep-rec-done" data-testid="record-done">
-              <CheckIcon /> 已录下 {seconds(entry.durationMs)} 秒
-            </span>
-          )}
-
+        {/*
+          进度和「播放选项」的入口是一组，一起留在最右：窗口窄到换行时也是整组靠右，
+          不会被挤成单独一行的最左。
+          引导教的是默认的玩法（每句停下、一句一句往下走），入口等引导走完再出现。
+        */}
+        <span className="ep-shadow-tail">
           {shadowIndex >= 0 && (
             <span className="ep-shadow-progress" data-testid="shadow-progress">
               {n} / {units.length}
             </span>
           )}
-        </div>
+          {!guide && <PlayOptions />}
+        </span>
+      </div>
 
-        {/* ---- 第 2 行：按钮。快捷键以小方框标在按钮里 ---- */}
-        <div className="ep-shadow-actions">
-          <button
-            type="button"
-            className="ep-btn"
-            data-testid="shadow-prev"
-            inert={locked('prev')}
-            onClick={shadowPrev}
-          >
-            上一句 <Kbd>←</Kbd>
-          </button>
-          <button
-            type="button"
-            className="ep-btn"
-            data-testid="shadow-repeat"
-            disabled={shadowIndex < 0}
-            inert={locked('repeat')}
-            onClick={shadowRepeat}
-          >
-            重复本句 <Kbd>R</Kbd>
-          </button>
-
-          {/*
-            录音键：没在录是「开始录音」，在录是红字红边的「结束录音」，录完是「重录」。
-            **播放原声期间禁用**——那时候录进去的是视频的声音。
-            红色只用在这里（正在录），不用于别的强调。
-          */}
-          {phase === 'recording' ? (
-            <button
-              type="button"
-              className={`ep-btn ep-rec-stop${ring('record')}`}
-              data-testid="record-toggle"
-              data-rec="recording"
-              inert={locked('record')}
-              onClick={recordToggle}
-            >
-              <span className="ep-rec-square" aria-hidden="true" /> 结束录音 <Kbd>回车</Kbd>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={`ep-btn${ring('record')}`}
-              data-testid="record-toggle"
-              data-rec={rec.phase}
-              // 空间满了**不禁用**：按下去会得到一条说明（为什么没录上、怎么腾空间），禁用了反而没处问
-              disabled={!yourTurn || rec.phase === 'starting' || guideNoMic}
-              inert={locked('record')}
-              onClick={recordToggle}
-            >
-              <span className="ep-rec-dot" aria-hidden="true" />{' '}
-              {rec.phase === 'starting' ? '正在打开麦克风…' : phase === 'done' ? '重录' : '开始录音'}{' '}
-              <Kbd>回车</Kbd>
-            </button>
-          )}
-
-          {/*
-            ⚠️ **只在轮到用户时才是主要按钮**（停在句末，或者视频停着等用户开始）。
-            播放中它降为次要样式——那时候"该你了"还没发生，
-            把它一直画成最醒目的按钮，等于把"现在轮到你"这个信号用废了。
-          */}
-          <button
-            type="button"
-            className={`ep-btn ep-shadow-continue ${continuePrimary ? 'primary' : ''}${ring('continue')}`}
-            data-testid="shadow-continue"
-            data-primary={continuePrimary}
-            disabled={shadowIndex < 0}
-            inert={locked('continue')}
-            onClick={shadowContinue}
-          >
-            {/* 引导的第一步把这个键叫「播放这一句」：用户还没听过任何一句，"继续"无从说起 */}
-            {guiding && phase === 'waiting' ? '播放这一句' : '继续'} <Kbd>空格</Kbd>
-          </button>
-
-          <button
-            type="button"
-            className="ep-btn"
-            data-testid="shadow-next"
-            disabled={shadowIndex < 0 || shadowIndex >= units.length - 1}
-            inert={locked('next')}
-            onClick={shadowNext}
-          >
-            下一句 <Kbd>→</Kbd>
-          </button>
-        </div>
+      {/* ---- 第 2 行：按钮。快捷键以小方框标在按钮里 ---- */}
+      <div className="ep-shadow-actions">
+        <button
+          type="button"
+          className="ep-btn"
+          data-testid="shadow-prev"
+          inert={locked('prev')}
+          onClick={shadowPrev}
+        >
+          上一句 <Kbd>←</Kbd>
+        </button>
+        <button
+          type="button"
+          className="ep-btn"
+          data-testid="shadow-repeat"
+          disabled={shadowIndex < 0}
+          inert={locked('repeat')}
+          onClick={shadowRepeat}
+        >
+          重复本句 <Kbd>↓</Kbd>
+        </button>
 
         {/*
-          回听（§6.1）。**只在停在某句、而且这句已经有录音时出现**——
-          没有录音时「听我的」「原声接我的」没有内容。只针对当前句。
+          录音键：没在录是「开始录音」，在录是红字红边的「结束录音」，录完是「重录」。
+          **播放原声期间禁用**——那时候录进去的是视频的声音。
+          红色只用在这里（正在录），不用于别的强调。
         */}
-        {phase === 'done' && entry && (
-          <div className="ep-shadow-review" data-testid="record-review-row">
-            <span className="ep-shadow-review-label">回听</span>
-            <button
-              type="button"
-              className={`ep-btn${ring('listen')}`}
-              data-testid="record-listen"
-              inert={locked('listen')}
-              onClick={() => void recordListen()}
-            >
-              <PlayIcon /> 听我的 <Kbd>L</Kbd>
-            </button>
-            <button
-              type="button"
-              className={`ep-btn${ring('compare')}`}
-              data-testid="record-compare"
-              inert={locked('compare')}
-              onClick={() => void recordCompare()}
-            >
-              <PlayIcon /> 原声接我的 <Kbd>C</Kbd>
-            </button>
-            {review && (
-              <>
-                <span className="ep-shadow-reviewing" data-testid="record-review-state">
-                  {review.kind === 'compare' && review.stage === 'original'
-                    ? '正在播原声…'
-                    : '正在播你的录音…'}
-                </span>
-                <button
-                  type="button"
-                  className="ep-link"
-                  data-testid="record-stop"
-                  inert={locked('stop-review')}
-                  onClick={recordStopReview}
-                >
-                  停
-                </button>
-              </>
-            )}
-          </div>
-        )}
-
-        {/*
-          引导期间，提示行让位给引导的横幅：两处同时教"接下来按什么"只会互相打架。
-          没有麦克风权限的那条路上多一行去哪儿打开的指引（开麦失败的报错在下面，已经说过就不重复）。
-        */}
-        {guideNoMic && guide?.micDenied && !micError && (
-          <p className="ob-nomic-note" data-testid="guide-nomic-note">
-            录音需要麦克风权限。想打开的话，到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate。
-          </p>
-        )}
-        {guide ? (
-          <GuideBanner guide={guide} />
+        {phase === 'recording' ? (
+          <button
+            type="button"
+            className={`ep-btn ep-rec-stop${ring('record')}`}
+            data-testid="record-toggle"
+            data-rec="recording"
+            inert={locked('record')}
+            onClick={recordToggle}
+          >
+            <span className="ep-rec-square" aria-hidden="true" /> 结束录音 <Kbd>↩</Kbd>
+          </button>
         ) : (
-          <>
-            {/* 第一次录完音时的提示：L / C 两个键（设计稿 Tips）。看过或者回听过一次之后不再出现 */}
-            {phase === 'done' && entry && <Tip id="listen" />}
-
-            <p className="ep-shadow-hint" data-testid="shadow-hint">
-              {hint}
-            </p>
-          </>
+          <button
+            type="button"
+            className={`ep-btn${ring('record')}`}
+            data-testid="record-toggle"
+            data-rec={rec.phase}
+            // 空间满了**不禁用**：按下去会得到一条说明（为什么没录上、怎么腾空间），禁用了反而没处问
+            disabled={!yourTurn || rec.phase === 'starting' || guideNoMic}
+            inert={locked('record')}
+            onClick={recordToggle}
+          >
+            <span className="ep-rec-dot" aria-hidden="true" />{' '}
+            {rec.phase === 'starting' ? '正在打开麦克风…' : phase === 'done' ? '重录' : '开始录音'}{' '}
+            <Kbd>↩</Kbd>
+          </button>
         )}
 
-        {notice && (
-          <p className="ep-shadow-hint" data-testid="shadow-notice" role="status">
-            {notice}
+        {/*
+          ⚠️ **只在轮到用户时才是主要按钮**（停在句末，或者视频停着等用户开始）。
+          播放中它降为次要样式——那时候"该你了"还没发生，
+          把它一直画成最醒目的按钮，等于把"现在轮到你"这个信号用废了。
+        */}
+        <button
+          type="button"
+          className={`ep-btn ep-shadow-continue ${continuePrimary ? 'primary' : ''}${ring('continue')}`}
+          data-testid="shadow-continue"
+          data-primary={continuePrimary}
+          disabled={shadowIndex < 0}
+          inert={locked('continue')}
+          onClick={shadowContinue}
+        >
+          {/* 引导的第一步把这个键叫「播放这一句」：用户还没听过任何一句，"继续"无从说起 */}
+          {guiding && phase === 'waiting' ? '播放这一句' : '继续'} <Kbd>Space</Kbd>
+        </button>
+
+        <button
+          type="button"
+          className="ep-btn"
+          data-testid="shadow-next"
+          disabled={shadowIndex < 0 || shadowIndex >= units.length - 1}
+          inert={locked('next')}
+          onClick={shadowNext}
+        >
+          下一句 <Kbd>→</Kbd>
+        </button>
+      </div>
+
+      {/*
+        回听（§6.1）。**只在停在某句、而且这句已经有录音时出现**——
+        没有录音时「听我的」「原声接我的」没有内容。只针对当前句。
+      */}
+      {phase === 'done' && entry && (
+        <div className="ep-shadow-review" data-testid="record-review-row">
+          <span className="ep-shadow-review-label">回听</span>
+          <button
+            type="button"
+            className={`ep-btn${ring('listen')}`}
+            data-testid="record-listen"
+            inert={locked('listen')}
+            onClick={() => void recordListen()}
+          >
+            <PlayIcon /> 听我的 <Kbd>L</Kbd>
+          </button>
+          <button
+            type="button"
+            className={`ep-btn${ring('compare')}`}
+            data-testid="record-compare"
+            inert={locked('compare')}
+            onClick={() => void recordCompare()}
+          >
+            <PlayIcon /> 原声接我的 <Kbd>O</Kbd>
+          </button>
+          {review && (
+            <>
+              <span className="ep-shadow-reviewing" data-testid="record-review-state">
+                {review.kind === 'compare' && review.stage === 'original'
+                  ? '正在播原声…'
+                  : '正在播你的录音…'}
+              </span>
+              <button
+                type="button"
+                className="ep-link"
+                data-testid="record-stop"
+                inert={locked('stop-review')}
+                onClick={recordStopReview}
+              >
+                停
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/*
+        引导期间，提示行让位给引导的横幅：两处同时教"接下来按什么"只会互相打架。
+        没有麦克风权限的那条路上多一行去哪儿打开的指引（开麦失败的报错在下面，已经说过就不重复）。
+      */}
+      {guideNoMic && guide?.micDenied && !micError && (
+        <p className="ob-nomic-note" data-testid="guide-nomic-note">
+          录音需要麦克风权限。想打开的话，到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate。
+        </p>
+      )}
+      {guide ? (
+        <GuideBanner guide={guide} />
+      ) : (
+        <>
+          {/* 第一次录完音时的提示：L / O 两个键（设计稿 Tips）。看过或者回听过一次之后不再出现 */}
+          {phase === 'done' && entry && <Tip id="listen" />}
+
+          <p className="ep-shadow-hint" data-testid="shadow-hint">
+            {hint}
           </p>
-        )}
+        </>
+      )}
 
-        {/*
-          麦克风没拿到（设计稿 Errors）：灰色——只是这一句没法录，跟读照常。
-          没有权限时给一个直达系统设置那一页的按钮；另外两种原因的下一步就是再按回车。
-        */}
-        {micError && (
-          <StatusNote
-            tone="mute"
-            testId="mic-error"
-            code={micError}
-            title={micFailureCopy(micError).title}
-            actions={
-              micError === 'permission' ? (
-                <button
-                  type="button"
-                  className="ep-btn ex-note-btn"
-                  data-testid="mic-open-settings"
-                  data-opened-url={micSettingsUrl}
-                  onClick={() => void window.api.openMicSettings().then((r) => setMicSettingsUrl(r.url))}
-                >
-                  打开系统设置
-                </button>
-              ) : undefined
-            }
-          >
-            {micFailureCopy(micError).body}
-          </StatusNote>
-        )}
+      {notice && (
+        <p className="ep-shadow-hint" data-testid="shadow-notice" role="status">
+          {notice}
+        </p>
+      )}
 
-        {/*
-          录音空间满了，而且刚撞上（设计稿 Errors）：黄色——说这一句没有录上，给两个出口。
-          「清理全部录音」先弹确认框（删了找不回来）；「去设置调大上限」打开设置浮层。
-          上限说用户选的那个档位名；测试缝把实际上限调小时说真正在生效的那个数。
-        */}
-        {recordFull && fullHit && (
-          <StatusNote
-            tone="warn"
-            testId="record-full"
-            title={`录音已经占满 ${RECORD_MAX_BYTES_LABEL[maxBytes] ?? formatBytes(maxBytes)}，这一句没有录上`}
-            actions={
-              <>
-                <button type="button" className="ep-btn ex-note-btn" data-testid="record-full-clean" onClick={askClear}>
-                  清理全部录音
-                </button>
-                <button
-                  type="button"
-                  className="ep-btn ex-note-btn"
-                  data-testid="record-full-settings"
-                  onClick={openSettings}
-                >
-                  去设置调大上限
-                </button>
-              </>
-            }
-          >
-            清理后就能接着录。只删录音，字幕、生词和学习时长都不动。
-          </StatusNote>
-        )}
+      {/*
+        麦克风没拿到（设计稿 Errors）：灰色——只是这一句没法录，跟读照常。
+        没有权限时给一个直达系统设置那一页的按钮；另外两种原因的下一步就是再按 ↩。
+      */}
+      {micError && (
+        <StatusNote
+          tone="mute"
+          testId="mic-error"
+          code={micError}
+          title={micFailureCopy(micError).title}
+          actions={
+            micError === 'permission' ? (
+              <button
+                type="button"
+                className="ep-btn ex-note-btn"
+                data-testid="mic-open-settings"
+                data-opened-url={micSettingsUrl}
+                onClick={() => void window.api.openMicSettings().then((r) => setMicSettingsUrl(r.url))}
+              >
+                打开系统设置
+              </button>
+            ) : undefined
+          }
+        >
+          {micFailureCopy(micError).body}
+        </StatusNote>
+      )}
 
-        {/* 录音存不上必须说出来（§6.4）：一声不响的话，用户下一次想回听才发现 */}
-        {saveError && (
-          <StatusNote tone="warn" testId="record-error" title="这一句的录音没有存上">
-            {saveError}
-          </StatusNote>
-        )}
+      {/*
+        录音空间满了，而且刚撞上（设计稿 Errors）：黄色——说这一句没有录上，给两个出口。
+        「清理全部录音」先弹确认框（删了找不回来）；「去设置调大上限」打开设置浮层。
+        上限说用户选的那个档位名；测试缝把实际上限调小时说真正在生效的那个数。
+      */}
+      {recordFull && fullHit && (
+        <StatusNote
+          tone="warn"
+          testId="record-full"
+          title={`录音已经占满 ${RECORD_MAX_BYTES_LABEL[maxBytes] ?? formatBytes(maxBytes)}，这一句没有录上`}
+          actions={
+            <>
+              <button type="button" className="ep-btn ex-note-btn" data-testid="record-full-clean" onClick={askClear}>
+                清理全部录音
+              </button>
+              <button
+                type="button"
+                className="ep-btn ex-note-btn"
+                data-testid="record-full-settings"
+                onClick={openSettings}
+              >
+                去设置调大上限
+              </button>
+            </>
+          }
+        >
+          清理后就能接着录。只删录音，字幕、生词和学习时长都不动。
+        </StatusNote>
+      )}
 
-        {/*
-          回听用的 `<audio>`。**渲染在 DOM 里**而不是 `new Audio()`：
-          E2E 要能量到它真的拿到了数据、真的在播（§6.6：界面断言要验到"用户真的听得到"）。
-        */}
-        <audio
-          data-testid="record-audio"
-          ref={audioRef}
-          hidden
-          preload="auto"
-          onEnded={recordStopReview}
-        />
-      </section>
+      {/* 录音存不上必须说出来（§6.4）：一声不响的话，用户下一次想回听才发现 */}
+      {saveError && (
+        <StatusNote tone="warn" testId="record-error" title="这一句的录音没有存上">
+          {saveError}
+        </StatusNote>
+      )}
 
-      {/* 引导教的是默认的玩法（每句停下、一句一句往下走），这一行等引导走完再出现 */}
-      {!guide && <PlayOptions />}
-    </>
+      {/*
+        回听用的 `<audio>`。**渲染在 DOM 里**而不是 `new Audio()`：
+        E2E 要能量到它真的拿到了数据、真的在播（§6.6：界面断言要验到"用户真的听得到"）。
+      */}
+      <audio
+        data-testid="record-audio"
+        ref={audioRef}
+        hidden
+        preload="auto"
+        onEnded={recordStopReview}
+      />
+    </section>
   )
 }

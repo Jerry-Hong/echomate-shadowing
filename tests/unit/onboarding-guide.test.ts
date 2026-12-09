@@ -63,12 +63,12 @@ describe('有麦克风：听 → 录 → 停 → 回听 → 完成', () => {
     expect(advanceGuide('reviewing', RECORDED, true)).toBe('finish')
   })
 
-  it('回听那一步里按回车重录：回到"结束录音"，录完再回听', () => {
+  it('回听那一步里按 ↩ 重录：回到"结束录音"，录完再回听', () => {
     expect(advanceGuide('review', { ...RECORDED, rec: 'recording' }, true)).toBe('stop')
     expect(advanceGuide('reviewing', { ...RECORDED, rec: 'recording' }, true)).toBe('stop')
   })
 
-  it('按回车才发现系统不给麦克风：改走没有麦克风的那条路，不卡住', () => {
+  it('按 ↩ 才发现系统不给麦克风：改走没有麦克风的那条路，不卡住', () => {
     expect(advanceGuide('record', { ...TURN, micFailed: true }, true)).toBe('speak')
   })
 
@@ -79,7 +79,7 @@ describe('有麦克风：听 → 录 → 停 → 回听 → 完成', () => {
   })
 })
 
-describe('没有麦克风：听 → 开口读、按空格继续 → 完成', () => {
+describe('没有麦克风：听 → 开口读、按 Space 继续 → 完成', () => {
   it('听完直接到"开口读"，跳过录音和回听', () => {
     expect(advanceGuide('listen', TURN, false)).toBe('speak')
   })
@@ -121,27 +121,34 @@ describe('亮着的按钮和点得动的按钮', () => {
 })
 
 describe('快捷键和按钮是同一套规矩', () => {
-  it('第一步只收空格', () => {
+  it('第一步只收 Space；↓ / O 和它们的备用键 R / C 一样被锁住', () => {
     expect(guideKeyAllowed('Space', 'listen', READY)).toBe(true)
-    for (const code of ['Enter', 'KeyR', 'ArrowLeft', 'ArrowRight', 'KeyL', 'KeyC', 'KeyM']) {
+    for (const code of ['Enter', 'ArrowDown', 'KeyR', 'ArrowLeft', 'ArrowRight', 'KeyL', 'KeyO', 'KeyC', 'KeyM']) {
       expect(guideKeyAllowed(code, 'listen', READY)).toBe(false)
     }
   })
 
-  it('句子正在播时空格也不收：否则会把这一句跳过去', () => {
+  it('句子正在播时 Space 也不收：否则会把这一句跳过去', () => {
     expect(guideKeyAllowed('Space', 'listen', PLAYING)).toBe(false)
   })
 
-  it('录音那两步只收回车（含小键盘的回车）', () => {
+  it('录音那两步只收 ↩（含小键盘的）', () => {
     expect(guideKeyAllowed('Enter', 'record', TURN)).toBe(true)
     expect(guideKeyAllowed('NumpadEnter', 'stop', RECORDING)).toBe(true)
+    for (const code of ['ArrowDown', 'KeyR', 'KeyO', 'KeyC']) {
+      expect(guideKeyAllowed(code, 'record', TURN), code).toBe(false)
+      expect(guideKeyAllowed(code, 'stop', RECORDING), code).toBe(false)
+    }
     expect(guideKeyAllowed('Space', 'record', TURN)).toBe(false)
     expect(guideKeyAllowed('Space', 'stop', RECORDING)).toBe(false)
   })
 
-  it('回听那一步收 C、L 和回车，不收空格', () => {
-    for (const code of ['KeyC', 'KeyL', 'Enter']) {
-      expect(guideKeyAllowed(code, 'review', RECORDED)).toBe(true)
+  it('回听那一步收 O（和备用键 C）、L 和 ↩，不收 Space，也不收 ↓ / R', () => {
+    for (const code of ['KeyO', 'KeyC', 'KeyL', 'Enter']) {
+      expect(guideKeyAllowed(code, 'review', RECORDED), code).toBe(true)
+    }
+    for (const code of ['ArrowDown', 'KeyR']) {
+      expect(guideKeyAllowed(code, 'review', RECORDED), code).toBe(false)
     }
     expect(guideKeyAllowed('Space', 'review', RECORDED)).toBe(false)
     expect(guideKeyAllowed('ArrowRight', 'review', RECORDED)).toBe(false)
@@ -170,11 +177,20 @@ describe('横幅上的字（设计稿原文）', () => {
   })
 
   it('每一步的标题', () => {
-    expect(guideCopy('listen', true).title).toBe('先听一句。点「播放这一句」，或者按空格。')
-    expect(guideCopy('record', true).title).toBe('轮到你了。按回车开始录音，然后开口读。')
-    expect(guideCopy('stop', true).title).toBe('读完了，再按一次回车结束录音。')
-    expect(guideCopy('review', true).title).toBe('按 C：先放原声，紧接着放你的录音。')
-    expect(guideCopy('speak', false).title).toBe('轮到你了。开口读一遍，读完按空格继续下一句。')
+    expect(guideCopy('listen', true).title).toBe('先听一句。点「播放这一句」，或者按 Space。')
+    expect(guideCopy('record', true).title).toBe('轮到你了。按 ↩ 开始录音，然后开口读。')
+    expect(guideCopy('stop', true).title).toBe('读完了，再按一次 ↩ 结束录音。')
+    expect(guideCopy('review', true).title).toBe('按 O：先放原声，紧接着放你的录音。')
+    expect(guideCopy('speak', false).title).toBe('轮到你了。开口读一遍，读完按 Space 继续下一句。')
     expect(guideCopy('finish', true).title).toBe('就是这样：听一句，读一句，回放对比。')
+  })
+
+  it('键位一律写 Space / ↩，不写「空格」「回车」', () => {
+    for (const step of ['listen', 'record', 'stop', 'review', 'speak', 'finish'] as const) {
+      for (const mic of [true, false]) {
+        const copy = guideCopy(step, mic)
+        expect(copy.title + copy.body, step).not.toMatch(/空格|回车/)
+      }
+    }
   })
 })

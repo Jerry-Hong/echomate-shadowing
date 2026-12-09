@@ -215,7 +215,7 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
               data-testid="review-reveal"
               onClick={() => setRevealed(true)}
             >
-              看答案 <kbd className="keycap">空格</kbd>
+              看答案 <kbd className="keycap">Space</kbd>
             </button>
           ) : (
             <div className="review-back">

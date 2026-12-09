@@ -77,7 +77,7 @@ export interface ShadowSettings extends ShadowConfig {
   mask: MaskConfig
   /** v2-M4 跟读录音（§6）。同样不新开 channel，挂在这条通道上 */
   record: RecordConfig
-  /** 播放选项（跟读控制下面那一行）。同样不新开 channel */
+  /** 播放选项（跟读控制的「播放选项」浮层）。同样不新开 channel */
   play: PlayOptions
 }
 

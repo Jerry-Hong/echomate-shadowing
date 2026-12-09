@@ -3,7 +3,7 @@ import { create } from 'zustand'
 /**
  * 跨组件的界面开关（v2.1-M2-4）。
  *
- * 目前只有一件事：**设置浮层开没开**。
+ * 两件事：**设置浮层开没开**，以及播放页那两个小浮层（「遮盖选项」「播放选项」）开着哪一个。
  *
  * 它本来是 `App.tsx` 的一个 `useState`，搬出来的原因只有一个：
  * 查词卡片在"没配好 AI"时要给一个「打开设置」按钮，而卡片在
@@ -19,14 +19,28 @@ import { create } from 'zustand'
  * ⚠️ **只放纯界面状态**。任何需要落库、需要主进程参与的东西都不属于这儿
  * ——那些有自己的 store（lookup / player / vocab …）。
  */
+/** 播放页的两个小浮层：字幕栏的「遮盖选项」、跟读控制的「播放选项」 */
+export type PlayPopover = 'mask' | 'play'
+
 interface UiState {
   settingsOpen: boolean
   openSettings(): void
   closeSettings(): void
+  /**
+   * 开着的那个小浮层。**只有一个位置**：两个浮层分属两个组件，各记各的话
+   * 会同时开着、互相盖住，一下 Esc 也说不清该关谁。
+   */
+  popover: PlayPopover | null
+  /** 点入口：开着的是它就关掉，否则换成它（另一个随之收起） */
+  togglePopover(which: PlayPopover): void
+  closePopover(): void
 }
 
 export const useUiStore = create<UiState>((set) => ({
   settingsOpen: false,
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
+  popover: null,
+  togglePopover: (which) => set((s) => ({ popover: s.popover === which ? null : which })),
+  closePopover: () => set((s) => (s.popover === null ? s : { popover: null })),
 }))

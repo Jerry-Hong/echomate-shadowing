@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import {
+  closePlayOptions,
   expect,
   loadVideo,
   nativePause,
   nativePlay,
+  openPlayOptions,
   playToEndOf,
   positionMs,
   replaySentence,
@@ -54,8 +56,10 @@ test.describe('字幕就绪就是跟读', () => {
 
     await expect(window.getByTestId('shadow-toggle')).toHaveCount(0)
     await expect(window.getByTestId('auto-shadow-toggle')).toHaveCount(0)
-    // 逐句暂停是默认的：下面那行播放选项里「每句播完停下」开着
+    // 逐句暂停是默认的：「播放选项」里「每句播完停下」开着
+    await openPlayOptions(window)
     await expect(window.getByTestId('opt-pause')).toHaveAttribute('aria-checked', 'true')
+    await closePlayOptions(window)
     await expect(window.getByTestId('play-page')).not.toContainText('自动跟读')
 
     await expect(bar(window)).toBeVisible()
@@ -88,7 +92,7 @@ test.describe('字幕就绪就是跟读', () => {
     const labels = await bar(window)
       .locator('.ep-shadow-actions button')
       .evaluateAll((els) => els.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()))
-    expect(labels).toEqual(['上一句 ←', '重复本句 R', '开始录音 回车', '继续 空格', '下一句 →'])
+    expect(labels).toEqual(['上一句 ←', '重复本句 ↓', '开始录音 ↩', '继续 Space', '下一句 →'])
 
     // 键位是按钮**里面**的一个带边框的小方框，不是悬停提示
     for (const id of ['shadow-prev', 'shadow-repeat', 'record-toggle', 'shadow-continue', 'shadow-next']) {
@@ -98,17 +102,22 @@ test.describe('字幕就绪就是跟读', () => {
       await expect(window.getByTestId(id)).not.toHaveAttribute('title', /.+/)
     }
 
-    // 按钮下面原来那段说明换成了一行播放选项（细节在 play-options.spec.ts）
+    // 按钮下面什么都不再跟：播放选项收进了状态行最右的入口（细节在 play-options.spec.ts）
     await expect(window.getByTestId('shadow-note')).toHaveCount(0)
-    await expect(window.getByTestId('play-options')).toBeVisible()
+    await expect(window.getByTestId('play-options')).toHaveCount(0)
+    await expect(window.getByTestId('play-options-toggle')).toBeVisible()
+    expect(
+      await window.getByTestId('play-main').evaluate((el) => el.lastElementChild?.getAttribute('data-testid')),
+      '跟读控制下面还有东西',
+    ).toBe('shadow-bar')
   })
 
-  test('刚加载完视频停着：状态说等你开始，按空格从第 1 句播起', async ({ window }) => {
+  test('刚加载完视频停着：状态说等你开始，按 Space 从第 1 句播起', async ({ window }) => {
     await open(window)
 
     await expect(bar(window)).toHaveAttribute('data-phase', 'waiting')
     await expect(window.getByTestId('shadow-state')).toHaveText('第 1 句 · 等你开始')
-    await expect(window.getByTestId('shadow-sub')).toHaveText('按空格播这一句')
+    await expect(window.getByTestId('shadow-sub')).toHaveText('按 Space 播这一句')
 
     await window.keyboard.press('Space')
 
@@ -265,7 +274,7 @@ test.describe('逐句暂停', () => {
 })
 
 test.describe('快捷键', () => {
-  test('空格 = 继续', async ({ window }) => {
+  test('Space = 继续', async ({ window }) => {
     await open(window)
     await playToEndOf(window, 1)
 
@@ -277,7 +286,7 @@ test.describe('快捷键', () => {
     expect(await positionMs(window)).toBeGreaterThanOrEqual(next.start)
   })
 
-  test('R = 重复本句：回到本句开头重播，不推进', async ({ window }) => {
+  test('↓ = 重复本句：回到本句开头重播，不推进', async ({ window }) => {
     await open(window)
 
     const b = await bounds(window, 1)
@@ -285,7 +294,7 @@ test.describe('快捷键', () => {
     await seekTo(window, b.end - 1500)
     await expect.poll(() => positionMs(window)).toBeGreaterThan(b.start + 500)
 
-    await window.keyboard.press('r')
+    await window.keyboard.press('ArrowDown')
 
     await expect.poll(() => positionMs(window)).toBeLessThan(b.start + 1200)
     expect(await positionMs(window)).toBeGreaterThanOrEqual(b.start)
@@ -465,7 +474,83 @@ test.describe('快捷键', () => {
     await expect(bar(window)).toHaveAttribute('data-index', '1')
   })
 
-  test('用 Tab 走到某个按钮上再按 R：重复本句，键盘焦点还在那个按钮上', async ({ window }) => {
+  test('R 是不显示的备用键：按了仍然重复本句', async ({ window }) => {
+    await open(window)
+    await expect(window.getByTestId('shadow-repeat')).not.toContainText('R')
+
+    const b = await bounds(window, 1)
+    await replaySentence(window, 1)
+    await seekTo(window, b.end - 1500)
+    await expect.poll(() => positionMs(window)).toBeGreaterThan(b.start + 500)
+
+    await window.keyboard.press('r')
+
+    await expect.poll(() => positionMs(window)).toBeLessThan(b.start + 1200)
+    expect(await positionMs(window)).toBeGreaterThanOrEqual(b.start)
+    await expect(playing(window)).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-index', '1')
+  })
+
+  /**
+   * ↓ 本来是滚动键。被跟读用掉之后不能两件事一起发生：重播了这一句，页面又被滚走一截。
+   * 字幕栏自己会跟着播放滚，量它的 scrollTop 分不出是谁滚的——所以量的是这一下按键
+   * 有没有被应用吃掉（preventDefault）。↑ 没被用，应用不该碰它。
+   */
+  test('↓ 被跟读用掉：这一下不再交给浏览器去滚页面；↑ 不受影响', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 0)
+
+    // 晚于应用注册，所以跑在它后面：读得到应用有没有 preventDefault
+    await window.evaluate(() => {
+      const seen: Record<string, boolean> = {}
+      ;(globalThis as unknown as { __arrows: Record<string, boolean> }).__arrows = seen
+      globalThis.addEventListener('keydown', (e: KeyboardEvent) => {
+        seen[e.code] = e.defaultPrevented
+      })
+    })
+
+    await window.keyboard.press('ArrowUp')
+    await window.waitForTimeout(300)
+    // 跟读没有因为 ↑ 动
+    await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+    await expect(playing(window)).toHaveCount(0)
+
+    await window.keyboard.press('ArrowDown')
+    await expect(playing(window)).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-index', '0')
+    expect(await window.evaluate(() => (globalThis as unknown as { __arrows: Record<string, boolean> }).__arrows)).toEqual({
+      ArrowUp: false,
+      ArrowDown: true,
+    })
+    expect(
+      await window.evaluate(() => [
+        globalThis.scrollY,
+        (document.querySelector('[data-testid="app-body"]') as HTMLElement).scrollTop,
+        (document.querySelector('[data-testid="play-main"]') as HTMLElement).scrollTop,
+      ]),
+      '页面被滚动了',
+    ).toEqual([0, 0, 0])
+  })
+
+  test('在输入框里按 ↓：是输入框自己的键，不重播', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 0)
+
+    const input = window.getByTestId('dict-search-input')
+    await input.click()
+    await input.fill('grit')
+    await window.keyboard.press('ArrowDown')
+    await window.keyboard.press('r')
+    await window.keyboard.press('o')
+    await window.waitForTimeout(400)
+
+    await expect(bar(window)).toHaveAttribute('data-paused', 'true')
+    await expect(playing(window)).toHaveCount(0)
+    // 字母照常打进了输入框
+    await expect(input).toHaveValue('gritro')
+  })
+
+  test('用 Tab 走到某个按钮上再按 ↓：重复本句，键盘焦点还在那个按钮上', async ({ window }) => {
     await open(window)
     await playToEndOf(window, 2)
 
@@ -476,7 +561,7 @@ test.describe('快捷键', () => {
     expect(before).not.toBe('shadow-prev')
     expect(before).toBeTruthy()
 
-    await window.keyboard.press('r')
+    await window.keyboard.press('ArrowDown')
     await expect(playing(window)).toBeVisible()
     await expect(bar(window)).toHaveAttribute('data-index', '2')
     expect(await focused()).toBe(before)
@@ -489,6 +574,7 @@ test.describe('快捷键', () => {
     await expect(window.getByTestId('today-panel')).toBeVisible()
 
     await window.keyboard.press('ArrowRight')
+    await window.keyboard.press('ArrowDown')
     await window.keyboard.press('r')
     await window.waitForTimeout(300)
     await expect(bar(window)).toHaveAttribute('data-index', '2')

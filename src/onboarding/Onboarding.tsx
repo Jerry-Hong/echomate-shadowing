@@ -89,7 +89,7 @@ function Frame({
 
 const STEPS = [
   { n: 1, title: '听一句', text: '视频按句子播放，每播完一句自动停下。' },
-  { n: 2, title: '读一句', text: '跟着读出来。想录就按回车，读完再按一次。' },
+  { n: 2, title: '读一句', text: '跟着读出来。想录就按 ↩，读完再按一次。' },
   { n: 3, title: '回放对比', text: '先放原声，紧接着放你的录音。不像就再来。' },
 ]
 
@@ -103,7 +103,7 @@ function MicReasons() {
       <p className="ob-lead">录下自己的声音，才能和原声放在一起听出差别。</p>
       <div className="ob-facts">
         <div className="ob-fact">
-          <strong>只在你按回车时才开始录</strong>
+          <strong>只在你按 ↩ 时才开始录</strong>
           <span>再按一次结束。平时麦克风是关着的。</span>
         </div>
         <div className="ob-fact">
@@ -112,7 +112,7 @@ function MicReasons() {
         </div>
         <div className="ob-fact">
           <strong>不允许也能跟读</strong>
-          <span>只是不能录音和回放。以后想用，第一次按回车时会再问你。</span>
+          <span>只是不能录音和回放。以后想用，第一次按 ↩ 时会再问你。</span>
         </div>
       </div>
     </div>
@@ -467,7 +467,7 @@ export function Onboarding() {
               <span>没关系，跟读照常可以用，只是暂时不能录音和回放。</span>
               {noDevice ? (
                 // 没有设备不是权限的事，系统设置里没有开关可开
-                <span className="ob-muted">以后接上麦克风，第一次按回车录音时会再试一次。</span>
+                <span className="ob-muted">以后接上麦克风，第一次按 ↩ 录音时会再试一次。</span>
               ) : (
                 <>
                   <span className="ob-muted">以后想打开：</span>

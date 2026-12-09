@@ -2,20 +2,26 @@ import { resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from '@playwright/test'
 import {
   CAPTIONS_FIXTURE,
+  clickWord,
+  closePlayOptions,
   expect,
   installFakeMic,
   loadVideo,
+  openPlayOptions,
+  openTranscriptInfo,
   playToEndOf,
   positionMs,
   readDb,
   replaySentence,
   seekTo,
+  setPlayOption,
   SPEAKER_CHANGE_FIXTURE,
   test,
 } from './fixtures'
 
 /**
- * 播放选项（设计稿 Shadow，跟读控制正下方那一行）：单句循环、每句播完停下、速度。
+ * 播放选项（设计稿 PopPlay）：单句循环、每句播完停下、速度。
+ * 入口在跟读控制状态行的最右边，点开是一个小浮层。
  *
  * 两个开关是正交的，四种组合的判断在 shared/play-options.ts（单元测试逐格验过）。
  * 这里盯的是**接到真实播放器上之后**的那几件事：
@@ -34,6 +40,7 @@ const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
 const bar = (w: Page) => w.getByTestId('shadow-bar')
 const options = (w: Page) => w.getByTestId('play-options')
+const toggle = (w: Page) => w.getByTestId('play-options-toggle')
 const player = (w: Page) => w.getByTestId('fake-player')
 const playing = (w: Page) => w.locator('[data-testid="player-status"][data-status="playing"]')
 
@@ -115,18 +122,55 @@ async function relaunch(userDataDir: string): Promise<ElectronApplication> {
   })
 }
 
-test.describe('默认状态和长相', () => {
-  test('跟读控制正下方一行三项：循环关、停下开、速度 1×；原来那段说明没有了', async ({
-    window,
-    userDataDir,
-  }) => {
+test.describe('入口和浮层的长相', () => {
+  test('入口在状态行最右、进度的右边；默认收着，跟读控制下面那一行没有了', async ({ window, userDataDir }) => {
     await open(window)
 
-    await expect(options(window)).toBeVisible()
-    await expect(options(window)).toHaveAttribute('aria-label', '播放选项')
+    await expect(toggle(window)).toBeVisible()
+    await expect(toggle(window)).toHaveText('播放选项')
+    await expect(toggle(window)).toHaveAttribute('aria-haspopup', 'dialog')
+    await expect(toggle(window)).toHaveAttribute('aria-expanded', 'false')
+    await expect(options(window)).toHaveCount(0)
     await expect(window.getByTestId('shadow-note')).toHaveCount(0)
-    await expect(window.getByTestId('play-page')).not.toContainText('录音只存在这台电脑上')
+    // 跟读控制是左栏的最后一样东西：下面不再有那一行和那条细线
+    expect(
+      await window.getByTestId('play-main').evaluate((el) => el.lastElementChild?.getAttribute('data-testid')),
+    ).toBe('shadow-bar')
 
+    // 和进度同一行，在它右边，贴着跟读控制的右缘
+    const progress = (await window.getByTestId('shadow-progress').boundingBox())!
+    const entry = (await toggle(window).boundingBox())!
+    const shadow = (await bar(window).boundingBox())!
+    const state = (await window.getByTestId('shadow-state').boundingBox())!
+    expect(entry.x).toBeGreaterThanOrEqual(progress.x + progress.width)
+    expect(Math.abs(entry.y + entry.height / 2 - (progress.y + progress.height / 2))).toBeLessThanOrEqual(2)
+    expect(Math.abs(entry.y + entry.height / 2 - (state.y + state.height / 2))).toBeLessThanOrEqual(3)
+    expect(Math.round(entry.x + entry.width)).toBe(Math.round(shadow.x + shadow.width))
+
+    // 和字幕栏的「遮盖选项」是同一种长相：无边框、下划线的文字按钮
+    const look = (testId: string) =>
+      window.getByTestId(testId).evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return [cs.borderTopWidth, cs.backgroundColor, cs.textDecorationLine, cs.fontSize, cs.color, cs.cursor]
+      })
+    expect(await look('play-options-toggle')).toEqual(await look('mask-options'))
+    expect((await look('play-options-toggle'))[2]).toBe('underline')
+
+    // 还没碰过：库里一个键都没写
+    expect(saved(userDataDir)).toEqual({})
+  })
+
+  test('点开：三组内容照设计稿，贴着入口弹出、右边和入口对齐', async ({ window }) => {
+    await open(window)
+    await toggle(window).click()
+
+    const pop = options(window)
+    await expect(pop).toBeVisible()
+    await expect(pop).toHaveAttribute('role', 'dialog')
+    await expect(pop).toHaveAttribute('aria-label', '播放选项')
+    await expect(toggle(window)).toHaveAttribute('aria-expanded', 'true')
+
+    // 默认：循环关、停下开、速度 1×
     await expect(window.getByTestId('opt-loop')).toHaveAttribute('aria-checked', 'false')
     await expect(window.getByTestId('opt-pause')).toHaveAttribute('aria-checked', 'true')
     await expect(window.getByTestId('opt-rate').getByRole('button')).toHaveText(['0.75×', '1×', '1.25×'])
@@ -135,72 +179,376 @@ test.describe('默认状态和长相', () => {
     await expect(window.getByTestId('opt-rate-1.25')).toHaveAttribute('aria-pressed', 'false')
     await expect(player(window)).toHaveAttribute('data-rate', '1')
 
+    // 每一组下面那行灰字
+    await expect(pop).toContainText('这一句反复播，按 → 去下一句。')
+    await expect(pop).toContainText('关掉就连续播放，适合先整体听一遍。')
+    await expect(pop).toContainText('和视频上齿轮里的速度是同一个。')
+    expect(
+      await pop.evaluate((el) => [...el.children].map((c) => (c.textContent ?? '').replace(/\s+/g, ''))),
+    ).toEqual([
+      '单句循环',
+      '这一句反复播，按→去下一句。',
+      '每句播完停下',
+      '关掉就连续播放，适合先整体听一遍。',
+      '速度0.75×1×1.25×和视频上齿轮里的速度是同一个。',
+    ])
+
     // 读屏念得出每个控件叫什么：开关的名字来自旁边那个 label
-    await expect(options(window).getByRole('switch', { name: '单句循环' })).toBeVisible()
-    await expect(options(window).getByRole('switch', { name: '每句播完停下' })).toBeVisible()
-    await expect(options(window).getByRole('group', { name: '播放速度' })).toBeVisible()
+    await expect(pop.getByRole('switch', { name: '单句循环' })).toBeVisible()
+    await expect(pop.getByRole('switch', { name: '每句播完停下' })).toBeVisible()
+    await expect(pop.getByRole('group', { name: '播放速度' })).toBeVisible()
 
-    // 在跟读控制下面，一条 1px 细线隔开，左边和它对齐
-    const shadow = (await bar(window).boundingBox())!
-    const row = (await options(window).boundingBox())!
-    expect(row.y).toBeGreaterThanOrEqual(shadow.y + shadow.height)
-    expect(Math.round(row.x)).toBe(Math.round(shadow.x))
-    const line = await options(window).evaluate((el) => {
+    // 位置：贴着入口（隔 8px），右边对齐；宽 340～380；整个在窗口里。朝哪边开见「窗口大小」那一组
+    const entry = (await toggle(window).boundingBox())!
+    const box = (await pop.boundingBox())!
+    const vw = await window.evaluate(() => [globalThis.innerWidth, globalThis.innerHeight])
+    const gap =
+      (await pop.getAttribute('data-side')) === 'below'
+        ? box.y - (entry.y + entry.height)
+        : entry.y - (box.y + box.height)
+    expect(Math.round(gap)).toBe(8)
+    expect(Math.abs(box.x + box.width - (entry.x + entry.width))).toBeLessThanOrEqual(1)
+    expect(box.width).toBeGreaterThanOrEqual(340)
+    expect(box.width).toBeLessThanOrEqual(380)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(vw[1])
+
+    // 长相和「遮盖选项」浮层一致：墨色细边、18px 内边距、白底；组和组之间 1px 细线
+    const frame = await pop.evaluate((el) => {
       const cs = getComputedStyle(el)
-      return `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`
+      return `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor} / ${cs.paddingTop} ${cs.paddingLeft} / ${cs.backgroundColor}`
     })
-    expect(line).toBe('1px solid rgb(223, 223, 223)')
+    expect(frame).toBe('1px solid rgb(18, 18, 18) / 18px 18px / rgb(255, 255, 255)')
+    await openTranscriptInfo(window)
+    expect(
+      await window.getByTestId('transcript-info').evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor} / ${cs.paddingTop} ${cs.paddingLeft} / ${cs.backgroundColor}`
+      }),
+    ).toBe(frame)
+    await toggle(window).click()
+    const lines = await options(window).evaluate((el) =>
+      [...el.children].map((c) => {
+        const cs = getComputedStyle(c)
+        return cs.borderTopWidth === '0px' ? '' : `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`
+      }),
+    )
+    expect(lines).toEqual(['', '', '1px solid rgb(223, 223, 223)', '', '1px solid rgb(223, 223, 223)'])
 
-    // 小号开关 36×20，分段选择每项高 26，三项在同一行上
+    // 开关 36×20，标签在左、开关在右；分段选择每项高 30
     const sw = (await window.getByTestId('opt-loop').boundingBox())!
     expect([Math.round(sw.width), Math.round(sw.height)]).toEqual([36, 20])
+    const label = (await options(window).getByText('单句循环').boundingBox())!
+    expect(label.x).toBeLessThan(sw.x)
+    expect(Math.abs(label.y + label.height / 2 - (sw.y + sw.height / 2))).toBeLessThanOrEqual(2)
+    const inner = (await options(window).boundingBox())!
+    expect(Math.round(sw.x + sw.width)).toBe(Math.round(inner.x + inner.width - 19))
     const seg = (await window.getByTestId('opt-rate-1').boundingBox())!
-    expect(Math.round(seg.height)).toBe(26)
-    const mids = await options(window)
-      .locator('.ep-play-option')
-      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)))
-    expect(mids).toHaveLength(3)
-    expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(1)
-
-    // 还没碰过：库里一个键都没写
-    expect(saved(userDataDir)).toEqual({})
+    expect(Math.round(seg.height)).toBe(30)
   })
 
   test('点开关旁边的文字也能拨；拨了就落库', async ({ window, userDataDir }) => {
     await open(window)
+    await openPlayOptions(window)
 
     await options(window).getByText('单句循环').click()
     await expect(window.getByTestId('opt-loop')).toHaveAttribute('aria-checked', 'true')
-    // 圆点真的滑到右边去了（有 0.15 秒的过渡，等它到位）
+    // 方块真的滑到右边去了（有 0.15 秒的过渡，等它到位）
     await expect
       .poll(() =>
         window.getByTestId('opt-loop').evaluate((el) =>
-          Math.round(el.querySelector('.slide-switch-knob')!.getBoundingClientRect().left - el.getBoundingClientRect().left),
+          Math.round(el.querySelector('.slide-switch-knob')!.getBoundingClientRect().right - el.getBoundingClientRect().right),
         ),
       )
-      .toBe(19)
+      .toBe(-4)
 
     await options(window).getByText('每句播完停下').click()
     await expect(window.getByTestId('opt-pause')).toHaveAttribute('aria-checked', 'false')
+    // 拨完浮层还开着：一次可以调好几项
+    await expect(options(window)).toBeVisible()
 
     await expect.poll(() => saved(userDataDir)).toMatchObject({ loop: '1', pauseAtEnd: '0' })
   })
 })
 
-test.describe('单句循环 + 每句播完停下', () => {
-  test('句末照常停下；空格把这一句再播一遍，→ 才去下一句', async ({ window }) => {
+test.describe('打开和关闭', () => {
+  test('点外面、按 Esc、再点一次入口都能关；关掉后焦点回到入口', async ({ window }) => {
     await open(window)
+    const focused = () => window.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')
+
+    // 点外面（状态行的文字，不是按钮）
+    await openPlayOptions(window)
     await window.getByTestId('opt-loop').click()
+    await window.getByTestId('shadow-state').click()
+    await expect(options(window)).toHaveCount(0)
+    await expect(toggle(window)).toHaveAttribute('aria-expanded', 'false')
+    await expect.poll(focused).toBe('play-options-toggle')
+
+    // Esc（焦点先走进浮层里）
+    await openPlayOptions(window)
+    await window.getByTestId('opt-rate-1').click()
+    await window.keyboard.press('Escape')
+    await expect(options(window)).toHaveCount(0)
+    expect(await focused()).toBe('play-options-toggle')
+
+    // 再点一次入口
+    await openPlayOptions(window)
+    await toggle(window).click()
+    await expect(options(window)).toHaveCount(0)
+    await expect(toggle(window)).toHaveAttribute('aria-expanded', 'false')
+    expect(await focused()).toBe('play-options-toggle')
+  })
+
+  test('点外面的按钮：浮层关掉，那个按钮照常响应（不是"第一下只关浮层"）', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 0)
+    await openPlayOptions(window)
+
+    await window.getByTestId('shadow-repeat').click()
+    await expect(options(window)).toHaveCount(0)
+    await expect(playing(window)).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-index', '0')
+    // 焦点归刚点的那个按钮，不被入口抢回去
+    expect(await window.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('shadow-repeat')
+  })
+
+  test('Tab 在浮层里转得通，不会漏到后面的按钮上', async ({ window }) => {
+    await open(window)
+    await toggle(window).click()
+    await expect(options(window)).toBeVisible()
+
+    const focused = () => window.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')
+    const order: string[] = []
+    for (let i = 0; i < 6; i += 1) {
+      await window.keyboard.press('Tab')
+      order.push(await focused())
+    }
+    expect(order).toEqual(['opt-loop', 'opt-pause', 'opt-rate-0.75', 'opt-rate-1', 'opt-rate-1.25', 'opt-loop'])
+    await window.keyboard.press('Shift+Tab')
+    expect(await focused()).toBe('opt-rate-1.25')
+
+    // 用键盘走到开关上按 Space：拨的是开关，视频不动
+    await window.keyboard.press('Tab')
+    expect(await focused()).toBe('opt-loop')
+    await window.keyboard.press('Space')
+    await expect(window.getByTestId('opt-loop')).toHaveAttribute('aria-checked', 'true')
+    await expect(playing(window)).toHaveCount(0)
+
+    await window.keyboard.press('Escape')
+    await expect(options(window)).toHaveCount(0)
+    expect(await focused()).toBe('play-options-toggle')
+  })
+
+  /**
+   * 浮层开着时跟读的快捷键照常（和「遮盖选项」浮层同一个做法）：
+   * 鼠标点过浮层里的东西，焦点只是留在那儿，Space 要的还是「继续」。
+   */
+  test('浮层开着、鼠标点过里面的开关之后按 Space：仍是「继续」，开关不被再拨一次', async ({ window }) => {
+    await open(window)
+    await playToEndOf(window, 0)
+    await openPlayOptions(window)
+    await window.getByTestId('opt-loop').click()
+    await window.getByTestId('opt-loop').click()
+    await expect(window.getByTestId('opt-loop')).toHaveAttribute('aria-checked', 'false')
+
+    await window.keyboard.press('Space')
+    await expect(bar(window)).toHaveAttribute('data-index', '1')
+    await expect(playing(window)).toBeVisible()
+    await expect(window.getByTestId('opt-loop')).toHaveAttribute('aria-checked', 'false')
+  })
+
+  test('和「遮盖选项」同一时间只开一个', async ({ window }) => {
+    await open(window)
+
+    await openPlayOptions(window)
+    await window.getByTestId('mask-options').click()
+    await expect(window.getByTestId('transcript-info')).toBeVisible()
+    await expect(options(window)).toHaveCount(0)
+    await expect(toggle(window)).toHaveAttribute('aria-expanded', 'false')
+
+    await toggle(window).click()
+    await expect(options(window)).toBeVisible()
+    await expect(window.getByTestId('transcript-info')).toHaveCount(0)
+    await expect(window.getByTestId('mask-options')).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  test('查词卡片和浮层同时开着：一下 Esc 只关浮层，再一下才关卡片', async ({ window }) => {
+    await open(window)
+    await clickWord(window, 'graduated')
+    await expect(window.getByTestId('lookup-card')).toBeVisible()
+    await openPlayOptions(window)
+
+    await window.keyboard.press('Escape')
+    await expect(options(window)).toHaveCount(0)
+    await expect(window.getByTestId('lookup-card')).toBeVisible()
+
+    await window.keyboard.press('Escape')
+    await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+  })
+
+  test('点视频时收起；加载新视频时也收起', async ({ window }) => {
+    await open(window)
+
+    await openPlayOptions(window)
+    await window.getByTestId('fake-player-frame').click()
+    await expect(options(window)).toHaveCount(0)
+
+    await openPlayOptions(window)
+    await window.getByTestId('change-video').click()
+    await open(window)
+    await expect(toggle(window)).toBeVisible()
+    await expect(options(window)).toHaveCount(0)
+    await expect(toggle(window)).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+
+test.describe('窗口大小', () => {
+  const resize = async (app: ElectronApplication, w: Page, width: number, height: number) => {
+    await app.evaluate(({ BrowserWindow }, [cw, ch]) => {
+      BrowserWindow.getAllWindows()[0].setSize(cw, ch)
+    }, [width, height])
+    await expect.poll(() => w.evaluate(() => globalThis.innerWidth)).toBe(width)
+  }
+
+  /** 浮层的位置和尺寸，连同它有没有把左栏或整页撑出滚动条 */
+  const measure = (w: Page) =>
+    options(w).evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const t = document.querySelector('[data-testid="play-options-toggle"]')!.getBoundingClientRect()
+      const main = document.querySelector('[data-testid="play-main"]') as HTMLElement
+      const m = main.getBoundingClientRect()
+      return {
+        side: el.getAttribute('data-side'),
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        entryTop: t.top,
+        entryBottom: t.bottom,
+        mainTop: m.top,
+        vw: innerWidth,
+        vh: innerHeight,
+        scrolls: el.scrollHeight > el.clientHeight,
+        mainOverflow: main.scrollHeight - main.clientHeight,
+        docOverflow: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+      }
+    })
+
+  /**
+   * 设计稿画的是从入口下方弹出。但跟读控制贴着窗口底部、视频把多出来的高度全拿走，
+   * 入口下面装不下三组——这时朝上开（盖在视频右下角），而不是只露出一截让人去滚。
+   */
+  for (const [width, height] of [
+    [1440, 960],
+    [1100, 700],
+  ] as const) {
+    test(`${width}×${height}：下面装不下，朝上开；整个在窗口里，不用滚，也不撑出滚动条`, async ({ window, app }) => {
+      await resize(app, window, width, height)
+      await open(window)
+      await openPlayOptions(window)
+
+      const m = await measure(window)
+      expect(m.side).toBe('above')
+      expect(Math.round(m.entryTop - m.bottom)).toBe(8)
+      expect(m.left).toBeGreaterThanOrEqual(0)
+      expect(m.right).toBeLessThanOrEqual(m.vw)
+      // 不伸到左栏外面去（上面是顶栏）
+      expect(m.top).toBeGreaterThanOrEqual(m.mainTop)
+      expect(m.bottom).toBeLessThanOrEqual(m.vh)
+      expect(m.scrolls, '浮层里出现了滚动条').toBe(false)
+      expect(m.mainOverflow, '浮层把左栏撑出了滚动条').toBeLessThanOrEqual(0)
+      expect(m.docOverflow).toBeLessThanOrEqual(0)
+
+      // 盖在视频上也点得动：三组的控件都在可视区里
+      for (const id of ['opt-loop', 'opt-pause', 'opt-rate-1.25']) {
+        await expect(window.getByTestId(id)).toBeInViewport({ ratio: 1 })
+      }
+      await window.getByTestId('opt-rate-1.25').click()
+      await expect(player(window)).toHaveAttribute('data-rate', '1.25')
+      await expect(options(window)).toBeVisible()
+    })
+  }
+
+  test('入口下面装得下时朝下开（设计稿的画法）', async ({ window, app }) => {
+    await resize(app, window, 1440, 960)
+    await open(window)
+    // 真实布局里视频总是把高度占满。这里把它压矮，腾出入口下面的地方
+    await window.getByTestId('player-status').evaluate((el) => {
+      const s = (el as HTMLElement).style
+      s.flex = 'none'
+      s.aspectRatio = 'auto'
+      s.height = '200px'
+    })
+    await openPlayOptions(window)
+
+    const m = await measure(window)
+    expect(m.side).toBe('below')
+    expect(Math.round(m.top - m.entryBottom)).toBe(8)
+    expect(m.bottom).toBeLessThanOrEqual(m.vh)
+    expect(m.scrolls).toBe(false)
+    expect(m.mainOverflow).toBeLessThanOrEqual(0)
+  })
+
+  test('上下都装不下时：挑高的那一边，不伸出去，装不下的在浮层里滚', async ({ window, app }) => {
+    await resize(app, window, 1100, 700)
+    await open(window)
+    // 真实窗口有最小高度，到不了这一步。把左栏压矮来模拟：视频只剩最矮的 160px
+    await window.getByTestId('play-main').evaluate((el) => {
+      const s = (el as HTMLElement).style
+      s.flex = 'none'
+      s.height = '420px'
+    })
+    await openPlayOptions(window)
+
+    const m = await measure(window)
+    expect(m.scrolls, '这个高度下浮层本来就装得下，用例没验到东西').toBe(true)
+    expect(m.top).toBeGreaterThanOrEqual(m.mainTop)
+    expect(m.bottom).toBeLessThanOrEqual(m.vh)
+    // 最下面那一组（速度）滚得到、点得动
+    await options(window).evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await expect(window.getByTestId('opt-rate-1.25')).toBeInViewport({ ratio: 1 })
+    await window.getByTestId('opt-rate-1.25').click()
+    await expect(player(window)).toHaveAttribute('data-rate', '1.25')
+  })
+
+  /**
+   * 状态行装不下时会换行。进度和入口是一组，换下去也是整组靠右——
+   * 不能变成"入口单独掉到下一行的最左"。
+   */
+  test('状态行换行时：进度和入口仍然并排，贴着右缘', async ({ window, app }) => {
+    await resize(app, window, 1100, 700)
+    await open(window)
+    // 把状态行压窄到一定换行（真实窗口的最小宽度到不了这么窄，这里直接压容器）
+    await window.locator('.ep-shadow-status').evaluate((el) => {
+      ;(el as HTMLElement).style.width = '300px'
+    })
+
+    const state = (await window.getByTestId('shadow-state').boundingBox())!
+    const progress = (await window.getByTestId('shadow-progress').boundingBox())!
+    const entry = (await toggle(window).boundingBox())!
+    const row = (await window.locator('.ep-shadow-status').boundingBox())!
+    expect(entry.y, '这个宽度下状态行没有换行，用例没验到东西').toBeGreaterThan(state.y + state.height - 1)
+    expect(Math.abs(entry.y + entry.height / 2 - (progress.y + progress.height / 2))).toBeLessThanOrEqual(2)
+    expect(progress.x + progress.width).toBeLessThanOrEqual(entry.x)
+    expect(Math.round(entry.x + entry.width)).toBe(Math.round(row.x + row.width))
+  })
+})
+
+test.describe('单句循环 + 每句播完停下', () => {
+  test('句末照常停下；Space 把这一句再播一遍，→ 才去下一句', async ({ window }) => {
+    await open(window)
+    await setPlayOption(window, 'opt-loop')
 
     const first = await playToEndOf(window, 0)
     await expect(bar(window)).toHaveAttribute('data-phase', 'turn')
     await expect(window.getByTestId('shadow-hint')).toHaveText(
-      '想录下来和原声对比，按回车开始录音。不录也可以，读完按空格再听一遍，按 → 去下一句。',
+      '想录下来和原声对比，按 ↩ 开始录音。不录也可以，读完按 Space 再听一遍，按 → 去下一句。',
     )
     // 停在句末、轮到用户：「继续」仍然是该按的键
     await expect(window.getByTestId('shadow-continue')).toHaveAttribute('data-primary', 'true')
 
-    // 空格：还是第 1 句，从句首播
+    // Space：还是第 1 句，从句首播
     await window.keyboard.press('Space')
     await expect(bar(window)).toHaveAttribute('data-paused', 'false')
     await expect(bar(window)).toHaveAttribute('data-index', '0')
@@ -232,16 +580,16 @@ test.describe('单句循环 + 每句播完停下', () => {
 test.describe('每句播完停下关着：连续播放', () => {
   test('句末不停，句子一句一句往下走，「继续」不是主要按钮', async ({ window }) => {
     await open(window)
-    await window.getByTestId('opt-pause').click()
+    await setPlayOption(window, 'opt-pause')
 
     // 还没开始：提示不再说"播完会自动停下"
-    await expect(window.getByTestId('shadow-hint')).toHaveText('按空格开始。会连续播下去，不会停。')
+    await expect(window.getByTestId('shadow-hint')).toHaveText('按 Space 开始。会连续播下去，不会停。')
 
     await window.keyboard.press('Space')
     await expect(playing(window)).toBeVisible()
     await expect(window.getByTestId('shadow-sub')).toHaveText('连续播放中')
     await expect(window.getByTestId('shadow-hint')).toHaveText(
-      '连续播放，不会停。想跟读，打开下面的「每句播完停下」。',
+      '连续播放，不会停。想跟读，打开「播放选项」里的「每句播完停下」。',
     )
     await expect(window.getByTestId('shadow-continue')).toHaveAttribute('data-primary', 'false')
 
@@ -262,7 +610,7 @@ test.describe('每句播完停下关着：连续播放', () => {
 
   test('用户自己点了视频上的暂停，「继续」接着播，不跳句', async ({ window }) => {
     await open(window)
-    await window.getByTestId('opt-pause').click()
+    await setPlayOption(window, 'opt-pause')
     await window.keyboard.press('Space')
     await expect(playing(window)).toBeVisible()
 
@@ -278,7 +626,7 @@ test.describe('每句播完停下关着：连续播放', () => {
 
   test('最后一句播过去就是"已读到末尾"', async ({ window }) => {
     await open(window)
-    await window.getByTestId('opt-pause').click()
+    await setPlayOption(window, 'opt-pause')
 
     const count = await window.getByTestId('sentence').count()
     const last = await bounds(window, count - 1)
@@ -293,8 +641,8 @@ test.describe('每句播完停下关着：连续播放', () => {
 test.describe('单句循环开、每句播完停下关', () => {
   test('这一句播完立刻从句首重播，一圈接一圈；→ 去下一句，关掉循环就往下走', async ({ window }) => {
     await open(window)
-    await window.getByTestId('opt-loop').click()
-    await window.getByTestId('opt-pause').click()
+    await setPlayOption(window, 'opt-loop')
+    await setPlayOption(window, 'opt-pause')
 
     await window.keyboard.press('Space')
     await expect(playing(window)).toBeVisible()
@@ -327,7 +675,7 @@ test.describe('单句循环开、每句播完停下关', () => {
     await expect(bar(window)).toHaveAttribute('data-index', '1')
 
     // 关掉循环：这一句播完就去第 3 句
-    await window.getByTestId('opt-loop').click()
+    await setPlayOption(window, 'opt-loop')
     await expect(window.getByTestId('shadow-sub')).toHaveText('连续播放中')
     await seekTo(window, second.end - 400)
     await expect(bar(window)).toHaveAttribute('data-index', '2', { timeout: 8000 })
@@ -336,8 +684,8 @@ test.describe('单句循环开、每句播完停下关', () => {
 
   test('最后一句也一样循环，不会掉进"已读到末尾"', async ({ window }) => {
     await open(window)
-    await window.getByTestId('opt-loop').click()
-    await window.getByTestId('opt-pause').click()
+    await setPlayOption(window, 'opt-loop')
+    await setPlayOption(window, 'opt-pause')
 
     const count = await window.getByTestId('sentence').count()
     const last = await bounds(window, count - 1)
@@ -368,8 +716,8 @@ test.describe('很短的一句也循环得住', () => {
    */
   test('2× 下 400ms 的一句：一直在这一句附近打转，不会播到后面几句去', async ({ window }) => {
     await open(window)
-    await window.getByTestId('opt-loop').click()
-    await window.getByTestId('opt-pause').click()
+    await setPlayOption(window, 'opt-loop')
+    await setPlayOption(window, 'opt-pause')
     await nativeRate(window, 2)
     await expect(player(window)).toHaveAttribute('data-rate', '2')
 
@@ -407,7 +755,7 @@ test.describe('「原声接我的」不受循环影响', () => {
   test('循环开着回听：原声播到句末接上录音，不重播、不换句', async ({ window }) => {
     await open(window)
     await installFakeMic(window)
-    await window.getByTestId('opt-loop').click()
+    await setPlayOption(window, 'opt-loop')
 
     await playToEndOf(window, 0)
     // 录一句（假麦克风：一段合成的音），这样才有东西可回听
@@ -417,7 +765,7 @@ test.describe('「原声接我的」不受循环影响', () => {
     await window.keyboard.press('Enter')
     await expect(bar(window)).toHaveAttribute('data-phase', 'done')
     await expect(window.getByTestId('shadow-hint')).toHaveText(
-      '按空格再听一遍，按 → 去下一句。不满意按回车重录。',
+      '按 Space 再听一遍，按 → 去下一句。不满意按 ↩ 重录。',
     )
 
     await window.getByTestId('record-compare').click()
@@ -432,10 +780,11 @@ test.describe('「原声接我的」不受循环影响', () => {
 test.describe('速度', () => {
   test('切到 1.25× / 0.75×：播放器的倍速跟着变，时间真的走得快 / 慢', async ({ window }) => {
     await open(window)
-    await window.getByTestId('opt-pause').click()
+    await setPlayOption(window, 'opt-pause')
     await window.keyboard.press('Space')
     await expect(playing(window)).toBeVisible()
 
+    await openPlayOptions(window)
     await window.getByTestId('opt-rate-1.25').click()
     await expect(window.getByTestId('opt-rate-1.25')).toHaveAttribute('aria-pressed', 'true')
     await expect(window.getByTestId('opt-rate-1')).toHaveAttribute('aria-pressed', 'false')
@@ -453,6 +802,7 @@ test.describe('速度', () => {
 
   test('原生齿轮里改速度，这里跟着变；选了三档之外的值时一项都不选中', async ({ window, userDataDir }) => {
     await open(window)
+    await openPlayOptions(window)
     await window.getByTestId('opt-rate-1.25').click()
     await expect.poll(() => saved(userDataDir).rate).toBe('1.25')
 
@@ -472,9 +822,9 @@ test.describe('速度', () => {
     userDataDir,
   }) => {
     await open(window)
-    await window.getByTestId('opt-loop').click()
-    await window.getByTestId('opt-pause').click()
-    await window.getByTestId('opt-rate-1.25').click()
+    await setPlayOption(window, 'opt-loop')
+    await setPlayOption(window, 'opt-pause')
+    await setPlayOption(window, 'opt-rate-1.25')
     await expect
       .poll(() => saved(userDataDir))
       .toEqual({ loop: '1', pauseAtEnd: '0', rate: '1.25' })
@@ -485,10 +835,12 @@ test.describe('速度', () => {
       await w.waitForLoadState('domcontentloaded')
       await open(w)
 
+      await openPlayOptions(w)
       await expect(w.getByTestId('opt-loop')).toHaveAttribute('aria-checked', 'true')
       await expect(w.getByTestId('opt-pause')).toHaveAttribute('aria-checked', 'false')
       await expect(w.getByTestId('opt-rate-1.25')).toHaveAttribute('aria-pressed', 'true')
       await expect(player(w)).toHaveAttribute('data-rate', '1.25')
+      await closePlayOptions(w)
 
       // 不只是界面记得：真的按存下来的玩法在播（循环、不停）
       await w.keyboard.press('Space')
@@ -509,17 +861,19 @@ test.describe('速度', () => {
 test.describe('首次上手引导期间', () => {
   test.use({ onboarded: false })
 
-  test('这一行不显示；跳过引导之后出现', async ({ window }) => {
+  test('入口不显示；跳过引导之后出现', async ({ window }) => {
     await window.getByTestId('onboarding-next').click()
     await window.getByTestId('onboarding-mic-later').click()
     await expect(window.getByTestId('guide-banner')).toHaveAttribute('data-step', 'listen')
     await expect(bar(window)).toBeVisible()
 
+    await expect(toggle(window)).toHaveCount(0)
     await expect(options(window)).toHaveCount(0)
-    await expect(window.getByTestId('shadow-note')).toHaveCount(0)
+    // 进度还在，仍然贴着右缘
+    await expect(window.getByTestId('shadow-progress')).toBeVisible()
 
     await window.getByTestId('guide-skip').click()
     await expect(window.getByTestId('guide-banner')).toHaveCount(0)
-    await expect(options(window)).toBeVisible()
+    await expect(toggle(window)).toBeVisible()
   })
 })

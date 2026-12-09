@@ -353,12 +353,12 @@ test.describe('设置页 · 录音最多占用', () => {
 
     const desc = window.getByTestId('record-settings').locator('.setting-desc')
     expect((await desc.textContent())?.replace(/\s+/g, ' ').trim()).toBe(
-      '录音由你在跟读时按回车开始和结束。已用 0 MB，满了会提醒你清理。',
+      '录音由你在跟读时按 ↩ 开始和结束。已用 0 MB，满了会提醒你清理。',
     )
     await expect(window.getByTestId('record-privacy')).toHaveCount(0)
     // "怎么删"由同一行里的按钮回答
     await expect(window.getByTestId('record-settings').getByTestId('record-clear')).toHaveText('清理全部录音')
-    await expect(window.getByTestId('record-settings')).toContainText('按回车开始和结束')
+    await expect(window.getByTestId('record-settings')).toContainText('按 ↩ 开始和结束')
   })
 
   test('档位存得住：关掉再打开设置页还是刚选的那一档', async ({ window }) => {
@@ -477,7 +477,7 @@ test.describe('手动录音', () => {
     }
   }
 
-  test('没在录时什么录音标记都不显示；按钮是「开始录音 回车」，不碰麦克风', async ({ window }) => {
+  test('没在录时什么录音标记都不显示；按钮是「开始录音 ↩」，不碰麦克风', async ({ window }) => {
     await yourTurn(window)
 
     await expect(window.getByTestId('record-live')).toHaveCount(0)
@@ -486,9 +486,9 @@ test.describe('手动录音', () => {
     await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
 
     await expect(toggle(window)).toBeEnabled()
-    expect((await toggle(window).textContent())?.replace(/\s+/g, ' ').trim()).toBe('开始录音 回车')
+    expect((await toggle(window).textContent())?.replace(/\s+/g, ' ').trim()).toBe('开始录音 ↩')
     await expect(window.getByTestId('shadow-hint')).toHaveText(
-      '想录下来和原声对比，按回车开始录音。不录也可以，读完按空格继续。',
+      '想录下来和原声对比，按 ↩ 开始录音。不录也可以，读完按 Space 继续。',
     )
     // 录音键排在「重复本句」和「继续」之间
     expect(
@@ -554,7 +554,7 @@ test.describe('手动录音', () => {
 
     // 按钮
     const btn = toggle(window)
-    expect((await btn.textContent())?.replace(/\s+/g, ' ').trim()).toBe('结束录音 回车')
+    expect((await btn.textContent())?.replace(/\s+/g, ' ').trim()).toBe('结束录音 ↩')
     expect(
       await btn.evaluate((el) => {
         const cs = getComputedStyle(el)
@@ -562,9 +562,9 @@ test.describe('手动录音', () => {
       }),
     ).toBe('rgb(179, 38, 30) rgb(179, 38, 30)')
 
-    await expect(window.getByTestId('shadow-sub')).toHaveText('读完按回车结束')
+    await expect(window.getByTestId('shadow-sub')).toHaveText('读完按 ↩ 结束')
     await expect(window.getByTestId('shadow-hint')).toHaveText(
-      '麦克风开着。读完按回车结束录音，不会自动停。',
+      '麦克风开着。读完按 ↩ 结束录音，不会自动停。',
     )
     // 录的时候没有回听那一行
     await expect(window.getByTestId('record-review-row')).toHaveCount(0)
@@ -655,13 +655,13 @@ test.describe('手动录音', () => {
     expect(await done.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(39, 119, 63)')
     await expect(done.locator('svg')).toBeVisible()
 
-    expect((await toggle(window).textContent())?.replace(/\s+/g, ' ').trim()).toBe('重录 回车')
+    expect((await toggle(window).textContent())?.replace(/\s+/g, ' ').trim()).toBe('重录 ↩')
     await expect(window.getByTestId('record-review-row')).toBeVisible()
     await expect(window.getByTestId('record-listen')).toBeVisible()
     await expect(window.getByTestId('record-compare')).toBeVisible()
     await expect(window.getByTestId('shadow-sub')).toHaveText('听一下读得怎么样')
     await expect(window.getByTestId('shadow-hint')).toHaveText(
-      '满意就按空格继续下一句，不满意按回车重录。',
+      '满意就按 Space 继续下一句，不满意按 ↩ 重录。',
     )
     // 还停在这一句上，没有自己往下走
     await expect(bar(window)).toHaveAttribute('data-index', '1')
@@ -942,10 +942,22 @@ test.describe('回听', () => {
     await expect(playing(window)).toHaveCount(0)
   })
 
-  test('「原声接我的」（C 键）：先回到句首播原声，到句末自动接上录音', async ({ window }) => {
+  test('「原声接我的」按钮上标的是 O；C 是不显示的备用键，按了仍然有效', async ({ window }) => {
+    await pausedWithRecording(window, 0)
+    expect((await window.getByTestId('record-compare').textContent())?.replace(/\s+/g, ' ').trim()).toBe(
+      '原声接我的 O',
+    )
+    expect((await window.getByTestId('record-listen').textContent())?.replace(/\s+/g, ' ').trim()).toBe('听我的 L')
+
+    await window.keyboard.press('c')
+    await expect(bar(window)).toHaveAttribute('data-review', 'compare:original')
+    await expect(playing(window)).toBeVisible()
+  })
+
+  test('「原声接我的」（O 键）：先回到句首播原声，到句末自动接上录音', async ({ window }) => {
     const { startMs } = await pausedWithRecording(window, 0)
     await watchAudio(window)
-    await window.keyboard.press('c')
+    await window.keyboard.press('o')
 
     // 原声这一半：播放器回到句首并且在播。
     // 位置要 poll——seek 是发出去了，但 data-current-ms 要等下一次 200ms 轮询才回写
@@ -1000,7 +1012,7 @@ test.describe('回听', () => {
 
     test('「重复本句」：录音停下，原声从句首播起', async ({ window }) => {
       await listening(window)
-      await window.keyboard.press('r')
+      await window.keyboard.press('ArrowDown')
 
       await expect.poll(async () => (await audioState(window))?.paused).toBe(true)
       await expect(bar(window)).toHaveAttribute('data-review', '')
@@ -1043,10 +1055,10 @@ test.describe('回听', () => {
     })
   })
 
-  /** 播放原声期间 L / C 不起作用：两个声音会叠在一起 */
+  /** 播放原声期间 L / O 不起作用：两个声音会叠在一起 */
   test('播放原声期间按 L 不会放录音', async ({ window }) => {
     await pausedWithRecording(window, 0)
-    await window.keyboard.press('r')
+    await window.keyboard.press('ArrowDown')
     await expect(playing(window)).toBeVisible()
 
     await window.keyboard.press('l')
@@ -1585,7 +1597,7 @@ test.describe('文案截图', () => {
     await window.getByTestId('settings-open').click()
     const group = window.getByTestId('record-settings')
     await expect(group).toBeVisible()
-    await expect(group).toContainText('录音由你在跟读时按回车开始和结束')
+    await expect(group).toContainText('录音由你在跟读时按 ↩ 开始和结束')
     await expect(window.getByTestId('record-usage')).toHaveText('105 MB')
     await expect(group).toHaveAttribute('data-count', '21')
     await expect(window.getByTestId('record-full-hint')).toContainText('新录音不会再保存')

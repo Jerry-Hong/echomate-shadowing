@@ -671,6 +671,35 @@ export async function closeTranscriptInfo(page: Page): Promise<void> {
 }
 
 /**
+ * 打开「播放选项」浮层（跟读控制状态行最右边的入口）。单句循环、每句播完停下、速度都在里面。
+ * 已经开着就什么都不做。
+ */
+export async function openPlayOptions(page: Page): Promise<void> {
+  const pop = page.getByTestId('play-options')
+  if (await pop.isVisible()) return
+  await page.getByTestId('play-options-toggle').click()
+  await pop.waitFor()
+}
+
+/** 收起「播放选项」浮层 */
+export async function closePlayOptions(page: Page): Promise<void> {
+  const pop = page.getByTestId('play-options')
+  if (!(await pop.isVisible())) return
+  await page.keyboard.press('Escape')
+  await pop.waitFor({ state: 'detached' })
+}
+
+/**
+ * 在「播放选项」里点一项（`opt-loop` / `opt-pause` / `opt-rate-1.25` …），点完把浮层收起。
+ * 浮层开着会盖住跟读按钮的一角，用例接下来多半要点那些按钮。
+ */
+export async function setPlayOption(page: Page, testId: string): Promise<void> {
+  await openPlayOptions(page)
+  await page.getByTestId(testId).click()
+  await closePlayOptions(page)
+}
+
+/**
  * 断言这一次加载走的是本地缓存。
  *
  * 标记挂在字幕栏的 `data-cached` 上，界面不显示（设计稿 PopMask 的字幕信息里没有这一行），

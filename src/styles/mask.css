@@ -109,8 +109,3 @@
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-
-/* 触发器：开着的时候加粗，看得出浮层是它打开的（设计稿里这一颗是 700） */
-.ep-head-links .ep-link[data-testid='mask-options'][data-open='true'] {
-  font-weight: 700;
-}

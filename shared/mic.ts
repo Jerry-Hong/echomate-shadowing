@@ -29,11 +29,11 @@ const COPY: Record<MicFailureKind, MicFailureCopy> = {
   },
   device: {
     title: '没找到可用的麦克风，这一句没法录',
-    body: '接上麦克风后再按回车。跟读不受影响。',
+    body: '接上麦克风后再按 ↩。跟读不受影响。',
   },
   init: {
     title: '麦克风没能启动，这一句没法录',
-    body: '再按一次回车试试。跟读不受影响。',
+    body: '再按一次 ↩ 试试。跟读不受影响。',
   },
 }
 
