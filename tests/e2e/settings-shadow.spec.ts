@@ -1,37 +1,37 @@
 import { DEFAULT_SHADOW_CONFIG, SEG_RULE_VERSION, SHADOW_LIMITS } from '@shared/shadow-config'
-import { expect, loadVideo, positionMs, readDb, shoot, test } from './fixtures'
+import type { Page } from '@playwright/test'
+import { expect, loadVideo, positionMs, readDb, seekTo, selectText, shoot, test } from './fixtures'
 
 /**
- * 设置页（v2.2：独立页面，三组）和其中「长句从哪里切开」那一行。
+ * 设置浮层（盖在当前页面上的模态面板，三组）和其中「长句从哪里切开」那一行。
  *
  * 断句只剩 **断句停顿（pauseMs）** 一个旋钮——它是 **R3 的门槛**：
  * 多大的静音才算得上一个停顿。界面上叫「长句从哪里切开」。
  *
  * 各行自己的业务（AI 服务的 key、关于我、AI 解词记录、录音占用、复习节奏、每日目标）
- * 在各自的 spec 里；这里验的是页面本身的结构，以及断句这一行。
+ * 在各自的 spec 里；这里验的是浮层本身（开关、焦点、滚动、结构），以及断句这一行。
  */
 
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 
-async function open(page: import('@playwright/test').Page) {
+async function open(page: Page) {
   await loadVideo(page, URL)
   await page.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
 }
 
 /**
- * 在设置页点「重新断句」，再回跟读页等字幕重新就绪。
- * 设置是独立页面，跟读页那时是隐藏的——字幕要回去才看得见。
+ * 在设置里点「重新断句」，关掉浮层，等字幕重新就绪。
  */
-async function applyAndReturn(page: import('@playwright/test').Page) {
+async function applyAndReturn(page: Page) {
   await page.getByTestId('shadow-apply').click()
   await page.getByTestId('settings-close').click()
   await page.locator('[data-testid="transcript"][data-status="ready"]').waitFor()
 }
 
-const unitCount = (page: import('@playwright/test').Page) => page.getByTestId('sentence').count()
+const unitCount = (page: Page) => page.getByTestId('sentence').count()
 
 test.describe('长句从哪里切开（断句停顿）', () => {
-  test('默认值来自 shared，而且设置页一打开不会往库里写东西', async ({ window, userDataDir }) => {
+  test('默认值来自 shared，而且设置一打开不会往库里写东西', async ({ window, userDataDir }) => {
     await window.getByTestId('settings-open').click()
     const panel = window.getByTestId('shadow-settings')
     await expect(panel).toBeVisible()
@@ -75,7 +75,7 @@ test.describe('长句从哪里切开（断句停顿）', () => {
     await expect(slider).toHaveAttribute('max', String(SHADOW_LIMITS.pauseMs.max))
   })
 
-  test('关掉设置页再打开，读回的是存过的值而不是默认值', async ({ window }) => {
+  test('关掉设置再打开，读回的是存过的值而不是默认值', async ({ window }) => {
     await window.getByTestId('settings-open').click()
     await window.getByTestId('shadow-pauseMs').fill('1200')
     await window.getByTestId('settings-close').click()
@@ -162,85 +162,246 @@ test.describe('长句从哪里切开（断句停顿）', () => {
 })
 
 // ---------------------------------------------------------------------------
-// 页面本身（v2.2，对照 Settings.dc.html）
+// 浮层本身（对照 Settings.dc.html）
 // ---------------------------------------------------------------------------
 
-test.describe('设置页是独立页面', () => {
+test.describe('设置是盖在当前页面上的浮层', () => {
+  const panel = (page: Page) => page.getByTestId('settings-panel')
+  /** 点遮罩：面板外面、窗口的左上角。那里底下是顶栏，正好连"遮罩盖住顶栏"一起验了 */
+  const clickBackdrop = (page: Page) => page.getByTestId('settings-backdrop').click({ position: { x: 6, y: 6 } })
+
   /**
-   * 原来设置是叠在播放页上方的面板，把播放页往下推。现在整页显示。
-   * ⚠️ 但跟读页**必须保持挂载**：条件渲染会走 unmount → 播放器被销毁，
+   * ⚠️ 底下那一页**必须保持挂载**：条件渲染会走 unmount → 播放器被销毁，
    * "去设置里看一眼再回来"等于从头开始。
+   * 证据是播放位置：播放器被重建的话位置会回到 0。
    */
-  test('进设置时跟读页隐藏但不卸载：播放器还在，回来接着播', async ({ window }) => {
+  test('打开设置不动底下的跟读页：播放器没有被重建，字幕还看得见', async ({ window }) => {
     await open(window)
-    await window.getByTestId('shadow-continue').click()
-    await expect(window.locator('[data-testid="player-status"][data-status="playing"]')).toBeVisible()
-    await expect.poll(() => positionMs(window)).toBeGreaterThan(500)
+    const at = await seekTo(window, 42_000)
+    expect(at).toBeGreaterThan(30_000)
 
     await window.getByTestId('settings-open').click()
-    await expect(window.getByTestId('settings-panel')).toBeVisible()
+    await expect(panel(window)).toBeVisible()
     await expect(window.getByTestId('settings-open')).toHaveAttribute('data-open', 'true')
 
-    // 整页只有设置：跟读页的东西一样都看不见
-    await expect(window.getByTestId('url-input')).toBeHidden()
-    await expect(window.getByTestId('transcript')).toBeHidden()
-    // …但它还在 DOM 里，播放器没有被销毁，位置还在往前走
-    await expect(window.getByTestId('transcript')).toHaveCount(1)
-    await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
-    const during = await positionMs(window)
-    await expect.poll(() => positionMs(window)).toBeGreaterThan(during)
-
-    await window.getByTestId('settings-close').click()
-    await expect(window.getByTestId('settings-panel')).toHaveCount(0)
+    // 盖在上面，不是换页：跟读页的东西还在原地（透过遮罩看得见）
     await expect(window.getByTestId('transcript')).toBeVisible()
-    await expect(window.locator('[data-testid="player-status"][data-status="playing"]')).toBeVisible()
-    expect(await positionMs(window), '从设置回来之后播放位置被重置了').toBeGreaterThan(during)
-  })
-
-  test('「返回跟读」、导航、报头都能离开设置页', async ({ window }) => {
-    const panel = window.getByTestId('settings-panel')
-
-    // ① 「返回跟读」：文字链接样式的按钮，在页面最上面
-    await window.getByTestId('settings-open').click()
-    await expect(window.getByTestId('settings-close')).toHaveText('返回跟读')
-    await window.getByTestId('settings-close').click()
-    await expect(panel).toHaveCount(0)
-    await expect(window.getByTestId('tabs')).toHaveAttribute('data-active', 'play')
-
-    // ② 从生词本进设置，「返回跟读」回的是跟读页（不是来的那一页）
-    await window.getByTestId('tab-vocab').click()
-    await window.getByTestId('settings-open').click()
-    await expect(panel).toBeVisible()
-    await expect(window.getByTestId('vocab-page')).toHaveCount(0)
-    // 在设置页时导航里没有哪一页是"当前页"
-    for (const id of ['tab-play', 'tab-vocab', 'tab-review'])
-      await expect(window.getByTestId(id)).toHaveAttribute('data-active', 'false')
-    await window.getByTestId('settings-close').click()
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
     await expect(window.getByTestId('tab-play')).toHaveAttribute('data-active', 'true')
-    await expect(window.getByTestId('url-input')).toBeVisible()
+    expect(await positionMs(window), '打开设置时播放位置被重置了').toBeGreaterThan(30_000)
 
-    // ③ 点导航直接去那一页
-    await window.getByTestId('settings-open').click()
-    await window.getByTestId('tab-vocab').click()
-    await expect(panel).toHaveCount(0)
-    await expect(window.getByTestId('vocab-page')).toBeVisible()
-
-    // ④ 点报头回跟读页
-    await window.getByTestId('settings-open').click()
-    await window.getByTestId('app-brand').click()
-    await expect(panel).toHaveCount(0)
-    await expect(window.getByTestId('url-input')).toBeVisible()
-
-    // ⑤ 已经在设置页时再点「设置」：还在设置页（它是链接，不是开关）
-    await window.getByTestId('settings-open').click()
-    await window.getByTestId('settings-open').click()
-    await expect(panel).toBeVisible()
+    await window.getByTestId('settings-close').click()
+    await expect(panel(window)).toHaveCount(0)
+    await expect(window.getByTestId('settings-open')).toHaveAttribute('data-open', 'false')
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-status', 'ready')
+    expect(await positionMs(window), '从设置回来之后播放位置被重置了').toBeGreaterThan(30_000)
   })
 
-  test('大标题 + 三组，每组的行和设计稿一致', async ({ window }) => {
+  test('面板是模态对话框：标题、提示、关闭按钮，没有「返回跟读」', async ({ window }) => {
     await window.getByTestId('settings-open').click()
-    const page = window.getByTestId('settings-panel')
-    await expect(page.locator('h1')).toHaveText('设置')
+    const dialog = window.getByRole('dialog', { name: '设置' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveAttribute('aria-modal', 'true')
+    await expect(dialog.locator('h1')).toHaveText('设置')
+    await expect(window.getByTestId('settings-hint')).toHaveText('按 Esc 或点外面也能关闭')
+
+    const x = window.getByTestId('settings-close')
+    await expect(x).toHaveAttribute('aria-label', '关闭设置')
+    expect(await x.evaluate((el) => el.tagName)).toBe('BUTTON')
+    const box = (await x.boundingBox())!
+    expect([Math.round(box.width), Math.round(box.height)]).toEqual([36, 36])
+    await expect(dialog).not.toContainText('返回跟读')
+  })
+
+  /** 量的是实际的框，不是类名：遮罩要盖住整个窗口（包括顶栏），面板最宽 840、水平居中、1px 墨线 */
+  test('遮罩盖住整个窗口，面板居中、最宽 840px、1px 墨色边框', async ({ window, app }) => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 900))
+    await expect.poll(() => window.evaluate(() => globalThis.window.innerWidth)).toBe(1440)
+    await window.getByTestId('settings-open').click()
+
+    const geo = await window.evaluate(() => {
+      const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!
+      const mask = q('settings-backdrop')
+      const dialog = q('settings-panel')
+      const m = mask.getBoundingClientRect()
+      const d = dialog.getBoundingClientRect()
+      const ms = getComputedStyle(mask)
+      const ds = getComputedStyle(dialog)
+      // 顶栏正中那一点上最上面的元素是谁：是遮罩（或面板）才算盖住了
+      const top = q('app-brand').getBoundingClientRect()
+      const hit = document.elementFromPoint(top.left + 2, top.top + 2)
+      return {
+        mask: [m.left, m.top, m.width, m.height],
+        vw: globalThis.window.innerWidth,
+        vh: globalThis.window.innerHeight,
+        maskBg: ms.backgroundColor,
+        maskRegion: ms.getPropertyValue('-webkit-app-region'),
+        width: d.width,
+        gapLeft: d.left,
+        gapRight: globalThis.window.innerWidth - d.right,
+        top: d.top,
+        border: `${ds.borderTopWidth} ${ds.borderTopStyle} ${ds.borderTopColor}`,
+        bg: ds.backgroundColor,
+        coversTopbar: mask.contains(hit),
+      }
+    })
+    expect(geo.mask).toEqual([0, 0, geo.vw, geo.vh])
+    expect(geo.maskBg).toBe('rgba(18, 18, 18, 0.45)')
+    // 顶栏是拖动窗口的区域；遮罩不关掉它的话，点顶栏那一条的遮罩到不了网页
+    expect(geo.maskRegion).toBe('no-drag')
+    expect(geo.coversTopbar, '顶栏没有被遮罩盖住').toBe(true)
+    expect(geo.width).toBe(840)
+    expect(Math.abs(geo.gapLeft - geo.gapRight), '面板没有水平居中').toBeLessThanOrEqual(1)
+    expect(geo.top).toBe(32)
+    expect(geo.border).toBe('1px solid rgb(18, 18, 18)')
+    expect(geo.bg).toBe('rgb(255, 255, 255)')
+  })
+
+  test('三种关法：关闭按钮、Esc、点遮罩；点面板里面不会关', async ({ window }) => {
+    const openIt = async () => {
+      await window.getByTestId('settings-open').click()
+      await expect(panel(window)).toBeVisible()
+    }
+
+    await openIt()
+    await window.getByTestId('settings-close').click()
+    await expect(panel(window)).toHaveCount(0)
+
+    await openIt()
+    await window.keyboard.press('Escape')
+    await expect(panel(window)).toHaveCount(0)
+
+    await openIt()
+    // 点面板里不是控件的地方（标题）：还开着
+    await panel(window).locator('h1').click()
+    await expect(panel(window)).toBeVisible()
+    await clickBackdrop(window)
+    await expect(panel(window)).toHaveCount(0)
+  })
+
+  /** 在输入框里按 Esc 也关：浮层的 Esc 不该因为焦点在哪而失灵 */
+  test('焦点在输入框里时 Esc 一样能关', async ({ window }) => {
+    await window.getByTestId('settings-open').click()
+    await window.getByTestId('api-key-input').click()
+    await expect(window.getByTestId('api-key-input')).toBeFocused()
+    await window.keyboard.press('Escape')
+    await expect(panel(window)).toHaveCount(0)
+  })
+
+  for (const tab of ['vocab', 'review'] as const) {
+    test(`从「${tab === 'vocab' ? '生词本' : '复习'}」打开，三种关法关掉后都还在那一页`, async ({ window }) => {
+      const page = window.getByTestId(`${tab}-page`)
+      await window.getByTestId(`tab-${tab}`).click()
+      await expect(page).toBeVisible()
+      /*
+        给这一页的根节点打个记号：页面要是在设置开关的过程中被卸载又重新挂载过，
+        新的节点上不会有它——"还在原页面"不能只看导航上哪个字是粗的。
+      */
+      await page.evaluate((el) => el.setAttribute('data-e2e-mark', 'same-node'))
+
+      const closers = [
+        () => window.getByTestId('settings-close').click(),
+        () => window.keyboard.press('Escape'),
+        () => clickBackdrop(window),
+      ]
+      for (const closeIt of closers) {
+        await window.getByTestId('settings-open').click()
+        await expect(panel(window)).toBeVisible()
+        // 开着的时候底下那一页还在，导航上它仍是当前页
+        await expect(page).toBeVisible()
+        await expect(window.getByTestId(`tab-${tab}`)).toHaveAttribute('data-active', 'true')
+
+        await closeIt()
+        await expect(panel(window)).toHaveCount(0)
+        await expect(window.getByTestId('tabs')).toHaveAttribute('data-active', tab)
+        await expect(page).toBeVisible()
+        await expect(page, '这一页在设置开关的过程中被重新挂载了').toHaveAttribute('data-e2e-mark', 'same-node')
+      }
+    })
+  }
+
+  test('焦点：打开时进面板，三种关法关掉后都回到「设置」按钮', async ({ window }) => {
+    const opener = window.getByTestId('settings-open')
+    const closers = [
+      () => window.getByTestId('settings-close').click(),
+      () => window.keyboard.press('Escape'),
+      () => clickBackdrop(window),
+    ]
+    for (const closeIt of closers) {
+      await opener.click()
+      await expect(panel(window)).toBeFocused()
+      await closeIt()
+      await expect(panel(window)).toHaveCount(0)
+      await expect(opener).toBeFocused()
+    }
+
+    // 纯键盘走一遍：回车打开，Esc 关，焦点回来，再按回车又能打开
+    await window.keyboard.press('Enter')
+    await expect(panel(window)).toBeFocused()
+    await window.keyboard.press('Escape')
+    await expect(opener).toBeFocused()
+  })
+
+  test('Tab 圈在面板里：两个方向都绕回来，走不到被盖住的页面上', async ({ window }) => {
+    await window.getByTestId('settings-open').click()
+    await expect(panel(window)).toBeFocused()
+    const inPanel = () =>
+      window.evaluate(() =>
+        Boolean(document.activeElement?.closest('[data-testid="settings-panel"]')),
+      )
+    const activeId = () => window.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null)
+
+    // 第一下 Tab 落在面板里的第一个控件：关闭按钮
+    await window.keyboard.press('Tab')
+    expect(await activeId()).toBe('settings-close')
+    // 从第一个往回走，绕到最后一个：最底下那个开关
+    await window.keyboard.press('Shift+Tab')
+    expect(await activeId()).toBe('study-beep')
+    // 从最后一个往前走，绕回第一个
+    await window.keyboard.press('Tab')
+    expect(await activeId()).toBe('settings-close')
+
+    // 一路 Tab 走满一圈多：没有一步落在面板外面
+    const seen = new Set<string | null>()
+    for (let i = 0; i < 40; i++) {
+      await window.keyboard.press('Tab')
+      expect(await inPanel(), `第 ${i + 1} 下 Tab 走出了面板`).toBe(true)
+      seen.add(await activeId())
+    }
+    expect(seen.has('study-beep') && seen.has('settings-close'), '一圈没有走完').toBe(true)
+
+    // 刚打开就按 Shift+Tab（焦点还在面板本身上）：落到最后一个，不是跑到页面上去
+    await window.keyboard.press('Escape')
+    await window.getByTestId('settings-open').click()
+    await window.keyboard.press('Shift+Tab')
+    expect(await activeId()).toBe('study-beep')
+  })
+
+  /**
+   * 跟读页在 window 上听空格（播放 / 暂停）。浮层开着时空格是给浮层里的按钮用的：
+   * 既不能让底下的视频动，也不能被那边 preventDefault 掉、害得按钮按不下去。
+   */
+  test('浮层开着时空格归浮层里的按钮，底下的视频不跟着播', async ({ window }) => {
+    await open(window)
+    await expect(window.getByTestId('player-status')).not.toHaveAttribute('data-status', 'playing')
+
+    await window.getByTestId('settings-open').click()
+    const sw = window.getByTestId('study-beep')
+    await sw.focus()
+    await window.keyboard.press('Space')
+    await expect(sw, '空格没有按下浮层里的开关').toHaveAttribute('aria-checked', 'true')
+    await expect(window.getByTestId('player-status')).not.toHaveAttribute('data-status', 'playing')
+
+    // 关掉之后空格还给跟读页
+    await window.keyboard.press('Escape')
+    await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await window.keyboard.press('Space')
+    await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
+  })
+
+  test('三组，每组的行和设计稿一致', async ({ window }) => {
+    await window.getByTestId('settings-open').click()
+    const page = panel(window)
 
     const sections = await page.locator('.settings-section').evaluateAll((els) =>
       els.map((el) => ({
@@ -275,7 +436,7 @@ test.describe('设置页是独立页面', () => {
   /** v2.2 取消了自动跟读；录音改成跟读时手动开始和结束，不再有全局开关 */
   test('没有「自动跟读」那一组，也没有录音开关', async ({ window }) => {
     await window.getByTestId('settings-open').click()
-    const page = window.getByTestId('settings-panel')
+    const page = panel(window)
     await expect(page).toBeVisible()
     await expect(window.getByTestId('vad-settings')).toHaveCount(0)
     await expect(window.getByTestId('vad-enabled')).toHaveCount(0)
@@ -292,7 +453,7 @@ test.describe('设置页是独立页面', () => {
    */
   test('控件种类：多选一是分段选择，开关是滑动开关，实色主按钮只有「保存」一个', async ({ window }) => {
     await window.getByTestId('settings-open').click()
-    const page = window.getByTestId('settings-panel')
+    const page = panel(window)
 
     // 四组分段选择，选中项墨色实底白字
     for (const [label, selected] of [
@@ -314,13 +475,17 @@ test.describe('设置页是独立页面', () => {
     // 滑动开关：轨道 44×26，开了之后圆点滑到右边
     const sw = window.getByTestId('study-beep')
     await expect(sw).toHaveAttribute('role', 'switch')
+    await sw.scrollIntoViewIfNeeded()
     const box = (await sw.boundingBox())!
     expect([Math.round(box.width), Math.round(box.height)]).toEqual([44, 26])
-    const knobLeft = () => sw.locator('.slide-switch-knob').evaluate((el) => Math.round(el.getBoundingClientRect().left))
-    await expect.poll(async () => (await knobLeft()) - Math.round(box.x)).toBe(3)
+    const knobOffset = () =>
+      sw.evaluate((el) =>
+        Math.round(el.querySelector('.slide-switch-knob')!.getBoundingClientRect().left - el.getBoundingClientRect().left),
+      )
+    await expect.poll(knobOffset).toBe(3)
     await sw.click()
     await expect(sw).toHaveAttribute('aria-checked', 'true')
-    await expect.poll(async () => (await knobLeft()) - Math.round(box.x)).toBe(21)
+    await expect.poll(knobOffset).toBe(21)
 
     // 把能出现的按钮都摆出来，再数实色底的：只有 AI 服务的「保存」
     await window.getByTestId('about-me-edit').click()
@@ -333,26 +498,31 @@ test.describe('设置页是独立页面', () => {
     expect(solid).toEqual(['settings-save'])
   })
 
-  test('每一行的标题左对齐，控件不超出页面的右边', async ({ window }) => {
+  test('每一行的标题左对齐，控件不超出面板的右边', async ({ window }) => {
     await window.getByTestId('settings-open').click()
-    const geo = await window.getByTestId('settings-panel').evaluate((page) => {
+    const geo = await panel(window).evaluate((page) => {
       const pad = parseFloat(getComputedStyle(page).paddingRight)
       const right = page.getBoundingClientRect().right - pad
       return {
-        lefts: [...page.querySelectorAll('.setting-title, .settings-section h2')].map((el) =>
+        pad,
+        lefts: [...page.querySelectorAll('h1, .setting-title, .settings-section h2')].map((el) =>
           Math.round(el.getBoundingClientRect().left),
         ),
-        overflow: [...page.querySelectorAll('.setting-row > *')]
+        overflow: [...page.querySelectorAll('.setting-row > *, .settings-head-side')]
           .filter((el) => el.getBoundingClientRect().right > right + 0.5)
           .map((el) => el.getAttribute('data-testid') ?? el.className),
       }
     })
+    expect(geo.pad).toBe(36)
     expect(new Set(geo.lefts).size, `标题的左边界不齐：${geo.lefts.join(', ')}`).toBe(1)
-    expect(geo.overflow, '这些控件伸出了页面右边').toEqual([])
+    expect(geo.overflow, '这些控件伸出了面板右边').toEqual([])
   })
 
-  /** 最小窗口 1100×750 下设置页可用：不出横向滚动，纵向能滚到最后一行 */
-  test('最小窗口下设置页不横向溢出，能滚到最后一行', async ({ window, app }) => {
+  /**
+   * 最小窗口 1100×750 下内容比窗口高：**面板里面滚**，遮罩和底下的页面不动，
+   * 标题和关闭按钮一直在。
+   */
+  test('内容超过窗口高度时只有面板里面滚：遮罩不滚，关闭按钮一直够得着', async ({ window, app }) => {
     const [w, h] = await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0]
       const [mw, mh] = win.getMinimumSize()
@@ -361,32 +531,85 @@ test.describe('设置页是独立页面', () => {
     })
     await expect.poll(() => window.evaluate(() => globalThis.window.innerWidth)).toBe(w)
     await window.getByTestId('settings-open').click()
-    await expect(window.getByTestId('settings-panel')).toBeVisible()
+    await expect(panel(window)).toBeVisible()
 
-    const overflow = await window.evaluate(() => ({
-      doc: document.documentElement.scrollWidth - globalThis.window.innerWidth,
-      body: (() => {
-        const el = document.querySelector('[data-testid="app-body"]')!
-        return el.scrollWidth - el.clientWidth
-      })(),
-    }))
-    expect(overflow.doc, `${w}×${h} 下整页出现了横向滚动`).toBeLessThanOrEqual(1)
-    expect(overflow.body, `${w}×${h} 下设置页出现了横向滚动`).toBeLessThanOrEqual(1)
+    const read = () =>
+      window.evaluate(() => {
+        const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!
+        const body = q('settings-body')
+        const mask = q('settings-backdrop')
+        const d = q('settings-panel').getBoundingClientRect()
+        return {
+          docX: document.documentElement.scrollWidth - globalThis.window.innerWidth,
+          bodyX: body.scrollWidth - body.clientWidth,
+          bodyScrollable: body.scrollHeight - body.clientHeight,
+          bodyOverflowY: getComputedStyle(body).overflowY,
+          bodyTop: body.scrollTop,
+          maskScrollable: mask.scrollHeight - mask.clientHeight,
+          maskTop: mask.scrollTop,
+          appTop: q('app-body').scrollTop,
+          docTop: document.documentElement.scrollTop,
+          panel: [d.top, globalThis.window.innerHeight - d.bottom],
+        }
+      })
+
+    const before = await read()
+    expect(before.docX, `${w}×${h} 下整页出现了横向滚动`).toBeLessThanOrEqual(1)
+    expect(before.bodyX, `${w}×${h} 下面板里出现了横向滚动`).toBeLessThanOrEqual(1)
+    expect(before.bodyOverflowY).toBe('auto')
+    expect(before.bodyScrollable, '这个窗口高度下内容本该放不下').toBeGreaterThan(100)
+    expect(before.maskScrollable, '遮罩自己能滚').toBeLessThanOrEqual(0)
+    // 面板整个在窗口里，上下各留 32px
+    expect(before.panel).toEqual([32, 32])
 
     const last = window.getByTestId('study-beep')
     await last.scrollIntoViewIfNeeded()
     await expect(last).toBeInViewport()
-    // 顶栏钉在上面，没有跟着滚走
-    expect((await window.getByTestId('topbar').boundingBox())!.y).toBe(0)
-    await shoot(window, 'settings-min-window')
+
+    const after = await read()
+    expect(after.bodyTop, '滚的不是面板里面那一块').toBeGreaterThan(100)
+    expect([after.maskTop, after.appTop, after.docTop], '遮罩或底下的页面跟着滚了').toEqual([0, 0, 0])
+    expect(after.panel, '面板本身被滚动带走了').toEqual([32, 32])
+    // 标题和关闭按钮不跟着滚走
+    await expect(panel(window).locator('h1')).toBeInViewport()
+    await expect(window.getByTestId('settings-close')).toBeInViewport()
+    await window.getByTestId('settings-close').click()
+    await expect(panel(window)).toHaveCount(0)
   })
 
-  test('设置页的样子（留档截图）', async ({ window }) => {
+  test('设置浮层的样子（留档截图）', async ({ window }) => {
     await window.getByTestId('settings-open').click()
-    await expect(window.getByTestId('settings-panel')).toBeVisible()
-    await shoot(window, 'settings-page-top')
+    await expect(panel(window)).toBeVisible()
+    await shoot(window, 'settings-dialog-top')
     await window.getByTestId('study-beep').scrollIntoViewIfNeeded()
-    await shoot(window, 'settings-page-bottom')
+    await shoot(window, 'settings-dialog-bottom')
+  })
+})
+
+/** 别处的「去设置」入口打开的也是这个浮层，关掉后焦点回到那个入口 */
+test.describe('查词卡片里的「打开设置」', () => {
+  test.use({ llmConfigured: false })
+
+  test('打开的是同一个浮层；关掉后还在跟读页，焦点回到那个按钮', async ({ window }) => {
+    await open(window)
+    await selectText(window, 'college')
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    await window.getByTestId('lookup-ai').click()
+    const entry = window.getByTestId('lookup-open-settings')
+    await expect(entry).toBeVisible()
+
+    await entry.click()
+    const dialog = window.getByRole('dialog', { name: '设置' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toBeFocused()
+    // 底下还是跟读页，卡片没有被收走
+    await expect(window.getByTestId('tab-play')).toHaveAttribute('data-active', 'true')
+    await expect(entry).toBeVisible()
+
+    await window.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(window.getByTestId('transcript')).toBeVisible()
+    await expect(entry).toBeFocused()
   })
 })
 

@@ -1,11 +1,13 @@
 /*
   ============================================================================
-  外壳（v2.2）：报头、「今日已练」浮层、设置页
+  外壳（v2.2）：报头，以及设置里各行、各种控件的长相
   ============================================================================
 
   这个文件在 index.css **之后**加载（见 main.tsx），靠同名选择器覆盖那边的规则。
   对照的设计稿是 Shadow.dc.html 的 <header> 和 Settings.dc.html；数值照设计稿，
   颜色一律用 index.css 顶上的变量。
+
+  设置浮层本身（遮罩、面板、头部）和「今日已练」浮层在 settings.css。
 
   index.css 里还留着这几样的旧规则（.study-btn / .study-readout / .study-goal-pop /
   .checkin-pop / .study-reminder / .settings / .settings-layer …），对应的元素已经不存在，
@@ -169,157 +171,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- 「今日已练」浮层 ---- */
-
-/*
-  挂在左上角那个按钮下面，左边和按钮对齐。三段：今天 / 今日目标 / 近 30 天。
-  宽度按日历算：7 格 × 46px + 6 条 4px 的缝 + 左右各 16px。
-
-  max-height + 滚动是兜底：最矮的窗口（750）下三段正好放得下，但清零的确认框
-  展开后会再高一截，那时候在浮层里面滚，不让它伸出窗口。
-*/
-.today-pop {
-  --checkin-cell: 46px;
-  /* 日历五档深浅，全用现成的灰：越深学得越久 */
-  --checkin-t1: var(--line);
-  --checkin-t2: var(--mask-active);
-  --checkin-t3: var(--line-strong);
-  --checkin-t4: var(--text);
-  position: absolute;
-  top: calc(100% + 10px);
-  left: 0;
-  z-index: 20;
-  box-sizing: border-box;
-  width: calc(var(--checkin-cell) * 7 + 4px * 6 + 16px * 2 + 2px);
-  max-height: calc(100vh - 72px);
-  overflow-y: auto;
-  padding: 16px;
-  border: 1px solid var(--text);
-  border-radius: 3px;
-  background: var(--surface);
-  /* 它浮在页面上面，得有个影子交代层次 */
-  box-shadow: 0 6px 20px rgba(18, 18, 18, 0.12);
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.6;
-  text-align: left;
-  cursor: default;
-}
-
-.today-now {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.today-figures {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.today-time {
-  font-family: var(--serif);
-  font-size: 28px;
-  font-weight: 300;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-
-.today-goal {
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.today-goal[data-reached='true'] {
-  color: var(--good-strong);
-}
-
-/* 进度环在浮层里放大到 44px（index.css 里是顶栏上那个 26px 的小环） */
-.today-pop .study-ring {
-  width: 44px;
-  height: 44px;
-}
-
-.today-pop .study-ring-fill {
-  stroke: var(--text);
-}
-
-.today-pop .study-ring[data-reached='true'] .study-ring-fill {
-  stroke: var(--good);
-}
-
-.today-pop .study-ring-check {
-  font-size: 16px;
-}
-
-/* 状态：圆点 + 文字。计时中是墨色加粗，已暂停是灰色——文字本身也说清楚，不靠颜色 */
-.today-state {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.today-state.on {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.today-dot,
-.setting-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.today-note {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.today-goal-row,
-.today-checkin {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.today-goal-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-/* 小栏目名：加宽字距的小号字，和别处的栏目名同一种 */
-.today-label {
-  margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: var(--text);
-}
-
-.today-goal-row .today-label {
-  margin: 0;
-}
-
-.today-error {
-  margin: 0;
-  color: var(--bad);
-  font-size: 12px;
-}
-
-/* ---- 分段选择（浮层和设置页里的）---- */
+/* ---- 分段选择（「今日已练」浮层和设置里的）---- */
 
 /*
   组件规范：墨色描边的容器，选中项墨色实底白字。index.css 里的 .seg 描边是灰的、
@@ -345,13 +197,6 @@
   font-size: 14px;
 }
 
-/* 浮层窄：五档要排在一行里，所以矮一点、字小一号 */
-.today-pop .seg-btn {
-  height: 28px;
-  padding: 0 9px;
-  font-size: 12px;
-}
-
 .today-pop .seg-btn:hover:not(.on):not(:disabled),
 .settings-page .seg-btn:hover:not(.on):not(:disabled) {
   background: var(--surface-sunken);
@@ -375,35 +220,12 @@
   cursor: not-allowed;
 }
 
-/* ---- 设置页 ---- */
+/* ---- 设置里的各组、各行 ---- */
 
 /*
-  独立页面：800px 宽的一栏，居中。在 .app-body 里正常滚动。
+  面板本身在 settings.css。这里是面板里面的东西：
   三组，每组上面一条 2px 墨线；组内每行「左边标题 + 一行说明，右边控件」，行间细线。
 */
-.settings-page {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 800px;
-  margin: 0 auto;
-  padding: 28px 24px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.settings-page h1 {
-  margin: 0;
-  font-size: 36px;
-  line-height: 1.2;
-}
-
-.settings-back {
-  align-self: flex-start;
-}
-
 .settings-section {
   display: flex;
   flex-direction: column;

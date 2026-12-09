@@ -6,57 +6,48 @@ import { CheckinPanel } from './CheckinPanel'
 import { SegGroup } from './SegGroup'
 
 /**
- * 今日目标的进度环。
+ * 今日目标那一段：一行「目标 30 分钟 ……… 还差 17:30」，下面一条 4px 的进度条。
  *
- * 用 SVG 的 stroke-dasharray 画，**不用 conic-gradient**：线头要是圆的
- * （`stroke-linecap: round`），而 conic-gradient 只能是齐口。
- * 从 12 点钟方向顺时针：SVG 的 0° 在 3 点钟，所以整个圆转 -90°。
- *
- * 达成之后环变绿、中间画一个 ✓——**这就是达成的全部反馈**（v2.2 去掉了全宽横幅）。
+ * 右边那半句是**倒计时**，和上面的大数字同一种写法（`m:ss`）：两个数加起来正好是目标，
+ * 一个按分钟取整、一个按秒走的话，用户会发现它们对不上。
+ * 达成之后条和字变绿、右边写「已达成」——**这就是达成的全部反馈**（v2.2 去掉了全宽横幅）。
  */
-function ProgressRing({ progress, reached }: { progress: number; reached: boolean }) {
-  const SIZE = 44
-  const WIDTH = 4
-  const r = (SIZE - WIDTH) / 2
-  const circumference = 2 * Math.PI * r
+function GoalProgress({ todayMs, goalMs }: { todayMs: number; goalMs: number }) {
+  const reached = todayMs >= goalMs
+  const percent = Math.min(100, Math.floor((todayMs / goalMs) * 100))
+  // 大数字是向下取整到秒显示的，剩余就得按那个整秒数来减，两边才对得上
+  const leftMs = goalMs - Math.floor(todayMs / 1000) * 1000
 
   return (
-    <span className="study-ring" data-testid="study-ring" data-reached={reached} aria-hidden="true">
-      <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
-        <circle className="study-ring-track" cx={SIZE / 2} cy={SIZE / 2} r={r} strokeWidth={WIDTH} />
-        <circle
-          className="study-ring-fill"
-          cx={SIZE / 2}
-          cy={SIZE / 2}
-          r={r}
-          strokeWidth={WIDTH}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - progress)}
-          transform={`rotate(-90 ${SIZE / 2} ${SIZE / 2})`}
-        />
-      </svg>
-      {/* 光看颜色变绿，余光里不够明确 */}
-      {reached && <span className="study-ring-check">✓</span>}
-    </span>
+    <section className="today-progress" data-testid="study-goal" data-reached={reached}>
+      <div className="today-progress-line">
+        <span>目标 {Math.round(goalMs / 60_000)} 分钟</span>
+        <span className="today-progress-left" data-testid="study-goal-left">
+          {reached ? '已达成' : `还差 ${formatTime(leftMs)}`}
+        </span>
+      </div>
+      <div
+        className="today-bar"
+        data-testid="study-progress"
+        role="progressbar"
+        aria-label="今日目标进度"
+        aria-valuenow={percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div className="today-bar-fill" style={{ width: `${percent}%` }} />
+      </div>
+    </section>
   )
 }
 
-/** 目标那半句：「目标 30 分钟 · 还差 12 分钟」/「目标 30 分钟 · 已达成」/「没设目标」 */
-function goalLine(todayMs: number, goalMs: number): string {
-  if (goalMs <= 0) return '没设目标'
-  const goal = `目标 ${Math.round(goalMs / 60_000)} 分钟`
-  if (todayMs >= goalMs) return `${goal} · 已达成`
-  // 向上取整：还差 20 秒时说「还差 1 分钟」，不说「还差 0 分钟」
-  return `${goal} · 还差 ${Math.ceil((goalMs - todayMs) / 60_000)} 分钟`
-}
-
 /**
- * 「今日已练」浮层（v2.2）。把原来分散在顶栏的三样东西收进一处：
+ * 「今日已练」浮层（PopToday.dc.html）。把原来分散在顶栏的几样东西收进一处，从上到下：
  *
- *   ① 今天：时长、目标进度环、计时状态、「暂停 / 继续」；
- *   ② 今日目标的档位（每天都可能改，和进度放在一处才顺手）；
- *   ③ 近 30 天的打卡日历、累计、清零（CheckinPanel）。
+ *   ① 今天练了多久（大数字）+ 计时状态 +「暂停 / 继续」；
+ *   ② 今日目标的进度（没设目标时整段不出现——没有"几分之几"可言）；
+ *   ③ 每日目标的档位（每天都可能改，和进度放在一处才顺手）；
+ *   ④ 近 30 天的打卡格子、累计、清零（CheckinPanel）。
  *
  * 「暂停 / 继续」是**次要按钮**：计时是开始跟读时自动走的，正常情况下不用碰它。
  * §5.1 明确不做重置（误点会清掉一天的记录）；要清走底下的「清零」，那里有二次确认。
@@ -105,20 +96,15 @@ export function TodayPanel({ onClose }: { onClose: () => void }) {
 
   const hasGoal = goalMs > 0
   const reached = hasGoal && todayMs >= goalMs
-  const progress = hasGoal ? Math.min(1, todayMs / goalMs) : 0
 
   return (
     <div className="today-pop" data-testid="today-panel" ref={ref} role="dialog" aria-label="今日已练">
       <section className="today-now">
-        {/* 没设目标时不画环——没有"几分之几"可言 */}
-        {hasGoal && <ProgressRing progress={progress} reached={reached} />}
-
         <div className="today-figures">
-          <span className="today-time" data-testid="today-elapsed">
+          <span className="today-label">今日已练</span>
+          {/* 达成后数字跟着进度条一起变绿 */}
+          <span className="today-time" data-testid="today-elapsed" data-reached={reached}>
             {formatTime(todayMs)}
-          </span>
-          <span className="today-goal" data-testid="study-goal" data-reached={reached}>
-            {goalLine(todayMs, goalMs)}
           </span>
         </div>
 
@@ -126,38 +112,38 @@ export function TodayPanel({ onClose }: { onClose: () => void }) {
           状态和按钮**分开**：按钮说的是"点我会怎样"，这一段说的是"现在是什么状态"。
           圆点 + 文字，不靠颜色单独表达。
         */}
-        {running ? (
-          <span className="today-state on" data-testid="study-state">
-            <span className="today-dot" aria-hidden="true" />
-            计时中
-          </span>
-        ) : (
-          <span className="today-state" data-testid="study-paused">
-            <span className="today-dot" aria-hidden="true" />
-            已暂停
-          </span>
-        )}
+        <div className="today-side">
+          {running ? (
+            <span className="today-state on" data-testid="study-state">
+              <span className="today-dot" aria-hidden="true" />
+              计时中
+            </span>
+          ) : (
+            <span className="today-state" data-testid="study-paused">
+              <span className="today-dot" aria-hidden="true" />
+              已暂停
+            </span>
+          )}
 
-        <button
-          type="button"
-          className="badge"
-          data-testid="study-toggle"
-          onClick={() => void (running ? pause() : start())}
-          title={running ? '暂停计时（今天的累计不会清掉）' : '继续计时，记进今天的学习时长'}
-        >
-          {running ? '暂停' : '继续'}
-        </button>
+          <button
+            type="button"
+            className="badge"
+            data-testid="study-toggle"
+            onClick={() => void (running ? pause() : start())}
+            title={running ? '暂停计时（今天的累计不会清掉）' : '继续计时，记进今天的学习时长'}
+          >
+            {running ? '暂停' : '继续'}
+          </button>
+        </div>
       </section>
 
-      <p className="today-note">开始跟读时自动计时，暂停后再次播放会接着计。</p>
+      {hasGoal && <GoalProgress todayMs={todayMs} goalMs={goalMs} />}
 
-      <section className="today-goal-row">
-        <span className="today-label" id="today-goal-label">
-          今日目标
-        </span>
-        {/* 只给档位、不做自由输入（§5.4）。选完不关浮层：进度环当场跟着变，用户要看的就是它 */}
+      <section className="today-section today-goal-row">
+        <span className="today-label">每日目标</span>
+        {/* 只给档位、不做自由输入（§5.4）。选完不关浮层：进度条当场跟着变，用户要看的就是它 */}
         <SegGroup
-          label="今日目标"
+          label="每日目标"
           testId="study-goal-options"
           value={goalMs}
           onPick={(ms) => void setGoal(ms)}

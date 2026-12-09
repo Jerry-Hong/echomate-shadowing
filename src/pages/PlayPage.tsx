@@ -199,6 +199,7 @@ export function PlayPage() {
 
       const page = pageRef.current
       if (!page || page.offsetParent === null) return
+      // 设置浮层开着：键是给浮层里的控件用的，不能让底下的视频跟着动
       if (useUiStore.getState().settingsOpen) return
       if (document.querySelector('.modal-backdrop')) return
 

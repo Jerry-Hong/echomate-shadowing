@@ -371,7 +371,8 @@ async function resizeTo(app: import('@playwright/test').ElectronApplication, pag
 }
 
 /**
- * 最窄窗口实测：先把顶栏内容撑到最宽，逐页（三个页面 + 设置页），
+ * 最窄窗口实测：先把顶栏内容撑到最宽，逐页（三个页面；设置是盖在上面的浮层，
+ * 不换页、顶栏不变，它自己在最小窗口下放不放得下由 settings-shadow.spec 量），
  * 在应用自己报的最小宽度下做上面四条断言，再往下扫出**临界宽度**
  * （断言第一次失败前的最窄宽度）——它离声明的 minWidth 有多远，就是余量。
  */
@@ -399,13 +400,8 @@ test('最窄窗口下顶栏不重叠、不换行，浮层整个在视口里，�
   )
   expect(declaredW).toBeGreaterThan(0)
 
-  type State = 'play' | 'vocab' | 'review' | 'settings'
+  type State = 'play' | 'vocab' | 'review'
   const enter = async (state: State) => {
-    if (state === 'settings') {
-      await window.getByTestId('settings-open').click()
-      await expect(window.getByTestId('settings-panel')).toBeVisible()
-      return
-    }
     await window.getByTestId(`tab-${state}`).click()
     await expect(window.getByTestId('tabs')).toHaveAttribute('data-active', state)
     if (state === 'vocab')
@@ -413,7 +409,7 @@ test('最窄窗口下顶栏不重叠、不换行，浮层整个在视口里，�
     if (state === 'review')
       await expect(window.locator('[data-testid="review-page"][data-status="ready"]')).toBeVisible()
   }
-  const states: State[] = ['play', 'vocab', 'review', 'settings']
+  const states: State[] = ['play', 'vocab', 'review']
 
   // ── 在声明的最小宽度下 ──
   await resizeTo(app, window, declaredW)
