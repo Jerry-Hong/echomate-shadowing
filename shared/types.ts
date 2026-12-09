@@ -56,9 +56,7 @@ export type MaskMode = 'none' | 'all' | 'reveal'
 /**
  * 遮盖设置。默认值、可选项、清洗都在 shared/mask-config.ts，主/渲染共用。
  *
- * **随机种子不在这里**：它每次"选择"都重新生成、从不落库（§4B.2），
- * 只活在渲染进程的内存里。存下来的话，重开应用会看到和上次一模一样的
- * 挖空位置——那正是"每次选择都重新洗牌"要避免的。
+ * 只有模式和比例两项：遮哪几个词由它们和视频本身算出来（shared/mask.ts），没有别的状态要存。
  */
 export interface MaskConfig {
   mode: MaskMode
