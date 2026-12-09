@@ -3,6 +3,7 @@ import { neighborsOf } from '@shared/explain-context'
 import type { AiExplainInput, LookupKind } from '@shared/types'
 import { DictBlock, SpeakIconButton, dictIpa, showsPron, wrapIpa } from './CardBody'
 import { ExplainBlock } from './ExplainBlock'
+import { Icon } from './Icon'
 import { VocabCleanupNotice } from './VocabCleanupNotice'
 import { useCaptionsStore } from '../store/captions'
 import { useExplainStore } from '../store/explain'
@@ -213,9 +214,7 @@ export function LookupCard({ docked }: { docked: boolean }) {
           aria-label="关闭"
           onClick={close}
         >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-            <path d="M3 3l8 8M11 3l-8 8" />
-          </svg>
+          <Icon name="x" />
         </button>
       </div>
 

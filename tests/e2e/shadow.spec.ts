@@ -609,13 +609,24 @@ test.describe('句尾的重播按钮', () => {
     const btn = row.getByTestId('sentence-replay')
     const opacity = () => btn.evaluate((el) => getComputedStyle(el).opacity)
 
-    // 平时不占宽度：不然文字刚好排满一行的句子会被它挤出一整行空白
-    const width = () => btn.evaluate((el) => el.getBoundingClientRect().width)
+    // 位置一直留着（26×26），平时只是透明：显出来不许动这一句的排版
+    const size = () => btn.evaluate((el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height])
+    const textBox = () =>
+      row.getByTestId('sentence-text').evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return [r.width, r.height]
+      })
     expect(await opacity()).toBe('0')
-    expect(await width()).toBe(0)
+    expect(await size()).toEqual([26, 26])
+    const before = await textBox()
     await row.hover()
     await expect.poll(opacity).toBe('1')
-    expect(await width()).toBe(24)
+    expect(await size()).toEqual([26, 26])
+    expect(await textBox()).toEqual(before)
+    // 里面是 16px 的 Lucide「rotate-ccw」
+    const icon = btn.locator('svg')
+    await expect(icon).toHaveAttribute('data-icon', 'rotate-ccw')
+    expect(await icon.evaluate((el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height])).toEqual([16, 16])
 
     const target = await bounds(window, 5)
     await btn.click()

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { captionsFailureCopy } from '@shared/captions-failure'
+import { Icon } from './Icon'
 import { StatusNote } from './StatusNote'
 import { isYtDlpError, useYtdlpProgress, ytdlpSizeText } from './YtDlpNotice'
 import { useCaptionsStore } from '../store/captions'
@@ -23,9 +24,7 @@ function Step({
     <li className="ep-step" data-testid={`captions-step-${id}`} data-state={state}>
       <span className="ep-step-mark" aria-hidden="true">
         {state === 'done' && (
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3 7.5 6 10.5 11 4" />
-          </svg>
+          <Icon name="check" />
         )}
       </span>
       <div className="ep-step-body">

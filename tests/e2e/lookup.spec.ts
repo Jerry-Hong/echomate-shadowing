@@ -494,6 +494,21 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
     expect(await term.evaluate((el) => getComputedStyle(el).fontSize)).toBe('24px')
     await expect(window.getByTestId('lookup-card').getByRole('button', { name: '朗读 graduated' })).toBeVisible()
     await expect(window.getByTestId('lookup-close')).toHaveAttribute('aria-label', '关闭')
+    // 朗读和关闭都是 32×32 的图标按钮，里面一个 16px 的 Lucide 图标（线宽 1.5）
+    for (const [id, name] of [
+      ['speak', 'volume-2'],
+      ['lookup-close', 'x'],
+    ] as const) {
+      const btn = window.getByTestId('lookup-card').getByTestId(id).first()
+      const box = (await btn.boundingBox())!
+      expect([Math.round(box.width), Math.round(box.height)], id).toEqual([32, 32])
+      const icon = btn.locator('svg')
+      await expect(icon).toHaveAttribute('data-icon', name)
+      await expect(icon).toHaveAttribute('viewBox', '0 0 24 24')
+      await expect(icon).toHaveAttribute('stroke-width', '1.5')
+      const ib = (await icon.boundingBox())!
+      expect([Math.round(ib.width), Math.round(ib.height)], id).toEqual([16, 16])
+    }
 
     const bg = (id: string) =>
       window.getByTestId(id).evaluate((el) => getComputedStyle(el).backgroundColor)
@@ -620,9 +635,11 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
       .textContent())!
     const before = /([\p{L}\p{N}]+)\s+else's/u.exec(text)![1]
     const prev = await wordRect(window, `${before} else's`)
+    // 重新量一次：刚才开卡片时字幕栏可能滚过，最上面量的那个位置不一定还对
+    const target = await wordRect(window, "else's")
     await window.mouse.move(prev.left + 2, prev.y)
     await window.mouse.down()
-    await window.mouse.move(whole.left + 3, whole.y, { steps: 4 })
+    await window.mouse.move(target.left + 3, target.y, { steps: 4 })
     await window.mouse.up()
     await expect(window.getByTestId('lookup-term')).toHaveText(`${before} else's`)
   })

@@ -5,6 +5,7 @@ import {
   starterUrl,
   type StarterVideo,
 } from '@shared/starter-videos'
+import { Icon } from './Icon'
 
 /**
  * 一张推荐视频的卡片。整张是一个按钮，点了直接加载。
@@ -14,6 +15,7 @@ import {
  *   · 网络闸开着（离线测试，`window.api.noNetwork`）→ 压根不渲染 `<img>`，
  *     一个外网请求都不发。
  */
+
 function StarterCard({ video, onOpen }: { video: StarterVideo; onOpen: (url: string) => void }) {
   const [broken, setBroken] = useState(false)
   const showImage = !window.api.noNetwork && !broken
@@ -27,9 +29,7 @@ function StarterCard({ video, onOpen }: { video: StarterVideo; onOpen: (url: str
       onClick={() => onOpen(starterUrl(video.videoId))}
     >
       <span className="ep-starter-thumb" data-testid="starter-thumb" data-image={showImage} aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
-          <path d="M7 4.5v13l11-6.5z" />
-        </svg>
+        <Icon name="play-solid" size={22} />
         {showImage && (
           <img
             src={starterThumbnail(video.videoId)}

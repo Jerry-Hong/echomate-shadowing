@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { splitBold } from '@shared/explain-notice'
 import type { DictLookupResult, LookupCard as Card } from '@shared/types'
+import { Icon } from './Icon'
 import { useSpeechStore } from '../store/speech'
 
 /**
@@ -96,9 +97,7 @@ export function SpeakIconButton({ text }: { text: string }) {
       disabled={voice !== 'ready'}
       onClick={() => speak(text)}
     >
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M2 5.5h2l3-2.5v8l-3-2.5H2zM9.5 5a3 3 0 0 1 0 4M11 3.2a5.4 5.4 0 0 1 0 7.6" />
-      </svg>
+      <Icon name="volume-2" />
     </button>
   )
 }

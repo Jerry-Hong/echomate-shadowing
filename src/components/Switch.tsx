@@ -6,12 +6,11 @@
  * 所以这里不带文字，用 `labelledBy` 指回那一行的标题。
  * 旁边是一个可点的 `<label htmlFor>` 时（「播放选项」浮层）给 `id`，名字就由那个 label 来。
  *
- * `size="small"` 是 36×20 的小号（设计稿 PopPlay）：方角轨道、方块。
+ * 只有一种尺寸：36×20 的方角框 + 12px 的方块，圆角和按钮一样是 3px，不做胶囊形。
  */
 export function Switch({
   testId,
   id,
-  size,
   on,
   disabled,
   labelledBy,
@@ -19,7 +18,6 @@ export function Switch({
 }: {
   testId: string
   id?: string
-  size?: 'small'
   on: boolean
   disabled?: boolean
   labelledBy?: string
@@ -29,7 +27,7 @@ export function Switch({
     <button
       type="button"
       id={id}
-      className={size === 'small' ? 'slide-switch slide-switch-small' : 'slide-switch'}
+      className="slide-switch"
       data-testid={testId}
       data-on={on}
       role="switch"

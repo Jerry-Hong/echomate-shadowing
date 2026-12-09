@@ -537,30 +537,39 @@
 
 /* ---- 滑动开关（组件规范「开关」）---- */
 
-/* 44×26 的轨道 + 20px 的圆点。关着是灰轨道，开着是墨色轨道、圆点滑到右边 */
+/*
+  全应用只有这一种：36×20 的方角框（圆角和按钮一样 3px）+ 12px 的方块。
+  关着是白底灰边灰块，开着是墨色实底、白块滑到右边。
+  方块的 top / left 是从边框里侧算的（设计稿就是这么写的），所以四周离外沿都是 4px。
+*/
 .slide-switch {
   flex: none;
   position: relative;
-  width: 44px;
-  height: 26px;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
   padding: 0;
-  border: none;
-  border-radius: 13px;
-  /* 关着的轨道：组件规范（Components.dc.html「开关」）的灰 */
-  background: #8a8d91;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
 }
 
 .slide-switch[data-on='true'] {
+  border-color: var(--text);
   background: var(--text);
 }
 
 .slide-switch:hover:not(:disabled) {
-  background: var(--muted);
+  border-color: var(--text);
+  background: var(--surface-sunken);
 }
 
 .slide-switch[data-on='true']:hover:not(:disabled) {
+  border-color: var(--primary-hover);
   background: var(--primary-hover);
 }
 
@@ -578,18 +587,21 @@
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--surface);
-  transition: left 0.15s ease;
+  width: 12px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  transition:
+    left 0.12s ease,
+    background-color 0.12s ease;
 }
 
 .slide-switch[data-on='true'] .slide-switch-knob {
-  left: 21px;
+  left: 19px;
+  background: var(--surface);
 }
 
-/* 动画关掉时轨道和圆点直接跳到位，不做补间 */
+/* 动画关掉时方块直接跳到位，不做补间 */
 @media (prefers-reduced-motion: reduce) {
   .slide-switch,
   .slide-switch-knob {

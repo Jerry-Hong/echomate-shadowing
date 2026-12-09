@@ -254,7 +254,7 @@ test.describe('入口和浮层的长相', () => {
 
     await options(window).getByText('单句循环').click()
     await expect(window.getByTestId('opt-loop')).toHaveAttribute('aria-checked', 'true')
-    // 方块真的滑到右边去了（有 0.15 秒的过渡，等它到位）
+    // 方块真的滑到右边去了（有一小段过渡，等它到位）
     await expect
       .poll(() =>
         window.getByTestId('opt-loop').evaluate((el) =>

@@ -1179,7 +1179,8 @@ test.describe('边听边揭 · 揭开记录', () => {
           range.selectNodeContents(el)
           const rects = [...range.getClientRects()].filter((r) => r.width > 0)
           const first = rects[0]
-          const last = rects[rects.length - 1]
+          // 最后一个**词**所在的那一块：色块后面的句号可能单独折到下一行，那一块只有几像素宽，不能拿它当终点
+          const last = rects.filter((r) => r.width > 14).pop()!
           return {
             x1: first.left + 3,
             y1: first.top + first.height / 2,

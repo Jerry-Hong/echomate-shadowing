@@ -95,7 +95,7 @@
   white-space: nowrap;
 }
 
-/* 关闭按钮：36px 见方的次要按钮，里面一个 14px 的叉 */
+/* 关闭按钮：36px 见方的次要按钮，里面一个 16px 的叉 */
 .settings-x {
   flex: none;
   display: flex;

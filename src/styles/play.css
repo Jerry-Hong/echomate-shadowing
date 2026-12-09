@@ -826,46 +826,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/*
-  小号开关（组件规范「开关」）：36×20 的方角轨道 + 12px 的方块。
-  关着是白底灰边灰块，开着是墨色实底白块。悬停、焦点和大号是同一套。
-*/
-.slide-switch.slide-switch-small {
-  box-sizing: border-box;
-  width: 36px;
-  height: 20px;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  background: var(--surface);
-}
-
-.slide-switch-small .slide-switch-knob {
-  width: 12px;
-  height: 12px;
-  border-radius: 1px;
-  background: var(--line-strong);
-}
-
-.slide-switch.slide-switch-small:hover:not(:disabled) {
-  border-color: var(--text);
-  background: var(--surface-sunken);
-}
-
-.slide-switch.slide-switch-small[data-on='true'] {
-  border-color: var(--text);
-  background: var(--text);
-}
-
-.slide-switch.slide-switch-small[data-on='true']:hover:not(:disabled) {
-  border-color: var(--primary-hover);
-  background: var(--primary-hover);
-}
-
-.slide-switch-small[data-on='true'] .slide-switch-knob {
-  left: 19px;
-  background: var(--surface);
-}
-
 /* ───────────────────────── 字幕栏（Shadow 右栏） ───────────────────────── */
 
 .ep-transcript-title {
@@ -972,7 +932,11 @@
 */
 .ep-sentence {
   flex: none;
-  padding: 7px 0 7px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  /* 右边让出滚动条的宽度：重播按钮贴着右沿的话会被叠上来的滚动条盖住，点不到 */
+  padding: 7px 16px 7px 14px;
   border-left: 2px solid transparent;
   color: var(--text-reading);
 }
@@ -983,6 +947,8 @@
 }
 
 .ep-sentence-text {
+  flex: 1;
+  min-width: 0;
   font-family: var(--serif);
   font-size: 19px;
   line-height: 1.55;
@@ -1001,41 +967,37 @@
 }
 
 /*
-  句尾的重播按钮：鼠标移到这一句上或键盘聚焦到它时才显出来。
+  句尾的重播按钮（设计稿 Shadow / Lookup）：每一句右边留一个 26px 的位置，
+  鼠标移到这一句上或键盘聚焦到它时才显出来。
 
-  平时**不占宽度**（宽 0、没有边距和边框），只是还留在文字流里、Tab 走得到。
-  光设透明不行：它仍占着 30px，文字刚好排满一行的句子会把它挤到下一行，
-  句子下面凭空多出一整行空白，当前句左边那道竖线也跟着长出一截。
+  位置是一直留着的，只是平时透明。以前它跟在文字后面、显出来才占宽度，
+  文字刚好排满一行的句子一悬停就换行，拖选到一半脚下的词会跑。
 */
 .ep-replay {
-  display: inline-flex;
+  flex: none;
+  display: flex;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
-  width: 0;
-  height: 24px;
-  margin-left: 0;
+  width: 26px;
+  height: 26px;
+  margin-top: 2px;
   padding: 0;
-  border: 0 solid var(--text);
+  border: none;
   border-radius: 3px;
-  background: var(--surface);
-  color: var(--text);
-  vertical-align: 2px;
-  overflow: hidden;
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
   opacity: 0;
 }
 
 .ep-sentence:hover .ep-replay,
 .ep-replay:focus-visible {
-  width: 24px;
-  margin-left: 6px;
-  border-width: 1px;
   opacity: 1;
 }
 
 .ep-replay:hover {
   background: var(--surface-sunken);
+  color: var(--text);
 }
 
 .ep-replay:focus-visible {

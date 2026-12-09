@@ -1,21 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { Icon } from '../components/Icon'
 import conceptArt from '../assets/onboarding/concept-b.png'
 import { useCaptionsStore } from '../store/captions'
 import { usePlayerStore } from '../store/player'
 import { GUIDE_VIDEO_ID, micTestLevel, useOnboardingStore, type SampleStatus } from './store'
-
-const CheckIcon = () => (
-  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 7.5 6 10.5 11 4" />
-  </svg>
-)
-
-const DashIcon = () => (
-  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-    <path d="M3 7h8" />
-  </svg>
-)
 
 /**
  * 介绍那几屏共用的版面（设计稿 Onb1 / Onb2*）：报头一行（第几步 | EchoMate | 跳过介绍）、
@@ -73,7 +62,7 @@ function Frame({
           */}
           {sample === 'ready' ? (
             <span className="ob-tool ready" data-testid="onboarding-tool" data-state="ready" role="status">
-              <CheckIcon /> 字幕工具已就绪
+              <Icon name="check" /> 字幕工具已就绪
             </span>
           ) : (
             <span className="ob-tool" data-testid="onboarding-tool" data-state={sample} role="status">
@@ -426,7 +415,7 @@ export function Onboarding() {
           <MicReasons />
           <div className="ob-mic-side">
             <span className="ob-mic-state ok" data-testid="onboarding-mic-state" data-mic="granted" role="status">
-              <CheckIcon /> 麦克风可以用了
+              <Icon name="check" /> 麦克风可以用了
             </span>
             <div className="ob-mic-test">
               <span className="ep-label">说句话试试</span>
@@ -461,7 +450,7 @@ export function Onboarding() {
               data-mic={noDevice ? 'missing' : 'denied'}
               role="status"
             >
-              <DashIcon /> {noDevice ? '没找到可用的麦克风' : '没有麦克风权限'}
+              <Icon name="minus" /> {noDevice ? '没找到可用的麦克风' : '没有麦克风权限'}
             </span>
             <div className="ob-mic-help">
               <span>没关系，跟读照常可以用，只是暂时不能录音和回放。</span>

@@ -6,6 +6,8 @@ EchoMate 本身以 [MIT 许可证](LICENSE) 发布。它用到了下面这些第
 
 2026-12-09 按 v2.2 的依赖更新：「自动跟读」（本机语音检测）整个去掉了，`@ricky0123/vad-web`、Silero VAD 模型、onnxruntime-web 以及它们带进来的依赖（protobuf.js、flatbuffers、long 等）**不再随安装包分发**，已从清单里删去；只为它们存在的 ISC、BSD 3-Clause、Apache 2.0 三节许可证原文也一并删去。现在的生产依赖以 `package-lock.json` 为准。
 
+同一天界面里的图标统一换成 Lucide（第 1.5 节），ISC 许可证原文重新加了回来（第 4.4 节）。
+
 分四类：
 
 1. **随安装包分发的**：打进 `.app` 里、发给用户的组件；
@@ -59,9 +61,17 @@ MIT / Unlicense 的许可证原文见第 4 节。
 
 ### 1.4 应用图标与界面
 
-- 应用图标和界面设计由作者自己制作，随本项目的 MIT 许可证发布。
+- 应用图标和界面设计由作者自己制作，随本项目的 MIT 许可证发布。界面里的线条图标除外，见第 1.5 节。
 - 界面只使用系统自带字体（苹方、San Francisco 等），没有内嵌字体文件。
 - 单词和句子的朗读使用 macOS 自带的系统语音，不随应用分发。
+
+### 1.5 Lucide 图标（界面里的线条图标）
+
+- 来源：<https://lucide.dev>（<https://github.com/lucide-icons/lucide>），路径抄自 `lucide-static` 1.89.0，没有装它的 npm 包。抄进来的在 `src/components/Icon.tsx`，随渲染进程的代码一起打进安装包。
+- 用到的图标：`check`、`x`、`minus`、`mic`、`volume-2`、`rotate-ccw`、`arrow-left-right`。只把线宽从 2 改成了 1.5，路径没动。
+- 许可证：ISC，`Copyright (c) 2026 Lucide Icons and Contributors`（原文见第 4.4 节）。
+- 其中 `check`、`x`、`minus` 源自 Feather（<https://github.com/feathericons/feather>），MIT，`Copyright (c) 2013-present Cole Bemis`（MIT 原文见第 4.1 节）。
+- 播放三角（`play-solid`）是作者自己画的，不属于 Lucide。
 
 ---
 
@@ -171,4 +181,24 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### 4.4 ISC License（Lucide）
+
+```text
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```

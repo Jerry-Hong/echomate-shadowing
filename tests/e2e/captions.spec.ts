@@ -473,7 +473,7 @@ test.describe('正在准备字幕', () => {
     const found = window.getByTestId('captions-step-found')
     await expect(found).toHaveAttribute('data-state', 'done')
     await expect(found).toContainText('找到视频')
-    await expect(found.locator('svg')).toBeVisible()
+    await expect(found.locator('svg')).toHaveAttribute('data-icon', 'check')
 
     // 第二步：当前步，写明通常要多久，有一条真的进度条
     const fetching = window.getByTestId('captions-step-fetch')

@@ -5,6 +5,7 @@ import { StatusNote } from './StatusNote'
 import { Tip } from './Tip'
 import { findActiveUnitIndex } from '@shared/transcript'
 import { CaptionsProgress } from './CaptionsProgress'
+import { Icon } from './Icon'
 import { KeychainNotice } from './KeychainNotice'
 import { LookupCard } from './LookupCard'
 import { MaskControls } from './MaskControls'
@@ -696,19 +697,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
         <div className="ep-transcript-top">
           <span className="ep-label">字幕</span>
           <button type="button" className="ep-btn ep-btn-small" data-testid="change-video" onClick={onChangeVideo}>
-            <svg
-              aria-hidden="true"
-              width="13"
-              height="13"
-              viewBox="0 0 14 14"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M2 4.5h9M8.5 2l2.5 2.5L8.5 7M12 9.5H3M5.5 7 3 9.5 5.5 12" />
-            </svg>
+            <Icon name="arrow-left-right" size={14} />
             换一个视频
           </button>
         </div>
@@ -881,7 +870,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
                       : unit.text}
                   </span>
                   {/*
-                    句尾的重播按钮。鼠标移到这一句上才显出来，键盘 Tab 到它时也显出来
+                    句尾的重播按钮，在这一句右边留好的位置上。鼠标移到这一句上才显出来，键盘 Tab 到它时也显出来
                     （平时是透明的，不是不渲染——不然键盘用户根本到不了）。
 
                     ⚠️ 图标是 SVG、没有文字子节点：放成文字的话它会进这一句的 textContent，
@@ -894,10 +883,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
                     aria-label={`从第 ${i + 1} 句重播`}
                     onClick={() => playUnit(i)}
                   >
-                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M2 6a4 4 0 1 0 1.3-2.95" />
-                      <path d="M2 1.8v2.6h2.6" />
-                    </svg>
+                    <Icon name="rotate-ccw" />
                   </button>
                 </div>
                 {/*

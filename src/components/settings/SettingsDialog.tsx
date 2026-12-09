@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useUiStore } from '../../store/ui'
+import { Icon } from '../Icon'
 import { AboutMeSettings } from './AboutMeSettings'
 import { AudioSettings } from './AudioSettings'
 import { ExplainSettings } from './ExplainSettings'
@@ -153,18 +154,7 @@ export function SettingsDialog() {
               aria-label="关闭设置"
               onClick={close}
             >
-              <svg
-                aria-hidden="true"
-                width="14"
-                height="14"
-                viewBox="0 0 14 14"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              >
-                <path d="M3 3l8 8M11 3l-8 8" />
-              </svg>
+              <Icon name="x" />
             </button>
           </div>
         </header>

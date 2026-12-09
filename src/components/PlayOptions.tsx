@@ -127,7 +127,6 @@ function PlayOptionsPopover({
         <Switch
           id="opt-loop"
           testId="opt-loop"
-          size="small"
           on={options.loop}
           onToggle={() => void setPlayOption({ loop: !options.loop })}
         />
@@ -141,7 +140,6 @@ function PlayOptionsPopover({
         <Switch
           id="opt-pause"
           testId="opt-pause"
-          size="small"
           on={options.pauseAtEnd}
           onToggle={() => void setPlayOption({ pauseAtEnd: !options.pauseAtEnd })}
         />

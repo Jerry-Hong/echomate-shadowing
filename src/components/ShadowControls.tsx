@@ -10,6 +10,7 @@ import { useLookupStore } from '../store/lookup'
 import { micLevel, usePlayerStore } from '../store/player'
 import { useRecordingStore } from '../store/recording'
 import { useUiStore } from '../store/ui'
+import { Icon } from './Icon'
 import { PlayOptions } from './PlayOptions'
 import { StatusNote } from './StatusNote'
 import { Tip } from './Tip'
@@ -22,18 +23,6 @@ function Kbd({ children }: { children: ReactNode }) {
     </span>
   )
 }
-
-const PlayIcon = () => (
-  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-    <path d="M3.5 2v8l6.5-4z" />
-  </svg>
-)
-
-const CheckIcon = () => (
-  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 7.5 6 10.5 11 4" />
-  </svg>
-)
 
 /** 「已录下 3.2 秒」里的那个数 */
 const seconds = (ms: number): string => (ms / 1000).toFixed(1)
@@ -338,7 +327,7 @@ export function ShadowControls() {
 
         {phase === 'done' && entry && (
           <span className="ep-rec-done" data-testid="record-done">
-            <CheckIcon /> 已录下 {seconds(entry.durationMs)} 秒
+            <Icon name="check" /> 已录下 {seconds(entry.durationMs)} 秒
           </span>
         )}
 
@@ -456,7 +445,7 @@ export function ShadowControls() {
             inert={locked('listen')}
             onClick={() => void recordListen()}
           >
-            <PlayIcon /> 听我的 <Kbd>L</Kbd>
+            <Icon name="play-solid" size={12} /> 听我的 <Kbd>L</Kbd>
           </button>
           <button
             type="button"
@@ -465,7 +454,7 @@ export function ShadowControls() {
             inert={locked('compare')}
             onClick={() => void recordCompare()}
           >
-            <PlayIcon /> 原声接我的 <Kbd>O</Kbd>
+            <Icon name="play-solid" size={12} /> 原声接我的 <Kbd>O</Kbd>
           </button>
           {review && (
             <>

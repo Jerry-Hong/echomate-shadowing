@@ -84,6 +84,7 @@ test.describe('头部', () => {
     const change = head.getByTestId('change-video')
     await expect(change).toHaveText('换一个视频')
     await expect(change.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+    await expect(change.locator('svg')).toHaveAttribute('data-icon', 'arrow-left-right')
     await unhover(window)
     const look = await change.evaluate((el) => {
       const cs = getComputedStyle(el)
@@ -107,7 +108,7 @@ test.describe('头部', () => {
       deco: 'none',
     })
     const icon = (await change.locator('svg').boundingBox())!
-    expect([Math.round(icon.width), Math.round(icon.height)]).toEqual([13, 13])
+    expect([Math.round(icon.width), Math.round(icon.height)]).toEqual([14, 14])
 
     const headBox = (await head.boundingBox())!
     const labelBox = (await head.locator('.ep-label').boundingBox())!
@@ -212,7 +213,7 @@ test.describe('「遮盖选项」浮层', () => {
       border: 'rgb(18, 18, 18)',
     })
 
-    // 跟随播放：标题在左、滑动开关在右，默认开；下面一行说明
+    // 跟随播放：标题在左、开关（36×20 方角）在右，默认开；下面一行说明
     const follow = window.getByTestId('follow-toggle')
     await expect(follow).toHaveRole('switch')
     await expect(follow).toHaveAccessibleName('跟随播放')
@@ -231,7 +232,7 @@ test.describe('「遮盖选项」浮层', () => {
         gapRight: Math.round(box.right - 1 - padRight - sw.right),
       }
     })
-    expect(row).toEqual({ width: 44, height: 26, titleLeftOfSwitch: true, gapRight: 0 })
+    expect(row).toEqual({ width: 36, height: 20, titleLeftOfSwitch: true, gapRight: 0 })
     await follow.click()
     await expect(follow).toHaveAttribute('aria-checked', 'false')
     await expect(follow).toHaveAttribute('data-on', 'false')
@@ -521,7 +522,7 @@ test('停在句末且这句有录音：状态行右边写「已录下」，多�
   // 状态：绿色对勾 + 文字，无边框
   const done = window.getByTestId('record-done')
   await expect(done).toHaveText('已录下 1.7 秒')
-  await expect(done.locator('svg')).toBeVisible()
+  await expect(done.locator('svg')).toHaveAttribute('data-icon', 'check')
   expect(await done.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(39, 119, 63)')
 
   // 回听那一行：两个次要按钮，键位标在按钮里

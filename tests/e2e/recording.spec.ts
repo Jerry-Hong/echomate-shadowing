@@ -653,7 +653,13 @@ test.describe('手动录音', () => {
     expect(shown).toBeGreaterThan(1)
     expect(shown).toBeLessThan(4)
     expect(await done.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(39, 119, 63)')
-    await expect(done.locator('svg')).toBeVisible()
+    await expect(done.locator('svg')).toHaveAttribute('data-icon', 'check')
+    // 回听的两个按钮带实心的播放三角，不是 Lucide 的空心 play
+    for (const id of ['record-listen', 'record-compare']) {
+      const tri = window.getByTestId(id).locator('svg')
+      await expect(tri).toHaveAttribute('data-icon', 'play-solid')
+      await expect(tri).toHaveAttribute('fill', 'currentColor')
+    }
 
     expect((await toggle(window).textContent())?.replace(/\s+/g, ' ').trim()).toBe('重录 ↩')
     await expect(window.getByTestId('record-review-row')).toBeVisible()

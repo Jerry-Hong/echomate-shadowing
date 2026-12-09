@@ -576,7 +576,7 @@ test.describe('从这些开始', () => {
     const first = (await thumbs.first().boundingBox())!
     expect(first.width).toBeGreaterThan(100)
     expect(Math.abs(first.width / first.height - 16 / 9)).toBeLessThan(0.05)
-    await expect(thumbs.first().locator('svg')).toBeVisible()
+    await expect(thumbs.first().locator('svg')).toHaveAttribute('data-icon', 'play-solid')
 
     const requested = await window.evaluate(() =>
       performance

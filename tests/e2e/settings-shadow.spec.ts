@@ -473,20 +473,47 @@ test.describe('设置是盖在当前页面上的浮层', () => {
     }
     await expect(page.locator('input[type="radio"], input[type="checkbox"]')).toHaveCount(0)
 
-    // 滑动开关：轨道 44×26，开了之后圆点滑到右边
+    // 开关：36×20 的方角框，关着白底灰边灰块，开了变墨色实底、白块滑到右边（离外沿都是 4px）
     const sw = window.getByTestId('study-beep')
     await expect(sw).toHaveAttribute('role', 'switch')
     await sw.scrollIntoViewIfNeeded()
     const box = (await sw.boundingBox())!
-    expect([Math.round(box.width), Math.round(box.height)]).toEqual([44, 26])
+    expect([Math.round(box.width), Math.round(box.height)]).toEqual([36, 20])
+    const swLook = () =>
+      sw.evaluate((el) => {
+        const cs = getComputedStyle(el)
+        const knob = getComputedStyle(el.querySelector('.slide-switch-knob')!)
+        return {
+          radius: cs.borderRadius,
+          border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
+          bg: cs.backgroundColor,
+          knob: `${knob.width} ${knob.height} ${knob.borderRadius} ${knob.backgroundColor}`,
+        }
+      })
+    await window.mouse.move(0, 0)
+    expect(await swLook()).toEqual({
+      radius: '3px',
+      border: '1px solid rgb(143, 143, 143)',
+      bg: 'rgb(255, 255, 255)',
+      knob: '12px 12px 1px rgb(143, 143, 143)',
+    })
     const knobOffset = () =>
       sw.evaluate((el) =>
         Math.round(el.querySelector('.slide-switch-knob')!.getBoundingClientRect().left - el.getBoundingClientRect().left),
       )
-    await expect.poll(knobOffset).toBe(3)
+    await expect.poll(knobOffset).toBe(4)
     await sw.click()
     await expect(sw).toHaveAttribute('aria-checked', 'true')
-    await expect.poll(knobOffset).toBe(21)
+    await expect.poll(knobOffset).toBe(20)
+    await window.mouse.move(0, 0)
+    await expect
+      .poll(swLook)
+      .toEqual({
+        radius: '3px',
+        border: '1px solid rgb(18, 18, 18)',
+        bg: 'rgb(18, 18, 18)',
+        knob: '12px 12px 1px rgb(255, 255, 255)',
+      })
 
     // 把能出现的按钮都摆出来，再数实色底的：只有 AI 服务的「保存」
     await window.getByTestId('about-me-edit').click()
