@@ -89,6 +89,8 @@ async function launch(opts: LaunchOpts = {}) {
     SHADOW_FIXTURE_CAPTIONS: FIXTURE,
     SHADOW_PUNCTUATE: '1',
     SHADOW_NO_NETWORK: '1',
+    // 截的是卡片，不是首次启动引导
+    SHADOW_ONBOARDED: '1',
     NODE_ENV: 'test',
   }
   // ⚠️ 词典**不设替身**：截图要看真词典给的中文释义，替身只有固定音标

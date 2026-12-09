@@ -67,6 +67,11 @@ const KEYS = {
   */
   // 键名刻意不带 key / token / secret 字样：settings 表是明文的，有用例按键名扫这张表
   keychainOkVersion: 'secureStore.okVersion',
+  /*
+    首次启动引导走完（或被跳过）的时刻，毫秒时间戳。没有这一行 = 还没走过，下次启动要出引导。
+    记时刻而不是记一个 '1'：排查"为什么这台机器没出引导"时，看得出是哪天走完的。
+  */
+  onboardingDoneAt: 'onboarding.doneAt',
 } as const
 
 function get(db: Db, key: string): string | null {
@@ -328,4 +333,19 @@ export function readKeychainOkVersion(db: Db): string | null {
 
 export function writeKeychainOkVersion(db: Db, version: string): void {
   set(db, KEYS.keychainOkVersion, version)
+}
+
+// ---------------------------------------------------------------------------
+// 首次启动引导
+// ---------------------------------------------------------------------------
+
+/** 引导走完（或跳过）了没有。只看这一行**在不在**，不解析它的值 */
+export function readOnboardingDone(db: Db): boolean {
+  return get(db, KEYS.onboardingDoneAt) !== null
+}
+
+/** 记下"引导已经走完"。重复调用不改第一次记下的时刻 */
+export function writeOnboardingDone(db: Db, now: number): void {
+  if (readOnboardingDone(db)) return
+  set(db, KEYS.onboardingDoneAt, String(Math.floor(now)))
 }

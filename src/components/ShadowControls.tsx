@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isRecordFull } from '@shared/record-config'
 import { hasValidRecording } from '@shared/recording'
 import { formatTime } from '@shared/youtube'
+import { GuideBanner } from '../onboarding/GuideBanner'
+import type { GuideControl } from '../onboarding/guide'
+import { useGuide } from '../onboarding/useGuide'
 import { useLookupStore } from '../store/lookup'
 import { micLevel, usePlayerStore } from '../store/player'
 import { useRecordingStore } from '../store/recording'
@@ -188,14 +191,36 @@ export function ShadowControls() {
    * 「继续」是不是此刻该按的那个键。轮到用户时是；视频停着等用户开始时也是
    * （刚加载完，整屏只有它能让事情往下走）。播放中不是。
    */
-  const continuePrimary = yourTurn || phase === 'waiting'
+  const continueWanted = yourTurn || phase === 'waiting'
   const n = shadowIndex + 1
+
+  /**
+   * 首次启动的上手引导（设计稿 Guide1～5）。不在引导里时是 null，下面一切照常。
+   *
+   * 引导是在**这套真实的控件**上走的：它不另画按钮，只做三件事——
+   * 给这一步要按的那个按钮套一圈环、把其余按钮锁住、把提示行换成它的横幅。
+   * `guiding` 为真 = 还在一步一步走（到了完成页就全部放开）。
+   */
+  const guide = useGuide()
+  const guiding = guide?.running ?? false
+  const ring = (control: GuideControl) =>
+    guiding && guide?.target === control ? ' ob-target' : ''
+  const locked = (control: GuideControl) =>
+    guiding && (guide?.locked(control) ?? false)
+  // 引导让用户去录音的那两步里，「继续」不是该按的键——一屏只有一个主要按钮
+  const continuePrimary =
+    continueWanted && !(guiding && (guide?.step === 'record' || guide?.step === 'stop'))
+  /** 没有麦克风的那条路上，录音键是灰的（设计稿 GuideNoMic） */
+  const guideNoMic = guiding && guide?.step === 'speak'
 
   const statusMain =
     phase === 'ended'
       ? '已读到末尾'
       : phase === 'waiting'
-        ? `第 ${n} 句 · 等你开始`
+        ? // 引导的第一步：这是用户第一次见到这个界面，说"准备好了"而不是"等你开始"
+          guiding
+          ? `第 ${n} 句 · 准备好了`
+          : `第 ${n} 句 · 等你开始`
         : phase === 'playing'
           ? `第 ${n} 句 · 正在播原声`
           : `第 ${n} 句 · 轮到你了`
@@ -203,7 +228,9 @@ export function ShadowControls() {
     phase === 'ended'
       ? '按 ← 回到最后一句'
       : phase === 'waiting'
-        ? '按空格播这一句'
+        ? guiding
+          ? '先听一遍原声'
+          : '按空格播这一句'
         : phase === 'playing'
         ? '播完会停下等你'
         : phase === 'recording'
@@ -212,7 +239,9 @@ export function ShadowControls() {
             ? '查完词再读也行，不会催你'
             : phase === 'done'
               ? '听一下读得怎么样'
-              : '跟着读一遍'
+              : guiding
+                ? '照着刚才那句读一遍'
+                : '跟着读一遍'
   const hint =
     phase === 'ended'
       ? '整个视频都读完了。想再练哪一句，在右边那一句的句尾点重播。'
@@ -297,7 +326,13 @@ export function ShadowControls() {
 
         {/* ---- 第 2 行：按钮。快捷键以小方框标在按钮里 ---- */}
         <div className="ep-shadow-actions">
-          <button type="button" className="ep-btn" data-testid="shadow-prev" onClick={shadowPrev}>
+          <button
+            type="button"
+            className="ep-btn"
+            data-testid="shadow-prev"
+            inert={locked('prev')}
+            onClick={shadowPrev}
+          >
             上一句 <Kbd>←</Kbd>
           </button>
           <button
@@ -305,6 +340,7 @@ export function ShadowControls() {
             className="ep-btn"
             data-testid="shadow-repeat"
             disabled={shadowIndex < 0}
+            inert={locked('repeat')}
             onClick={shadowRepeat}
           >
             重复本句 <Kbd>R</Kbd>
@@ -318,9 +354,10 @@ export function ShadowControls() {
           {phase === 'recording' ? (
             <button
               type="button"
-              className="ep-btn ep-rec-stop"
+              className={`ep-btn ep-rec-stop${ring('record')}`}
               data-testid="record-toggle"
               data-rec="recording"
+              inert={locked('record')}
               onClick={recordToggle}
             >
               <span className="ep-rec-square" aria-hidden="true" /> 结束录音 <Kbd>回车</Kbd>
@@ -328,10 +365,11 @@ export function ShadowControls() {
           ) : (
             <button
               type="button"
-              className="ep-btn"
+              className={`ep-btn${ring('record')}`}
               data-testid="record-toggle"
               data-rec={rec.phase}
-              disabled={!yourTurn || rec.phase === 'starting' || recordFull}
+              disabled={!yourTurn || rec.phase === 'starting' || recordFull || guideNoMic}
+              inert={locked('record')}
               onClick={recordToggle}
             >
               <span className="ep-rec-dot" aria-hidden="true" />{' '}
@@ -347,13 +385,15 @@ export function ShadowControls() {
           */}
           <button
             type="button"
-            className={`ep-btn ep-shadow-continue ${continuePrimary ? 'primary' : ''}`}
+            className={`ep-btn ep-shadow-continue ${continuePrimary ? 'primary' : ''}${ring('continue')}`}
             data-testid="shadow-continue"
             data-primary={continuePrimary}
             disabled={shadowIndex < 0}
+            inert={locked('continue')}
             onClick={shadowContinue}
           >
-            继续 <Kbd>空格</Kbd>
+            {/* 引导的第一步把这个键叫「播放这一句」：用户还没听过任何一句，"继续"无从说起 */}
+            {guiding && phase === 'waiting' ? '播放这一句' : '继续'} <Kbd>空格</Kbd>
           </button>
 
           <button
@@ -361,6 +401,7 @@ export function ShadowControls() {
             className="ep-btn"
             data-testid="shadow-next"
             disabled={shadowIndex < 0 || shadowIndex >= units.length - 1}
+            inert={locked('next')}
             onClick={shadowNext}
           >
             下一句 <Kbd>→</Kbd>
@@ -376,16 +417,18 @@ export function ShadowControls() {
             <span className="ep-shadow-review-label">回听</span>
             <button
               type="button"
-              className="ep-btn"
+              className={`ep-btn${ring('listen')}`}
               data-testid="record-listen"
+              inert={locked('listen')}
               onClick={() => void recordListen()}
             >
               <PlayIcon /> 听我的 <Kbd>L</Kbd>
             </button>
             <button
               type="button"
-              className="ep-btn"
+              className={`ep-btn${ring('compare')}`}
               data-testid="record-compare"
+              inert={locked('compare')}
               onClick={() => void recordCompare()}
             >
               <PlayIcon /> 原声接我的 <Kbd>C</Kbd>
@@ -401,6 +444,7 @@ export function ShadowControls() {
                   type="button"
                   className="ep-link"
                   data-testid="record-stop"
+                  inert={locked('stop-review')}
                   onClick={recordStopReview}
                 >
                   停
@@ -410,9 +454,22 @@ export function ShadowControls() {
           </div>
         )}
 
-        <p className="ep-shadow-hint" data-testid="shadow-hint">
-          {hint}
-        </p>
+        {/*
+          引导期间，提示行让位给引导的横幅：两处同时教"接下来按什么"只会互相打架。
+          没有麦克风权限的那条路上多一行去哪儿打开的指引（开麦失败的报错在下面，已经说过就不重复）。
+        */}
+        {guideNoMic && guide?.micDenied && !micError && (
+          <p className="ob-nomic-note" data-testid="guide-nomic-note">
+            录音需要麦克风权限。想打开的话，到「系统设置 › 隐私与安全性 › 麦克风」里打开 EchoMate。
+          </p>
+        )}
+        {guide ? (
+          <GuideBanner guide={guide} />
+        ) : (
+          <p className="ep-shadow-hint" data-testid="shadow-hint">
+            {hint}
+          </p>
+        )}
 
         {notice && (
           <p className="ep-shadow-hint" data-testid="shadow-notice" role="status">
@@ -447,9 +504,12 @@ export function ShadowControls() {
         />
       </section>
 
-      <p className="ep-shadow-note" data-testid="shadow-note">
-        每句播完都会停下等你。什么时候开始录、什么时候结束，都由你按回车决定。录音只存在这台电脑上。
-      </p>
+      {/* 引导里这几句话已经在介绍那两屏说过了，这里不再重复 */}
+      {!guide && (
+        <p className="ep-shadow-note" data-testid="shadow-note">
+          每句播完都会停下等你。什么时候开始录、什么时候结束，都由你按回车决定。录音只存在这台电脑上。
+        </p>
+      )}
     </>
   )
 }
