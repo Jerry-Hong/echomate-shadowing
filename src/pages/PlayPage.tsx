@@ -9,6 +9,7 @@ import { SelfCheck } from '../components/SelfCheck'
 import { StarterVideos } from '../components/StarterVideos'
 import { TranscriptPanel } from '../components/TranscriptPanel'
 import { RecentVideos } from '../components/VideoLibrary'
+import { isKeyboardFocused } from '../hooks/focusModality'
 import { findUnitByText } from '@shared/transcript'
 import { parseVideoId } from '@shared/youtube'
 import { useCaptionsStore } from '../store/captions'
@@ -179,25 +180,17 @@ export function PlayPage() {
    * 四种情况下**不插手**：
    *   · 在输入框里打字（URL 栏、手动查词、设置页的各种输入）；
    *   · 带着 ⌘ / Ctrl / Alt 的组合键（⌘R 是刷新、⌘C 是复制，不是我们的）；
-   *   · 这一页没在显示（切到了生词本 / 复习）、设置开着、或者有确认弹窗开着；
+   *   · 这一页没在显示（切到了生词本 / 复习）、设置或「今日已练」浮层开着、或者有确认弹窗开着；
    *   · **用键盘**走到某个按钮上（Tab）之后按的空格 / 回车——那是在按那个按钮。
    *     鼠标点过的按钮不算：刚点过「继续」或某一句的重播，焦点还留在那个按钮上，
    *     这时按空格要的是"继续"，而不是把那个按钮再按一次
    *     （不处理的话会一次走两句，或者把刚听完的那一句又重播一遍）。
+   *     怎么分辨这两种焦点见 hooks/focusModality.ts。
    *
-   * "焦点是不是鼠标点出来的"要自己记：`:focus-visible` 在按下任何键之后就对当前焦点
-   * 生效了，等键盘事件到这儿时已经分不出来。
+   * 按住不放（系统的按键重复）只算一次：一次按键是一个动作。不拦的话，按住回车
+   * 麦克风会反复开关，按住空格会一句没听就一路跳下去。
    */
   useEffect(() => {
-    /** 最近一次被鼠标按下的那个按钮；焦点一挪到别处就作废 */
-    let pointerFocused: Element | null = null
-    const onPointerDown = (e: PointerEvent) => {
-      pointerFocused = (e.target as Element | null)?.closest('button, a[href], [role="button"]') ?? null
-    }
-    const onFocusIn = (e: FocusEvent) => {
-      if (e.target !== pointerFocused) pointerFocused = null
-    }
-
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
 
@@ -215,7 +208,8 @@ export function PlayPage() {
       if (!page || page.offsetParent === null) return
       // 设置浮层开着：键是给浮层里的控件用的，不能让底下的视频跟着动
       if (useUiStore.getState().settingsOpen) return
-      if (document.querySelector('.modal-backdrop')) return
+      // 「今日已练」浮层（连同里面的清零确认）同理：R、方向键不该隔着它去动视频
+      if (document.querySelector('.modal-backdrop, [data-testid="today-panel"]')) return
       // 首次启动引导：介绍盖着界面时一个键都不收；上手时只收这一步要按的那个键
       if (onboardingBlocksKey(e.code)) return
 
@@ -223,13 +217,16 @@ export function PlayPage() {
       if (!s.videoId) return
 
       const onButton = el != null && el.matches('button, a[href], [role="button"]')
-      const keyboardFocused = onButton && el !== pointerFocused
+      const keyboardFocused = onButton && isKeyboardFocused(el)
       const shadowing = s.units.length > 0
 
       const run = (fn: () => void) => {
         e.preventDefault()
-        // 焦点留在鼠标点过的按钮上：把它放掉，不然空格松开时浏览器还会再"点"它一次
-        if (onButton) el.blur()
+        // 按住不放的重复：键照样吃掉（不让空格滚页面），动作不再做
+        if (e.repeat) return
+        // 焦点留在鼠标点过的按钮上：把它放掉，不然空格松开时浏览器还会再"点"它一次。
+        // 用键盘走到的按钮不放：放掉的话焦点环就没了，人不知道自己停在哪
+        if (onButton && !keyboardFocused) el.blur()
         fn()
       }
 
@@ -243,8 +240,7 @@ export function PlayPage() {
       switch (e.code) {
         case 'Escape':
           // 查词卡片开着：Esc 关掉它（卡片在字幕流里，不抢焦点，所以由这里统一收）
-          // 「遮盖选项」浮层开着时 Esc 是关浮层的（它自己听），不顺手把卡片也关了
-          if (document.querySelector('[data-testid="transcript-info"]')) break
+          // 「遮盖选项」浮层开着时 Esc 是关浮层的：它自己听，并且不让这一下传到这里
           if (useLookupStore.getState().status !== 'idle') run(useLookupStore.getState().close)
           break
         case 'Enter':
@@ -273,13 +269,7 @@ export function PlayPage() {
       }
     }
     window.addEventListener('keydown', onKey)
-    window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('focusin', onFocusIn)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('focusin', onFocusIn)
-    }
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   /**

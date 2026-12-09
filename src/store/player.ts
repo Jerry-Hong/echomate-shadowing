@@ -891,6 +891,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     shadowContinue() {
       const s = get()
       if (s.units.length === 0) return
+      /**
+       * 已读到末尾（或者进度被拖到了最后一句之后）：没有"下一句"了。
+       * 「继续」按钮这时是禁用的，空格走的也是这里，得是同一条规矩——
+       * 不拦的话 `nextUnitIndex(units, -1)` 算出来是 0，整个视频跳回第 1 句重播。
+       */
+      if (s.shadowIndex < 0) return
 
       /**
        * 没停在句末、播放器自己又是停着的（比如在 YouTube 画面里点了暂停）：

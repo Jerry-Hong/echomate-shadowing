@@ -23,6 +23,13 @@ export interface StarterGroup {
   videos: StarterVideo[]
 }
 
+/**
+ * 首次启动引导用来上手的那个视频：Grit（「入门」组的第一个）。
+ * 6 分钟、语速慢、有人工字幕——第一句就短，适合"听一句、说一句"。
+ * 放在 shared：渲染层用它开引导，主进程用它认出"库里只有引导自己放进去的那一个"。
+ */
+export const GUIDE_VIDEO_ID = 'H14bBuluwB8'
+
 export const STARTER_GROUPS: StarterGroup[] = [
   {
     id: 'easy',

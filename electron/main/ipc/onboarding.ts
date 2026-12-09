@@ -1,8 +1,24 @@
 import { ipcMain } from 'electron'
+import { GUIDE_VIDEO_ID } from '@shared/starter-videos'
 import type { Db } from '../services/db'
 import { readOnboardingDone, writeOnboardingDone } from '../services/settings'
 
 type Env = Record<string, string | undefined>
+
+/**
+ * 这个库是不是已经被人用过了：有引导示例之外的视频，或者生词本里有东西。
+ *
+ * 引导是这一版才有的，老库里自然没有"走完了"那一行——但已经攒了视频和生词的人
+ * 不是新手，升级后不该再被带着"听一句、说一句"，更不该替他联网去开示例视频。
+ *
+ * 示例视频本身不算：引导第 1 屏一出现就在后台把它放进库了，没走完就退出的人
+ * 下次启动还要接着看引导。学习时长也不算，理由相同（上手引导里播的那几句会计时）。
+ */
+function hasPriorUse(db: Db): boolean {
+  const video = db.prepare('SELECT 1 FROM videos WHERE video_id <> ? LIMIT 1').get(GUIDE_VIDEO_ID)
+  if (video) return true
+  return db.prepare('SELECT 1 FROM vocab_items LIMIT 1').get() !== undefined
+}
 
 /**
  * 这次启动要不要出首次启动引导。
@@ -10,10 +26,18 @@ type Env = Record<string, string | undefined>
  * `SHADOW_ONBOARDED=1` 是测试用的缝：端到端用例默认都设它，四百多条用例
  * 不必每条先点掉引导。引导自己的用例不设它，走的就是库里那一行。
  * 库没起来时不出引导——那时候应用本身就不正常，不该再盖一层介绍上去。
+ *
+ * 老库升级上来（见 hasPriorUse）当作已经走完，并且**就地记下**：
+ * 之后他把视频和生词都删光，也不会突然冒出一段新手引导。
  */
-export function onboardingPending(db: Db | null, env: Env = process.env): boolean {
+export function onboardingPending(db: Db | null, env: Env = process.env, now: number = Date.now()): boolean {
   if (env.SHADOW_ONBOARDED === '1') return false
-  return db !== null && !readOnboardingDone(db)
+  if (db === null || readOnboardingDone(db)) return false
+  if (hasPriorUse(db)) {
+    writeOnboardingDone(db, now)
+    return false
+  }
+  return true
 }
 
 /**

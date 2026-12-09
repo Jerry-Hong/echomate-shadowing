@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { formatBytes } from '@shared/record-config'
+import { useModalFocus } from '../hooks/useModalFocus'
 import { useRecordingStore } from '../store/recording'
 
 /**
@@ -29,11 +30,11 @@ export function RecordCleanupConfirm() {
 
   const cancelRef = useRef<HTMLButtonElement>(null)
 
+  const dialogRef = useRef<HTMLDivElement>(null)
+
   // 弹窗一出来焦点落在「取消」上：回车这时按下去是取消，不是删掉全部录音
-  // （和视频库那个删除确认同一条规矩）
-  useEffect(() => {
-    if (confirming) cancelRef.current?.focus()
-  }, [confirming])
+  // （和视频库那个删除确认同一条规矩）。Tab 圈在框里，关掉后焦点还给「清理录音」
+  useModalFocus(confirming, dialogRef, cancelRef)
 
   // Esc = 取消。挂在 window 上而不是弹窗元素上：焦点可能被用户点到别处，
   // 挂在元素上的 onKeyDown 那时就收不到了，而 Esc 必须总是管用
@@ -64,6 +65,7 @@ export function RecordCleanupConfirm() {
           >
             <div
               className="modal"
+              ref={dialogRef}
               role="dialog"
               aria-modal="true"
               aria-labelledby="record-cleanup-title"

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { VideoSummary } from '@shared/types'
 import { formatTime } from '@shared/youtube'
+import { useModalFocus } from '../hooks/useModalFocus'
 import { useVideosStore } from '../store/videos'
 
 /**
@@ -44,13 +45,13 @@ export function RecentVideos({ onOpen }: { onOpen: (url: string) => void }) {
 
   const target = removing ? (items.find((v) => v.videoId === removing) ?? null) : null
 
+  const dialogRef = useRef<HTMLDivElement>(null)
+
   /**
    * 确认框一开，焦点落在「取消」上——不可恢复的操作，回车默认是"不删"。
-   * Esc 关掉（等于取消）。
+   * Tab 圈在框里；取消后焦点回到那一行的「删除」。Esc 关掉（等于取消）。
    */
-  useEffect(() => {
-    if (target) cancelRef.current?.focus()
-  }, [target])
+  useModalFocus(target !== null, dialogRef, cancelRef)
 
   useEffect(() => {
     if (!target) return
@@ -140,6 +141,7 @@ export function RecentVideos({ onOpen }: { onOpen: (url: string) => void }) {
           >
             <div
               className="modal"
+              ref={dialogRef}
               role="dialog"
               aria-modal="true"
               aria-labelledby="library-confirm-title"

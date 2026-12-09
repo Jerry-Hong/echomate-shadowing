@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { MicFailureKind } from '@shared/mic'
-import { starterUrl } from '@shared/starter-videos'
+import { GUIDE_VIDEO_ID, starterUrl } from '@shared/starter-videos'
 import { MicUnavailable } from '../recorder/mic'
 import { useCaptionsStore } from '../store/captions'
 import { useTipsStore } from '../store/tips'
@@ -8,11 +8,8 @@ import { useVideosStore } from '../store/videos'
 import type { GuideStep } from './guide'
 import { openMicTest, type MicTest } from './micTest'
 
-/**
- * 引导用来上手的那个视频：Grit（shared/starter-videos.ts「入门」组的第一个）。
- * 6 分钟、语速慢、有人工字幕——第一句就短，适合"听一句、说一句"。
- */
-export const GUIDE_VIDEO_ID = 'H14bBuluwB8'
+// 引导用来上手的那个视频（定义在 shared/starter-videos.ts，主进程也要认它）
+export { GUIDE_VIDEO_ID }
 export const GUIDE_VIDEO_URL = starterUrl(GUIDE_VIDEO_ID)
 
 /**

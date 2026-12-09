@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 /**
  * 钥匙串说明（设计稿 Keychain.dc.html）。
@@ -42,9 +42,21 @@ export function KeychainNotice({
 }: KeychainNoticeProps): ReactNode {
   const copy = KEYCHAIN_COPY[kind]
   const hasActions = Boolean(onContinue || onSkip)
+
+  /**
+   * 带按钮的那一种（第一次要用存着的密钥时）是点了「AI 讲解」/ 加载视频之后才冒出来的，
+   * 而且长在一个会滚动的栏里（查词卡片的最底下）。不把它带进可视区，用户看到的就是
+   * "点了没反应"——说明和「继续」都在下面看不见的地方。
+   * `nearest`：本来就看得全时一动不动。
+   */
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (hasActions) ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [hasActions])
+
   return (
     // status 而不是 alert：这是事先的说明，不是出了什么事
-    <div className="keychain-notice" data-testid={testId} data-kind={kind} role="status">
+    <div className="keychain-notice" data-testid={testId} data-kind={kind} role="status" ref={ref}>
       <strong data-testid="keychain-notice-title">{copy.title}</strong>
       <span className="keychain-notice-body">{copy.body}</span>
       {hasActions && (

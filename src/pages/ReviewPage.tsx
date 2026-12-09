@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { GRADE_LABEL, PACE_LABEL, REVIEW_GRADES } from '@shared/review'
 import type { ReviewGrade } from '@shared/types'
 import { CardBody } from '../components/CardBody'
+import { isKeyboardFocused } from '../hooks/focusModality'
 import { useDictLookup } from '../hooks/useDictLookup'
 import { useUiStore } from '../store/ui'
 import { useVocabStore } from '../store/vocab'
@@ -85,6 +86,8 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
         不该翻开底下的答案、更不该给它评分。
       */
       if (useUiStore.getState().settingsOpen) return
+      // 「今日已练」浮层（连同清零确认）同理：在它的按钮上按空格是按那个按钮，按数字不该隔着它评分
+      if (document.querySelector('[data-testid="today-panel"]')) return
       // 在输入框里打字时不抢键
       const el = document.activeElement
       if (
@@ -98,15 +101,19 @@ export function ReviewPage({ onJump }: { onJump?: () => void }) {
       if (e.code === 'Space') {
         e.stopPropagation()
         /*
-          答案还盖着：空格就是「看答案」，不管焦点在哪个按钮上。
+          答案还盖着：空格就是「看答案」，哪怕焦点留在某个**鼠标点过**的按钮上。
           最常见的情形是刚点了顶栏的「复习」进来，焦点还留在那个标签上——
           这时候按空格没反应的话，按钮上写的那个键位就是假的。
           （按钮的"空格 = 点击"发生在松键时，所以松键那一下也要吃掉，见 onKeyUp。）
+
+          用 Tab 走到某个按钮上再按空格则是在按那个按钮（「设置」「今日已练」…），
+          照常让它按下去——怎么分辨见 hooks/focusModality.ts。
 
           答案已经翻开：空格没有自己的含义，焦点在按钮上就让它照常按下去——
           用 Tab 走到「忘了」再按空格的人，要的就是「忘了」。
         */
         const onButton = el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement
+        if (onButton && isKeyboardFocused(el)) return
         if (k.hasCard && !k.revealed) {
           e.preventDefault()
           swallowSpaceUp = true

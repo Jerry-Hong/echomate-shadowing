@@ -3,6 +3,7 @@ import { RecordCleanupConfirm } from './components/RecordCleanupConfirm'
 import { Splash } from './components/Splash'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 import { Onboarding } from './onboarding/Onboarding'
+import { usePlayerStore } from './store/player'
 import { useSpeechStore } from './store/speech'
 import { useUiStore } from './store/ui'
 import { StudyTimer } from './components/StudyTimer'
@@ -40,6 +41,17 @@ export function App() {
   const openSettings = useUiStore((s) => s.openSettings)
   const due = useVocabStore((s) => s.summary.due)
   const loadVocab = useVocabStore((s) => s.load)
+
+  /**
+   * 离开跟读画面（切到生词本 / 复习）或者设置盖上来时，正在录的那一句就地结束并保存。
+   *
+   * 播放页切走只是隐藏，不卸载；它的快捷键在看不见时又不收键——不在这里收尾的话，
+   * 麦克风会一直开着，界面上却没有任何「正在录」，回车也停不掉它。
+   * 保存而不是丢弃：和「继续」、换句是同一条规矩（见 player store 的 finishRecording）。
+   */
+  useEffect(() => {
+    if (tab !== 'play' || showSettings) usePlayerStore.getState().recordStop()
+  }, [tab, showSettings])
 
   /**
    * 复习角标的数字（v2-M5 §7.1 第 5 条）。

@@ -254,6 +254,11 @@ function OptionsPopover({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        /*
+          不往 window 传：播放页在那儿听 Esc 关查词卡片。一下 Esc 只关最上面这一层。
+          （靠"浮层还在不在 DOM 里"来判断行不通——事件冒到 window 之前 React 已经把它卸了。）
+        */
+        e.stopPropagation()
         onClose()
       }
     }

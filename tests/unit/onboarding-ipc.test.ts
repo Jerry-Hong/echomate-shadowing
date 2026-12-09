@@ -73,6 +73,35 @@ describe('引导走完了没有', () => {
     expect(onboardingPending(db, { SHADOW_ONBOARDED: '' })).toBe(true)
   })
 
+  describe('老库升级上来（没有"走完了"那一行，但已经有人在用）', () => {
+    const addVideo = (videoId: string) =>
+      db!
+        .prepare("INSERT INTO videos (video_id, url, title, created_at) VALUES (?, ?, 't', 1)")
+        .run(videoId, `https://www.youtube.com/watch?v=${videoId}`)
+    const addVocab = () =>
+      db!
+        .prepare("INSERT INTO vocab_items (term, kind, card_json, created_at) VALUES ('grit', 'word', '{}', 1)")
+        .run()
+
+    it('库里有别的视频：不出引导，并且就地记下', () => {
+      addVideo('dQw4w9WgXcQ')
+      expect(onboardingPending(db, {}, 5000)).toBe(false)
+      expect(doneRow()).toEqual({ value: '5000' })
+    })
+
+    it('生词本里有东西：不出引导', () => {
+      addVocab()
+      expect(onboardingPending(db, {}, 5000)).toBe(false)
+      expect(readOnboardingDone(db!)).toBe(true)
+    })
+
+    it('只有引导自己放进去的示例视频：那是没走完就退出，下次还要出', () => {
+      addVideo('H14bBuluwB8')
+      expect(onboardingPending(db, {})).toBe(true)
+      expect(doneRow()).toBeUndefined()
+    })
+  })
+
   it('库没起来：不出引导', () => {
     expect(onboardingPending(null, {})).toBe(false)
   })
