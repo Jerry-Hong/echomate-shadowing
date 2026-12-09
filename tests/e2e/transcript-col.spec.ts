@@ -115,44 +115,91 @@ test.describe('头部', () => {
 })
 
 test.describe('「遮盖选项」浮层', () => {
-  test('里面是遮盖模式和比例的分段选择、「跟随播放」开关、字幕信息和「补标点」', async ({
+  /** 设计稿 PopMask：从上到下是「字幕遮盖」「遮多少」「跟随播放」、字幕信息三行；自动字幕多一项「补标点」 */
+  test('里面是「字幕遮盖」「遮多少」两组分段选择、「跟随播放」开关、字幕信息和「补标点」', async ({
     window,
   }) => {
     await openVideo(window)
     await openTranscriptInfo(window)
     const pop = window.getByTestId('transcript-info')
     await expect(window.getByTestId('mask-options')).toHaveAttribute('aria-expanded', 'true')
+    await expect(pop).toHaveRole('dialog')
+    await expect(pop).toHaveAttribute('aria-label', '遮盖选项')
 
-    // 遮盖：两个分段选择。选「不遮盖」时比例那一组不可用
-    await expect(pop.getByRole('group', { name: '字幕遮盖模式' })).toBeVisible()
-    await expect(pop.getByRole('group', { name: '遮盖比例' })).toBeVisible()
-    await expect(window.getByTestId('mask-mode-none')).toHaveAttribute('data-on', 'true')
-    await expect(window.getByTestId('mask-ratio-50')).toBeDisabled()
-    await expect(window.getByTestId('mask-ratio-100')).toBeDisabled()
+    // 遮盖：两组分段选择，各带一个小标题和一行说明
+    const modes = pop.getByRole('group', { name: '字幕遮盖' })
+    const ratios = pop.getByRole('group', { name: '遮多少' })
+    await expect(modes.getByRole('button')).toHaveText(['不遮盖', '始终遮盖', '边听边揭'])
+    await expect(ratios.getByRole('button')).toHaveText(['一半', '全部'])
+    await expect(window.getByTestId('mask-mode-hint')).toHaveText('边听边揭：这一句读完才露出文字。')
+    await expect(window.getByTestId('mask-ratio-hint')).toHaveText(
+      '优先遮不常见的词。同一个视频里被遮的词是固定的。',
+    )
+    await expect(window.getByTestId('mask-mode-none')).toHaveAttribute('aria-pressed', 'true')
+    // 两组互不置灰：不遮盖时也能先挑好比例
+    await expect(window.getByTestId('mask-ratio-50')).toBeEnabled()
+    await expect(window.getByTestId('mask-ratio-100')).toBeEnabled()
     await window.getByTestId('mask-mode-all').click()
     await expect(window.getByTestId('mask-mode-all')).toHaveAttribute('data-on', 'true')
-    await expect(window.getByTestId('mask-ratio-100')).toBeEnabled()
     // 在浮层里点选不会把浮层关掉
     await expect(pop).toBeVisible()
     await window.getByTestId('mask-mode-none').click()
 
-    // 跟随播放：滑动开关，默认开
+    // 选中的那一格是墨色实底白字，分段选择的外框是墨色描边（组件规范）
+    const seg = await window.getByTestId('mask-mode-none').evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const box = getComputedStyle(el.parentElement!)
+      return { bg: cs.backgroundColor, color: cs.color, height: cs.height, border: box.borderTopColor }
+    })
+    expect(seg).toEqual({
+      bg: 'rgb(18, 18, 18)',
+      color: 'rgb(255, 255, 255)',
+      height: '30px',
+      border: 'rgb(18, 18, 18)',
+    })
+
+    // 跟随播放：标题在左、滑动开关在右，默认开；下面一行说明
     const follow = window.getByTestId('follow-toggle')
     await expect(follow).toHaveRole('switch')
+    await expect(follow).toHaveAccessibleName('跟随播放')
     await expect(follow).toHaveAttribute('aria-checked', 'true')
-    await expect(follow).toContainText('跟随播放')
+    await expect(pop).toContainText('播到哪一句，字幕就滚到哪一句。')
+    const row = await follow.evaluate((el) => {
+      const sw = el.getBoundingClientRect()
+      const title = document.getElementById('follow-label')!.getBoundingClientRect()
+      const box = el.closest('[data-testid="transcript-info"]')!.getBoundingClientRect()
+      const padRight = parseFloat(getComputedStyle(el.closest('[data-testid="transcript-info"]')!).paddingRight)
+      return {
+        width: sw.width,
+        height: sw.height,
+        titleLeftOfSwitch: title.right <= sw.left,
+        // 开关贴着浮层内容区的右边
+        gapRight: Math.round(box.right - 1 - padRight - sw.right),
+      }
+    })
+    expect(row).toEqual({ width: 44, height: 26, titleLeftOfSwitch: true, gapRight: 0 })
     await follow.click()
     await expect(follow).toHaveAttribute('aria-checked', 'false')
-    await expect(follow).toHaveAttribute('data-follow', 'false')
+    await expect(follow).toHaveAttribute('data-on', 'false')
     await follow.click()
 
-    // 原来「更多…」浮层里的五项一个都不能少
+    // 字幕信息：设计稿的三行（句数 / 来源 / 时间精度），自动字幕多一行「标点」
+    await expect(pop.locator('dl dt')).toHaveText(['句数', '来源', '时间精度', '标点'])
     await expect(window.getByTestId('unit-count')).toHaveText('27 句')
-    await expect(window.getByTestId('cue-count')).toHaveText('38 条')
     await expect(window.getByTestId('caption-source')).toHaveText('自动字幕 (ASR)')
-    await expect(window.getByTestId('word-timings')).toHaveText('含词级时间')
+    await expect(window.getByTestId('word-timings')).toHaveText('每个词一个时间')
     await expect(window.getByTestId('punctuated')).toHaveText('已补标点')
-    await expect(window.getByTestId('repunctuate')).toBeVisible()
+    // 自动字幕时多一项：「补标点」的入口和说明
+    await expect(window.getByTestId('repunctuate')).toHaveText('重新补标点')
+    await expect(window.getByTestId('repunctuate-note')).toContainText('AI 服务')
+
+    // 顺序和设计稿一致：字幕遮盖 → 遮多少 → 跟随播放 → 字幕信息 → 补标点
+    const tops = await window.evaluate(() =>
+      ['mask-mode-none', 'mask-ratio-50', 'follow-toggle', 'unit-count', 'repunctuate'].map(
+        (id) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top,
+      ),
+    )
+    expect([...tops].sort((a, b) => a - b)).toEqual(tops)
 
     // 浮层整个在字幕栏里面，不溢出到栏外
     const geom = await window.evaluate(() => {
@@ -185,21 +232,37 @@ test.describe('「遮盖选项」浮层', () => {
     await expect(window.getByTestId('mask-options')).toHaveAttribute('aria-expanded', 'false')
   })
 
+  /** 人工字幕没有补标点这回事：字幕信息只有设计稿的三行，没有「补标点」 */
+  test.describe('人工字幕', () => {
+    test.use({ fixtureSource: 'manual' })
+
+    test('字幕信息只有句数、来源、时间精度三行，没有「补标点」', async ({ window }) => {
+      await openVideo(window)
+      await openTranscriptInfo(window)
+      const pop = window.getByTestId('transcript-info')
+      await expect(pop.locator('dl dt')).toHaveText(['句数', '来源', '时间精度'])
+      await expect(window.getByTestId('caption-source')).toHaveText('人工字幕')
+      await expect(window.getByTestId('punctuated')).toHaveCount(0)
+      await expect(window.getByTestId('repunctuate')).toHaveCount(0)
+      await expect(window.getByTestId('repunctuate-note')).toHaveCount(0)
+      await shoot(window, 'col-5-options-popover-manual')
+    })
+  })
+
   /**
-   * 「读自本地库」是**条件显示**的：只有这一次加载真的走了缓存那条路才有。
+   * 「读自本地库」不再写在浮层里（设计稿的字幕信息里没有它）。这一次加载走没走缓存
+   * 挂在字幕栏的 `data-cached` 上：界面不显示，别的用例靠它确认走的是哪条路。
    */
-  test('从本地缓存加载时，浮层里多一条「读自本地库」', async ({ window }) => {
+  test('从本地缓存加载：浮层里没有多出一行，字幕栏上标着 data-cached', async ({ window }) => {
     await openVideo(window)
-    // 第一次是现抓的：这时候没有这一条
-    await openTranscriptInfo(window)
-    await expect(window.getByTestId('from-cache')).toHaveCount(0)
-    await window.keyboard.press('Escape')
+    // 第一次是现抓的
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'false')
 
     // 第二次走缓存
     await openVideo(window)
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
     await openTranscriptInfo(window)
-    await expect(window.getByTestId('from-cache')).toBeVisible()
-    await expect(window.getByTestId('from-cache')).toHaveText('读自本地库')
+    await expect(window.getByTestId('transcript-info')).not.toContainText('本地库')
 
     await shoot(window, 'col-5-options-popover-cached')
   })

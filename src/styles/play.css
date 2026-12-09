@@ -821,22 +821,9 @@
   font-size: 12px;
 }
 
-.ep-options-head {
-  margin: 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  align-self: stretch;
-}
-
 .ep-options .info-rows {
   align-self: stretch;
   padding: 0;
-}
-
-.ep-options-actions {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
 }
 
 /* 只有自动字幕：说明性质的一段，不是报错 */

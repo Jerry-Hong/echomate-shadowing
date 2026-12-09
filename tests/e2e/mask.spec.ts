@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { difficultyTier, wordDifficulty } from '@shared/word-difficulty'
 import { _electron } from '@playwright/test'
 import { resolve } from 'node:path'
 import {
@@ -119,20 +120,32 @@ async function selectWord(page: Page, pick: 'masked' | 'plain', index = 0): Prom
   )
 }
 
-test('默认不遮盖：全文完整显示，比例按钮置灰', async ({ window }) => {
+test('默认不遮盖：全文完整显示；比例照样能选，但选了也不遮', async ({ window }) => {
   await load(window)
 
   await expect(window.locator('[data-testid="transcript"][data-mask-mode="none"]')).toBeVisible()
   await openTranscriptInfo(window)
   await expect(window.getByTestId('mask-mode-none')).toHaveAttribute('data-on', 'true')
-  await closeTranscriptInfo(window)
+  await expect(window.getByTestId('mask-mode-none')).toHaveAttribute('aria-pressed', 'true')
   await expect(window.getByTestId('masked-word')).toHaveCount(0)
 
-  // 不遮盖时比例不起作用（§4B.1）
-  await openTranscriptInfo(window)
-  await expect(window.getByTestId('mask-ratio-50')).toBeDisabled()
-  await expect(window.getByTestId('mask-ratio-100')).toBeDisabled()
+  // 设计稿 PopMask：两组互不置灰。不遮盖时先把比例挑好，是"先选遮多少、再按 M 打开"的顺序
+  await expect(window.getByTestId('mask-ratio-50')).toBeEnabled()
+  await expect(window.getByTestId('mask-ratio-100')).toBeEnabled()
+  await window.getByTestId('mask-ratio-50').click()
+  await expect(window.getByTestId('mask-ratio-50')).toHaveAttribute('aria-pressed', 'true')
   await closeTranscriptInfo(window)
+
+  // 比例记下了，模式没被它带着变：还是一个词都不遮
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-ratio', '50')
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'none')
+  await expect(window.getByTestId('masked-word')).toHaveCount(0)
+
+  // 按 M 打开：用的就是刚才挑的那一半
+  await window.keyboard.press('m')
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'all')
+  const words = await wordsOf(window)
+  expect(await maskedWordsOf(window)).toHaveLength(Math.round(words.length / 2))
 })
 
 /**
@@ -142,28 +155,29 @@ test('默认不遮盖：全文完整显示，比例按钮置灰', async ({ windo
  * 「始终遮盖」不叫「全部遮盖」：模式管的是**揭不揭开**，比例管的是
  * **遮多少**，叫「全部」容易被读成"和 100% 是一回事"。
  */
-test('三种模式的名字和说明就是用户看到的那几个字', async ({ window }) => {
+test('三种模式、两档比例的名字和说明就是用户看到的那几个字', async ({ window }) => {
   await load(window)
 
   await openTranscriptInfo(window)
   await expect(window.getByTestId('mask-mode-none')).toHaveText('不遮盖')
   await expect(window.getByTestId('mask-mode-all')).toHaveText('始终遮盖')
   await expect(window.getByTestId('mask-mode-reveal')).toHaveText('边听边揭')
-  await closeTranscriptInfo(window)
+  await expect(window.getByTestId('mask-mode-hint')).toHaveText('边听边揭：这一句读完才露出文字。')
 
-  await openTranscriptInfo(window)
-  await expect(window.getByTestId('mask-mode-all')).toHaveAttribute(
-    'title',
-    '遮住的词一直不揭开，想看答案就切回「不遮盖」',
+  // 比例不写百分比（设计稿 PopMask）
+  await expect(window.getByTestId('mask-ratio-50')).toHaveText('一半')
+  await expect(window.getByTestId('mask-ratio-100')).toHaveText('全部')
+  // 「一半」遮的是哪一半、会不会变——这一行是用户唯一能看到的说明
+  await expect(window.getByTestId('mask-ratio-hint')).toHaveText(
+    '优先遮不常见的词。同一个视频里被遮的词是固定的。',
   )
-  await closeTranscriptInfo(window)
 
-  // 设置值没跟着文案变（库里存的还是 'all'）
-  await openTranscriptInfo(window)
+  // 设置值没跟着文案变（库里存的还是 'all' 和 50）
   await window.getByTestId('mask-mode-all').click()
+  await window.getByTestId('mask-ratio-50').click()
   await closeTranscriptInfo(window)
   const saved = await window.evaluate(() => globalThis.window.api.getShadowConfig())
-  expect(saved.mask.mode).toBe('all')
+  expect(saved.mask).toEqual({ mode: 'all', ratio: 50 })
 })
 
 test('始终遮盖 100%：每个词都盖住，而且用户真的看不到那几个字', async ({ window }) => {
@@ -477,7 +491,7 @@ test.describe('切换设置不动滚动位置和播放位置', () => {
     // "切遮盖不会滚"，不是和自动滚动打架
     await openTranscriptInfo(window)
     await window.getByTestId('follow-toggle').click()
-    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-follow', 'false')
+    await expect(window.getByTestId('follow-toggle')).toHaveAttribute('data-on', 'false')
     await closeTranscriptInfo(window)
 
     // 播到中间某一句的句末停下（停住之后假播放器的时钟不走了，可以精确比对）
@@ -544,55 +558,127 @@ test('遮上和揭开，句子的行数与高度完全一致，宽度几乎不�
   expect(Math.abs(masked.width - plain.width)).toBeLessThan(2)
 })
 
-test('每次选择都重新洗牌；同一次选择内重播、重渲染都不变', async ({ window }) => {
-  await load(window)
-  await openTranscriptInfo(window)
-  await window.getByTestId('mask-mode-all').click()
-  await window.getByTestId('mask-ratio-50').click()
-  await closeTranscriptInfo(window)
+/**
+ * 用户的原话（v2.2）：「点击字幕遮盖会一直变换遮盖的词，我希望永远遮盖的是相同的词，
+ * 也就是难度较高的」。以前每次选择都换一个随机种子；现在遮哪几个词只看视频、句号和比例。
+ */
 
-  const pattern = async () => (await maskedWordsOf(window, 0)).join('|')
-  const first = await pattern()
+/** 前几句各自被遮的词，拼成一个串——整篇的"指纹" */
+async function maskPattern(page: Page, sentences = 6): Promise<string> {
+  const rows: string[] = []
+  for (let i = 0; i < sentences; i++) rows.push((await maskedWordsOf(page, i)).join('|'))
+  return rows.join(' / ')
+}
 
-  // 同一次选择内：开始播、句尾重播换句、切 tab 回来——都不许变
+async function openHalf(page: Page): Promise<void> {
+  await load(page)
+  await openTranscriptInfo(page)
+  await page.getByTestId('mask-mode-all').click()
+  await page.getByTestId('mask-ratio-50').click()
+  await closeTranscriptInfo(page)
+  await expect(page.getByTestId('masked-word').first()).toBeVisible()
+}
+
+test('被遮的词是固定的：重播、换页、反复开关、切模式、切比例再切回来都不变', async ({ window }) => {
+  await openHalf(window)
+  const first = await maskPattern(window)
+  expect(first).toMatch(/\p{L}/u)
+
+  // 播放、句尾重播换句、切 tab 回来
   await window.getByTestId('shadow-continue').click()
   await window.waitForTimeout(300)
-  expect(await pattern()).toBe(first)
-
+  expect(await maskPattern(window)).toBe(first)
   await replaySentence(window, 2)
-  expect(await pattern()).toBe(first)
-
+  expect(await maskPattern(window)).toBe(first)
   await window.getByTestId('tab-vocab').click()
   await window.getByTestId('tab-play').click()
-  expect(await pattern()).toBe(first)
+  expect(await maskPattern(window)).toBe(first)
 
-  // 再选一次 50%（同一个值）——§4B.2 说的是"每次**选择**都重新随机"
-  const after: string[] = []
+  // 按 M 关了再开，连着五次——这正是用户报的那个动作
   for (let i = 0; i < 5; i++) {
-    await openTranscriptInfo(window)
-    await window.getByTestId('mask-ratio-50').click()
-    await closeTranscriptInfo(window)
-    after.push(await pattern())
+    await window.keyboard.press('m')
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'none')
+    await expect(window.getByTestId('masked-word')).toHaveCount(0)
+    await window.keyboard.press('m')
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-mask-mode', 'all')
+    expect(await maskPattern(window), `第 ${i + 1} 次按 M 重新打开`).toBe(first)
   }
-  expect(after.some((p) => p !== first), '连选五次 50%，挖的洞一次都没变过').toBe(true)
+
+  // 在浮层里点：再点一次「一半」、切到「不遮盖」再回来、换成「边听边揭」
+  for (const ids of [
+    ['mask-ratio-50'],
+    ['mask-mode-none', 'mask-mode-all'],
+    ['mask-mode-reveal'],
+    ['mask-ratio-100', 'mask-ratio-50'],
+  ]) {
+    await openTranscriptInfo(window)
+    for (const id of ids) {
+      await window.getByTestId(id).click()
+      await expect(window.getByTestId(id)).toHaveAttribute('data-on', 'true')
+    }
+    await closeTranscriptInfo(window)
+    expect(await maskPattern(window), `点了 ${ids.join(' → ')} 之后`).toBe(first)
+  }
 })
 
-test('重新打开视频重新洗牌', async ({ window }) => {
-  await load(window)
+test('重新打开同一个视频，被遮的还是同一批词', async ({ window }) => {
+  await openHalf(window)
+  const first = await maskPattern(window)
+
+  for (let i = 0; i < 3; i++) {
+    await load(window)
+    await expect(window.getByTestId('masked-word').first()).toBeVisible()
+    expect(await maskPattern(window), `第 ${i + 1} 次重开`).toBe(first)
+  }
+})
+
+/**
+ * 难词优先。规则本身（档位、长度）由单测钉着；这里验的是**界面上真的按它遮了**：
+ * 每一句里，被遮的词没有一个比露着的词更容易。
+ */
+test('一半：每句遮的是更难的那些词，功能词留到最后', async ({ window }) => {
+  await openHalf(window)
+
+  let functionShown = 0
+  let contentMasked = 0
+  for (let i = 0; i < 8; i++) {
+    const states = await wordStatesOf(window, i)
+    const masked = states.filter((w) => w.masked)
+    const shown = states.filter((w) => !w.masked)
+    if (masked.length === 0 || shown.length === 0) continue
+
+    const easiestMasked = Math.min(...masked.map((w) => wordDifficulty(w.text)))
+    const hardestShown = Math.max(...shown.map((w) => wordDifficulty(w.text)))
+    expect(
+      easiestMasked,
+      `第 ${i} 句：遮了 ${masked.map((w) => w.text).join(' ')}，露着 ${shown.map((w) => w.text).join(' ')}`,
+    ).toBeGreaterThanOrEqual(hardestShown)
+
+    functionShown += shown.filter((w) => difficultyTier(w.text) === 0).length
+    contentMasked += masked.filter((w) => difficultyTier(w.text) > 0).length
+  }
+  // 不是空跑：这几句里确实有露着的功能词，也确实有被遮的实词
+  expect(functionShown).toBeGreaterThan(0)
+  expect(contentMasked).toBeGreaterThan(0)
+
+  await shoot(window, 'mask-half-hard-words')
+})
+
+test('比例调大时原来被遮的词仍然被遮', async ({ window }) => {
+  await openHalf(window)
+  const half: string[][] = []
+  for (let i = 0; i < 6; i++) {
+    half.push((await wordStatesOf(window, i)).map((w, k) => (w.masked ? `${k}:${w.text}` : '')).filter(Boolean))
+  }
+
   await openTranscriptInfo(window)
-  await window.getByTestId('mask-mode-all').click()
-  await window.getByTestId('mask-ratio-50').click()
+  await window.getByTestId('mask-ratio-100').click()
   await closeTranscriptInfo(window)
 
-  const pattern = async () => (await maskedWordsOf(window, 0)).join('|')
-  const first = await pattern()
-
-  const after: string[] = []
-  for (let i = 0; i < 5; i++) {
-    await load(window)
-    after.push(await pattern())
+  for (let i = 0; i < 6; i++) {
+    const all = (await wordStatesOf(window, i)).map((w, k) => (w.masked ? `${k}:${w.text}` : ''))
+    for (const w of half[i]) expect(all, `第 ${i} 句`).toContain(w)
   }
-  expect(after.some((p) => p !== first), '重开五次视频，挖的洞一次都没变过').toBe(true)
 })
 
 test('遮盖不改 unit.text：被遮的句子仍然按完整文本参与断句与定位', async ({ window }) => {
@@ -616,13 +702,15 @@ test('遮盖不改 unit.text：被遮的句子仍然按完整文本参与断句�
   )
 })
 
-test('模式和比例记得住，重开应用还在（种子不存）', async ({ window, userDataDir }) => {
+test('模式和比例记得住，重开应用还在，被遮的也还是同一批词', async ({ window, userDataDir }) => {
   await load(window)
   await openTranscriptInfo(window)
   await window.getByTestId('mask-mode-reveal').click()
   await window.getByTestId('mask-ratio-50').click()
   await closeTranscriptInfo(window)
   await expect(window.locator('[data-testid="transcript"][data-mask-mode="reveal"][data-mask-ratio="50"]')).toBeVisible()
+  const before = await maskPattern(window)
+  expect(before).toMatch(/\p{L}/u)
 
   const app2 = await _electron.launch({
     args: [ROOT],
@@ -649,7 +737,10 @@ test('模式和比例记得住，重开应用还在（种子不存）', async ({
       w2.locator('[data-testid="transcript"][data-mask-mode="reveal"][data-mask-ratio="50"]'),
     ).toBeVisible()
 
-    // 种子不落库：settings 表里只有模式和比例两行
+    // 重启之后挖的洞一个没动：没有哪个"种子"需要存
+    expect(await maskPattern(w2)).toBe(before)
+
+    // settings 表里只有模式和比例两行
     const keys = await w2.evaluate(() => globalThis.window.api.getShadowConfig())
     expect(Object.keys(keys.mask).sort()).toEqual(['mode', 'ratio'])
   } finally {

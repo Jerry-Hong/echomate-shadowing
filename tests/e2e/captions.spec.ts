@@ -53,7 +53,7 @@ test('标出字幕来源与是否带词级时间', async ({ window }) => {
   // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
   await openTranscriptInfo(window)
   await expect(window.getByTestId('caption-source')).toHaveText('自动字幕 (ASR)')
-  await expect(window.getByTestId('word-timings')).toHaveText('含词级时间')
+  await expect(window.getByTestId('word-timings')).toHaveText('每个词一个时间')
 })
 
 test('句子数与字幕条数都如实标出来', async ({ window }) => {
@@ -71,7 +71,8 @@ test('句子数与字幕条数都如实标出来', async ({ window }) => {
   // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
   await openTranscriptInfo(window)
   await expect(window.getByTestId('unit-count')).toHaveText(`${units} 句`)
-  await expect(window.getByTestId('cue-count')).toHaveText(`${cues} 条`)
+  // 字幕条数不再显示（设计稿 PopMask 的字幕信息只有三行），只挂在字幕栏的属性上
+  expect(cues).toBeGreaterThan(0)
 })
 
 test('第二次贴同一个链接直接读本地库', async ({ window }) => {
@@ -82,14 +83,14 @@ test('第二次贴同一个链接直接读本地库', async ({ window }) => {
   // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
   // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
   await openTranscriptInfo(window)
-  await expect(window.getByTestId('from-cache')).toHaveCount(0)
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'false')
   const units = await window.getByTestId('sentence').count()
 
   await fillUrl(window, URL)
   await window.getByTestId('load-button').click()
   // 点「加载」那一下落在浮层外面，浮层会收起来（和点别处一样），所以再点开
   await openTranscriptInfo(window)
-  await expect(window.getByTestId('from-cache')).toBeVisible()
+  await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
   // 读缓存也要有同样的内容，不能只是标记变了
   expect(await window.getByTestId('sentence').count()).toBe(units)
 })
@@ -166,7 +167,7 @@ test.describe('字幕预处理 · 自动字幕补标点', () => {
     // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
     // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
     await openTranscriptInfo(window)
-    await expect(window.getByTestId('from-cache')).toBeVisible()
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
     await expect(window.getByTestId('punctuated')).toHaveText('已补标点')
     expect(await window.getByTestId('sentence').allTextContents()).toEqual(before)
   })
@@ -373,7 +374,7 @@ test.describe('字幕预处理 · 旧缓存补课', () => {
       // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
       // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
       await openTranscriptInfo(w2)
-      await expect(w2.getByTestId('from-cache')).toBeVisible()
+      await expect(w2.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
       await expect(w2.getByTestId('punctuated')).toHaveText('已补标点')
       await expect(w2.getByTestId('punctuation-note')).toHaveCount(0)
 
@@ -405,7 +406,7 @@ test.describe('字幕预处理 · 旧缓存补课', () => {
     // v2-M5：这些信息搬进了「更多…」浮层（§7.1 第 7 条），先点开再验。
     // 验的是同一批元素、同一句文案，只是多了一步「怎么找到它」。
     await openTranscriptInfo(window)
-    await expect(window.getByTestId('from-cache')).toBeVisible()
+    await expect(window.getByTestId('transcript')).toHaveAttribute('data-cached', 'true')
     await expect(window.getByTestId('punctuated')).toHaveText('未补标点')
     await expect(window.getByTestId('punctuation-note')).toContainText('NO_LLM_KEY')
     await expect(window.getByTestId('punctuation-note')).toContainText('设置')

@@ -10,6 +10,7 @@ import './styles/play.css'
 import './styles/settings.css'
 // 钥匙串说明那一块的样式
 import './styles/keychain.css'
+import './styles/mask.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
