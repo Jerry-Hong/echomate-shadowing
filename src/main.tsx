@@ -10,6 +10,8 @@ import './styles/play.css'
 import './styles/settings.css'
 // 钥匙串说明那一块的样式
 import './styles/keychain.css'
+// 首次启动引导：介绍那几屏，以及上手时长在跟读控制里的横幅
+import './styles/onboard.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

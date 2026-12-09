@@ -158,6 +158,8 @@ export async function launchPackaged(
     SHADOW_USER_DATA: userDataDir,
     SHADOW_FAKE_PLAYER: fakePlayer ? '1' : '0',
     SHADOW_PUNCTUATE: punctuate ? '1' : '0',
+    // 首次启动引导当作已经走完（和 tests/e2e/fixtures.ts 同一条缝）：这里验的是引导之后的应用
+    SHADOW_ONBOARDED: '1',
   }
 
   // ⚠️ 这一条是这个文件存在的一半理由，理由见文件头第 2 点。

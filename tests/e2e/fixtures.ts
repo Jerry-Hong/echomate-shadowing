@@ -83,7 +83,19 @@ export const TAIL_CAPTIONS_FIXTURE = join(ROOT, 'tests', 'fixtures', 'tail-en.js
  */
 export const TAIL_EARLY_CAPTIONS_FIXTURE = join(ROOT, 'tests', 'fixtures', 'tail-early-en.json3')
 
+/*
+  首次启动引导默认当作"已经走完"。写进 process.env 而不是只放进下面 fixture 的 env：
+  有十来处用例自己起应用（验"重启之后还在"的那些），它们的 env 都是从 process.env 复制来的，
+  放在这里一处就都管住了。引导自己的用例用 `onboarded: false` 把它拿掉。
+*/
+process.env.SHADOW_ONBOARDED ??= '1'
+
 interface Options {
+  /**
+   * 首次启动引导是不是已经走完。默认 true——绝大多数用例验的是引导之后的应用。
+   * false = 一个真正第一次启动的应用：窗口一出来就是引导第 1 屏（onboarding.spec.ts）。
+   */
+  onboarded: boolean
   /**
    * 是否注入假播放器。默认 true——默认 E2E 必须离线、确定性、快。
    * 真实 YouTube 播放由 @live 测试覆盖（test.use({ fakePlayer: false })）。
@@ -394,6 +406,7 @@ function seedRecordingsInto(userData: string, spec: SeedRecordings): void {
 export const test = base.extend<
   Options & { userDataDir: string; fetchLogPath: string; app: ElectronApplication; window: Page }
 >({
+  onboarded: [true, { option: true }],
   fakePlayer: [true, { option: true }],
   fixtureCaptions: [CAPTIONS_FIXTURE, { option: true }],
   fakeLlm: ['ok', { option: true }],
@@ -432,6 +445,7 @@ export const test = base.extend<
 
   app: async (
     {
+      onboarded,
       fakePlayer,
       fixtureCaptions,
       fakeLlm,
@@ -542,6 +556,10 @@ export const test = base.extend<
      */
     if (process.env.LIVE === '1') delete env.SHADOW_NO_NETWORK
     else env.SHADOW_NO_NETWORK = '1'
+
+    // 必须真正不设：主进程只认 '1'，不设时看的是库里有没有记过"引导已完成"
+    if (onboarded) env.SHADOW_ONBOARDED = '1'
+    else delete env.SHADOW_ONBOARDED
 
     // ⚠️ 种数据必须在 launch **之前**：应用一起来就会读配置和占用（§6.7
     // 的"启动时也检查一次"），启动之后再种就验不到那条路了

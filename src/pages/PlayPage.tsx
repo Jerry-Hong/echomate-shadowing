@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DictSearch } from '../components/DictSearch'
 import { LookupCard } from '../components/LookupCard'
+import { GuideLoading } from '../onboarding/GuideBanner'
+import { useOnboardingStore } from '../onboarding/store'
+import { onboardingBlocksKey } from '../onboarding/useGuide'
 import { ShadowControls } from '../components/ShadowControls'
 import { SelfCheck } from '../components/SelfCheck'
 import { StarterVideos } from '../components/StarterVideos'
@@ -123,6 +126,17 @@ export function PlayPage() {
   }, [])
 
   /**
+   * 首次启动引导留下的便条：加载示例视频、或者回首屏。
+   * 引导不自己碰播放器——加载视频只有上面 `openVideo` 这一个入口。
+   */
+  const guideCommand = useOnboardingStore((s) => s.command)
+  useEffect(() => {
+    if (!guideCommand) return
+    if (guideCommand.kind === 'open') void openVideo(guideCommand.url)
+    else resetToIdle()
+  }, [guideCommand, openVideo, resetToIdle])
+
+  /**
    * 「回到原句」第一步：把目标视频加载起来。
    *
    * 已经在放这个视频就什么都不做——重新 load 会把播放器整个重建，
@@ -202,6 +216,8 @@ export function PlayPage() {
       // 设置浮层开着：键是给浮层里的控件用的，不能让底下的视频跟着动
       if (useUiStore.getState().settingsOpen) return
       if (document.querySelector('.modal-backdrop')) return
+      // 首次启动引导：介绍盖着界面时一个键都不收；上手时只收这一步要按的那个键
+      if (onboardingBlocksKey(e.code)) return
 
       const s = usePlayerStore.getState()
       if (!s.videoId) return
@@ -434,6 +450,9 @@ export function PlayPage() {
             免得用户以为这一屏就长这样。只在两件事都成立时说——视频真的能播、字幕真的还在路上；
             字幕抓失败了右栏自己会说，这里不再许诺"准备好之后"。
           */}
+          {/* 上手引导已经走到这儿、字幕却还没好：先说在等什么（字幕好了它长在跟读控制里） */}
+          {!atHome && !captionsReady && <GuideLoading />}
+
           {!atHome && captionsStatus === 'loading' && playerReady && (
             <p className="ep-play-note" data-testid="loading-note">
               视频已经可以播放。字幕准备好之后，这里会出现跟读的按钮。

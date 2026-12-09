@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { registerCaptionsIpc } from './ipc/captions'
 import { registerExplainIpc } from './ipc/explain'
 import { registerLookupIpc } from './ipc/lookup'
+import { onboardingPending, registerOnboardingIpc } from './ipc/onboarding'
 import { registerRecordingIpc } from './ipc/recording'
 import { registerReviewIpc } from './ipc/review'
 import { registerStudyIpc } from './ipc/study'
@@ -82,6 +83,8 @@ function registerIpc(): { dictService: DictService } {
   registerStudyIpc(() => db)
   // v2-M4 跟读录音。文件写在 userData 下的 recordings/，同样一次网络都不打（§6.4）
   registerRecordingIpc(() => db, app.getPath('userData'))
+  // 首次启动引导：记"走完了"、以及麦克风被拒时打开系统设置的那一页
+  registerOnboardingIpc(() => db)
 
   ipcMain.handle('app:ping', () => 'pong')
 
@@ -248,6 +251,11 @@ function createWindow(): void {
         ...(app.isPackaged ? ['--shadow-packaged'] : []),
         // 网络闸开着（离线测试）：首屏推荐视频的缩略图不许真的去取，见 preload 的 noNetwork
         ...(process.env.SHADOW_NO_NETWORK === '1' ? ['--shadow-no-network'] : []),
+        /*
+          第一次启动：渲染层第一帧就要画引导，而不是先闪一下首屏再盖上去——
+          所以和上面几条一样走旗标（同步），不另开一条要等的 IPC。
+        */
+        ...(onboardingPending(db) ? ['--shadow-first-run'] : []),
       ],
     },
   })

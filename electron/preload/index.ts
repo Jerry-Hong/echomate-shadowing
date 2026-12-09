@@ -360,6 +360,20 @@ const api = {
    * 界面据此直接画占位块、不渲染那个 `<img>`。
    */
   noNetwork: process.argv.includes('--shadow-no-network'),
+
+  /**
+   * 这次启动要不要出首次启动引导。来源是主进程读的库（`onboarding.doneAt` 在不在），
+   * 同样走旗标：第一帧就准，不会先画出首屏再被引导盖住。
+   */
+  firstRun: process.argv.includes('--shadow-first-run'),
+  /** 引导走完或被跳过。只写本地库 */
+  completeOnboarding: (): Promise<void> => ipcRenderer.invoke('onboarding:complete'),
+  /**
+   * 打开「系统设置 › 隐私与安全性 › 麦克风」。`opened` 为 false 是离线测试把它拦下了——
+   * 测试不许真的把系统设置拉到用户面前。
+   */
+  openMicSettings: (): Promise<{ opened: boolean; url: string }> =>
+    ipcRenderer.invoke('onboarding:openMicSettings'),
 }
 
 contextBridge.exposeInMainWorld('api', api)

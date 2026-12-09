@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { RecordLimitNotice } from './components/RecordLimitNotice'
+import { Onboarding } from './onboarding/Onboarding'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 import { useSpeechStore } from './store/speech'
 import { useUiStore } from './store/ui'
@@ -171,6 +172,12 @@ export function App() {
         而底下三页一个都不卸载——关掉后还在原来那一页，播放器、滚动位置、复习到第几张都在。
       */}
       {showSettings && <SettingsDialog />}
+
+      {/*
+        首次启动引导。只在第一次启动时有东西：介绍那几屏盖住整个窗口，
+        之后的上手引导长在真实的跟读界面里（见 src/onboarding/）。
+      */}
+      <Onboarding />
     </div>
   )
 }
