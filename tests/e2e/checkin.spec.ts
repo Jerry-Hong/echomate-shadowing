@@ -250,7 +250,7 @@ async function openPanelAndStart(page: Page): Promise<void> {
 const cell = (page: Page, back: number) => page.locator(`[data-testid="checkin-cell"][data-day="${localDay(back)}"]`)
 
 test.describe('M6-2 面板', () => {
-  test('带历史数据：正好 30 格、最后一格是今天，空档不写时长，档位和短写法对', async ({ window }) => {
+  test('带历史数据：正好 30 格、一行 10 个、最后一格是今天，格子里不写字，档位和读屏文字对', async ({ window }) => {
     await seedLikeDevTmp(window)
     await openPanel(window)
 
@@ -260,38 +260,52 @@ test.describe('M6-2 面板', () => {
     await expect(cells.last()).toHaveAttribute('data-today', 'true')
     await expect(cells.first()).toHaveAttribute('data-day', localDay(29))
 
-    // 空档那天：0 档、格子里只有日期、没写时长
+    // 空档那天：0 档。格子里不写字（PopToday.dc.html），哪天、多久在读屏文字和悬停提示里
     const gap = cell(window, 2)
     await expect(gap).toHaveAttribute('data-tier', '0')
     await expect(gap).toHaveAttribute('data-ms', '0')
-    await expect(gap.locator('.checkin-dur')).toHaveText('')
+    await expect(gap).toHaveText('')
     await expect(gap).toHaveAttribute('aria-label', /没有学习记录$/)
 
-    // 41 分钟那天：3 档、格子里写着「41分」（颜色之外照样写时长，决定 A）
+    // 41 分钟那天：3 档。格子里照样不写字，悬停提示和读屏文字是同一句
     const d41 = cell(window, 1)
     await expect(d41).toHaveAttribute('data-tier', '3')
-    await expect(d41).toContainText('41分')
+    await expect(d41).toHaveText('')
     await expect(d41).toHaveAttribute('aria-label', /学习 41 分钟$/)
+    expect(await d41.getAttribute('title')).toBe(await d41.getAttribute('aria-label'))
 
-    // 五档都出现：12 → 1 档、17 → 2 档、64 → 4 档「1时4分」
+    // 五档都出现：12 → 1 档、17 → 2 档、64 → 4 档
     await expect(cell(window, 3)).toHaveAttribute('data-tier', '1')
     await expect(cell(window, 8)).toHaveAttribute('data-tier', '2')
     await expect(cell(window, 11)).toHaveAttribute('data-tier', '4')
-    await expect(cell(window, 11)).toContainText('1时4分')
+    await expect(cell(window, 11)).toHaveAttribute('aria-label', /学习 1 小时 4 分钟$/)
 
-    // 总累计 = 各天之和：23+41+12+58+35+17+64 = 250 分钟 = 4 小时 10 分钟，7 天
+    // 档位真的画成了不同的深浅：没学是白底，越久越深，五档五个颜色
+    const shades = await Promise.all(
+      [2, 3, 8, 1, 11].map((back) => cell(window, back).evaluate((el) => getComputedStyle(el).backgroundColor)),
+    )
+    expect(new Set(shades).size, `五档的底色有重复：${shades.join(' / ')}`).toBe(5)
+    expect(shades[0]).toBe('rgb(255, 255, 255)')
+    expect(shades[4]).toBe('rgb(18, 18, 18)')
+
+    // 总累计 = 各天之和：23+41+12+58+35+17+64 = 250 分钟，7 天。带小时时分钟写「分」（设计稿的写法）
     const total = window.getByTestId('checkin-total')
-    await expect(total).toHaveText('累计 4 小时 10 分钟 · 共 7 天')
+    await expect(total).toHaveText('累计 4 小时 10 分 · 共 7 天')
     await expect(total).toHaveAttribute('data-ms', String(250 * MIN))
 
-    // 星期对齐（周一在前）：第一格前面的空白数 = 那天是星期几（测试这边独立算）
-    const first = new Date()
-    first.setDate(first.getDate() - 29)
-    const lead = (first.getDay() + 6) % 7
-    const before = await window.getByTestId('checkin-grid').evaluate(
-      (grid) => [...grid.children].findIndex((el) => el.getAttribute('data-testid') === 'checkin-cell'),
+    // 一行 10 个、三行，方格；时间从左到右、从上到下，不按星期对齐
+    const boxes = await cells.evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect()
+        return { x: Math.round(r.x), y: Math.round(r.y), w: r.width, h: r.height }
+      }),
     )
-    expect(before).toBe(lead)
+    expect(new Set(boxes.map((r) => r.y)).size).toBe(3)
+    expect(new Set(boxes.map((r) => r.x)).size).toBe(10)
+    expect(boxes[9].y).toBe(boxes[0].y)
+    expect(boxes[10].y).toBeGreaterThan(boxes[0].y)
+    expect(boxes[10].x).toBe(boxes[0].x)
+    for (const r of boxes) expect(Math.abs(r.w - r.h)).toBeLessThan(0.6)
 
     await expect(window.getByTestId('checkin-legend')).toHaveText(/没学.*不到 15 分.*15 分起.*30 分起.*1 小时起/)
     await expect(window.getByTestId('checkin-empty')).toHaveCount(0)
@@ -350,7 +364,7 @@ test.describe('M6-2 面板', () => {
 /* ───────────────────────── M6-3 清零 ───────────────────────── */
 
 /** 种子 7 天、共 250 分钟、目标 30 分钟时的确认框（§9.0 决定 D 逐字） */
-const SEED_CONFIRM = '将清除 7 天、共 4 小时 10 分钟的学习记录，不可恢复。今日目标（30 分钟）会保留。'
+const SEED_CONFIRM = '将清除 7 天、共 4 小时 10 分钟的学习记录，不可恢复。每日目标（30 分钟）会保留。'
 
 async function askClear(page: Page): Promise<void> {
   await page.getByTestId('checkin-clear').click()
@@ -406,7 +420,7 @@ test.describe('M6-3 清零', () => {
     expect(goalRow(userDataDir)).toEqual(goalBefore)
 
     await expect(window.getByTestId('study-elapsed')).toHaveText('0:00')
-    await expect(window.getByTestId('study-goal')).toHaveText('目标 30 分钟 · 还差 30 分钟')
+    await expect(window.getByTestId('study-goal')).toHaveText('目标 30 分钟还差 30:00')
 
     // 面板没关，原地变空态（决定 12）
     await expect(window.getByTestId('checkin-panel')).toBeVisible()
@@ -450,7 +464,7 @@ test.describe('M6-3 清零', () => {
     expect((await addStudy(window, [{ day: localDay(5), ms: 10 * MIN }])).ok).toBe(true)
     await askClear(window)
     await expect(window.getByTestId('checkin-confirm-text')).toHaveText(
-      '将清除 8 天、共 4 小时 20 分钟的学习记录，不可恢复。今日目标（30 分钟）会保留。',
+      '将清除 8 天、共 4 小时 20 分钟的学习记录，不可恢复。每日目标（30 分钟）会保留。',
     )
   })
 
@@ -485,7 +499,7 @@ test.describe('M6-3 清零', () => {
   })
 
   /** C9a（加 primary 类）、C9b（实色填充）在这里红 */
-  test('「清零」低调：在面板底部，不是主按钮样式，字号不大于面板正文（决定 G）', async ({ window }) => {
+  test('「清零」低调：在面板底部、和累计同一行靠右，不是主按钮样式，字号不大于面板正文（决定 G）', async ({ window }) => {
     await seedLikeDevTmp(window)
     await openPanel(window)
     const btn = window.getByTestId('checkin-clear')
@@ -495,7 +509,19 @@ test.describe('M6-3 清零', () => {
     const grid = (await window.getByTestId('checkin-grid').boundingBox())!
     const total = (await window.getByTestId('checkin-total').boundingBox())!
     expect(b.y).toBeGreaterThanOrEqual(grid.y + grid.height)
-    expect(b.y).toBeGreaterThanOrEqual(total.y + total.height)
+    // 累计在左、清零在右，同一行（PopToday.dc.html）
+    expect(b.x).toBeGreaterThanOrEqual(total.x + total.width)
+    expect(Math.abs(b.y + b.height / 2 - (total.y + total.height / 2))).toBeLessThan(6)
+    // 危险操作：红字
+    const red = await btn.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--bad)'
+      el.parentElement!.appendChild(probe)
+      const want = getComputedStyle(probe).color
+      probe.remove()
+      return { want, got: getComputedStyle(el).color }
+    })
+    expect(red.got).toBe(red.want)
 
     expect(await btn.evaluate((el) => /primary/.test(el.className))).toBe(false)
     const mine = await btn.evaluate((el) => ({

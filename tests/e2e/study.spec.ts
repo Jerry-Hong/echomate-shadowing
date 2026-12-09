@@ -644,13 +644,16 @@ test('今日目标：选一档存得住、浮层不关，点外面和 Esc 都能
   const panel = window.getByTestId('today-panel')
   await expect(panel).toHaveCount(0)
 
-  // ① 打开 → 选 30 分钟 → 浮层**留着**（进度环当场出现，用户要看的就是它）
+  // ① 打开 → 选 30 分钟 → 浮层**留着**（进度条当场出现，用户要看的就是它）
   await window.getByTestId('today-open').click()
   await expect(panel).toBeVisible()
-  await expect(window.getByTestId('study-goal')).toHaveText('没设目标')
+  // 没设目标：进度那一段整段不出现（没有"几分之几"可言）
+  await expect(window.getByTestId('study-goal')).toHaveCount(0)
   await expect(window.getByTestId('study-goal-none')).toHaveAttribute('data-on', 'true')
   await window.getByTestId('study-goal-30').click()
-  await expect(window.getByTestId('study-goal')).toHaveText('目标 30 分钟 · 还差 30 分钟')
+  // 左边是目标、右边是倒计时，和上面的大数字同一种写法
+  await expect(window.getByTestId('study-goal')).toHaveText('目标 30 分钟还差 30:00')
+  await expect(window.getByTestId('study-goal-left')).toHaveText('还差 30:00')
   await expect(panel).toBeVisible()
   // 选中的那一档看得出来（不然用户不知道现在设的是多少）
   await expect(window.getByTestId('study-goal-30')).toHaveAttribute('data-on', 'true')
@@ -680,8 +683,8 @@ test('今日目标：选一档存得住、浮层不关，点外面和 Esc 都能
   // ⑤ 「不设」把目标去掉
   await window.getByTestId('today-open').click()
   await window.getByTestId('study-goal-none').click()
-  await expect(window.getByTestId('study-goal')).toHaveText('没设目标')
-  await expect(window.getByTestId('study-ring')).toHaveCount(0)
+  await expect(window.getByTestId('study-goal')).toHaveCount(0)
+  await expect(window.getByTestId('study-progress')).toHaveCount(0)
 })
 
 test('目标重启之后还在，浮层里的档位也回显', async ({ window, userDataDir }) => {
@@ -740,7 +743,7 @@ test('「今日已练」是真按钮：键盘 Enter / 空格都能打开，手�
 })
 
 // ---------------------------------------------------------------------------
-// 达成目标：进度环变绿，没有横幅，声音默认关
+// 达成目标：进度条和数字变绿，没有横幅，声音默认关
 // ---------------------------------------------------------------------------
 
 /**
@@ -779,7 +782,7 @@ async function countBeeps(page: Page): Promise<() => Promise<number>> {
  * **不加测试时钟开关**：通道收的是毫秒、界面只给分钟档，
  * 所以这里直接把目标设成 2 秒，放着真的走 2 秒就到了。
  */
-test('达成目标：环变绿打勾，不弹横幅、不响，播放和计时都没停', async ({ window }) => {
+test('达成目标：进度条和数字变绿，不弹横幅、不响，播放和计时都没停', async ({ window }) => {
   /*
     顺序要紧：先设目标、reload 让计时器读到它，**再**加载视频。
     反过来的话 reload 会把已加载的视频冲掉（字幕和播放器都只在内存里）。
@@ -795,12 +798,12 @@ test('达成目标：环变绿打勾，不弹横幅、不响，播放和计时�
   await loadAndPlay(window)
   await expect(window.locator('[data-testid="study-timer"][data-reached="true"]')).toBeVisible({ timeout: 10_000 })
 
-  // 反馈在浮层里：环变绿、中间一个 ✓、那半句写「已达成」
+  // 反馈在浮层里：进度条满了、大数字标成已达成、右边那半句写「已达成」
   await openToday(window)
-  const ring = window.getByTestId('study-ring')
-  await expect(ring).toHaveAttribute('data-reached', 'true')
-  await expect(ring.locator('.study-ring-check')).toBeVisible()
-  await expect(window.getByTestId('study-goal')).toContainText('已达成')
+  await expect(window.getByTestId('study-goal')).toHaveAttribute('data-reached', 'true')
+  await expect(window.getByTestId('study-progress')).toHaveAttribute('aria-valuenow', '100')
+  await expect(window.getByTestId('today-elapsed')).toHaveAttribute('data-reached', 'true')
+  await expect(window.getByTestId('study-goal-left')).toHaveText('已达成')
   await window.keyboard.press('Escape')
 
   // 没有横幅：提示条区域没有长出高度，那条旧的提醒也不存在
@@ -817,7 +820,7 @@ test('达成目标：环变绿打勾，不弹横幅、不响，播放和计时�
   expect(await beeps(), '提示音默认应该是关的').toBe(0)
 })
 
-test('设置页打开「达成目标时响一声」：达成那一刻响一次，开关存得住', async ({ window, userDataDir }) => {
+test('设置里打开「达成目标时响一声」：达成那一刻响一次，开关存得住', async ({ window, userDataDir }) => {
   await setGoal(window, 2_000)
   await window.reload()
 
@@ -841,6 +844,9 @@ test('设置页打开「达成目标时响一声」：达成那一刻响一次�
   await window.reload()
   await window.getByTestId('settings-open').click()
   await expect(window.getByTestId('study-beep')).toHaveAttribute('aria-checked', 'true')
+  // 设置是模态浮层，盖着顶栏：先关掉才点得到「今日已练」
+  await window.keyboard.press('Escape')
+  await expect(window.getByTestId('settings-panel')).toHaveCount(0)
 
   const beeps = await countBeeps(window)
   await startTimer(window)
@@ -853,6 +859,8 @@ test('设置页打开「达成目标时响一声」：达成那一刻响一次�
 
   // 关掉：库里是 '0'
   await window.keyboard.press('Escape')
+  await expect(window.getByTestId('today-panel')).toHaveCount(0)
+  await window.getByTestId('settings-open').click()
   await window.getByTestId('study-beep').click()
   await expect(window.getByTestId('study-beep')).toHaveAttribute('aria-checked', 'false')
   expect(
@@ -860,8 +868,8 @@ test('设置页打开「达成目标时响一声」：达成那一刻响一次�
   ).toEqual({ value: '0' })
 })
 
-/** 重启之后今天已达标：环一上来就是绿的，而且**不补响**（§5.4） */
-test('重启后今天已达标：环是绿的，继续学也不响', async ({ window, userDataDir }) => {
+/** 重启之后今天已达标：进度一上来就是达成的样子，而且**不补响**（§5.4） */
+test('重启后今天已达标：进度是达成的样子，继续学也不响', async ({ window, userDataDir }) => {
   await setGoal(window, 60_000)
   await addStudy(window, [{ day: todayHere(), ms: 90_000 }])
   await window.evaluate(() => globalThis.window.api.setStudyBeep(true))
@@ -874,7 +882,7 @@ test('重启后今天已达标：环是绿的，继续学也不响', async ({ wi
     const beeps = await countBeeps(w2)
 
     await startTimer(w2)
-    await expect(w2.getByTestId('study-ring')).toHaveAttribute('data-reached', 'true')
+    await expect(w2.getByTestId('study-goal')).toHaveAttribute('data-reached', 'true')
     await w2.waitForTimeout(2_500)
     expect(await beeps(), '今天早就达成了，重启后又响了一次').toBe(0)
   } finally {
@@ -882,21 +890,25 @@ test('重启后今天已达标：环是绿的，继续学也不响', async ({ wi
   }
 })
 
-/** 设置页的「每日目标」和浮层里的是同一份 */
-test('设置页的每日目标和浮层里的是同一份', async ({ window }) => {
+/** 设置里的「每日目标」和「今日已练」浮层里的是同一份 */
+test('设置里的每日目标和「今日已练」浮层里的是同一份', async ({ window }) => {
   await window.getByTestId('settings-open').click()
   await expect(window.getByTestId('daily-goal-none')).toHaveAttribute('data-on', 'true')
   await window.getByTestId('daily-goal-60').click()
   await expect(window.getByTestId('daily-goal-60')).toHaveAttribute('data-on', 'true')
   await expect(window.getByTestId('goal-settings')).toHaveAttribute('data-goal-ms', String(60 * 60_000))
 
+  // 两个浮层不会同时开着：设置盖住了顶栏，关掉它才点得到「今日已练」
+  await window.getByTestId('settings-close').click()
   await openToday(window)
   await expect(window.getByTestId('study-goal')).toContainText('目标 60 分钟')
   await expect(window.getByTestId('study-goal-60')).toHaveAttribute('data-on', 'true')
 
-  // 反过来：浮层里改，设置页跟着变
+  // 反过来：「今日已练」里改，设置里跟着变
   await window.getByTestId('study-goal-20').click()
   await window.keyboard.press('Escape')
+  await expect(window.getByTestId('today-panel')).toHaveCount(0)
+  await window.getByTestId('settings-open').click()
   await expect(window.getByTestId('daily-goal-20')).toHaveAttribute('data-on', 'true')
 })
 
@@ -1093,82 +1105,94 @@ test('关窗口（不退应用）：最后那一段也写进了库', async ({ wi
 })
 
 // ---------------------------------------------------------------------------
-// 进度环：只看得见、看不出属性的那几件事
+// 目标进度条：只看得见、看不出属性的那几件事
 // ---------------------------------------------------------------------------
 
 /**
- * 这一组去量计算样式和 SVG 的实际参数。只断言 data-* 的话，
- * 属性全对而环画不出来、达成了也不变绿——测试照样绿，
+ * 这一组去量计算样式和实际尺寸。只断言 data-* 的话，
+ * 属性全对而条画不出来、达成了也不变绿——测试照样绿，
  * 而用户看到的是一个没反应的控件。
  */
-test.describe('进度环', () => {
-  test('没设目标时不画进度环，设了才画', async ({ window }) => {
+test.describe('目标进度条', () => {
+  /** 填充那一段占整条的几分之几（量出来的，不是读属性） */
+  const filled = async (page: Page) => {
+    await openToday(page)
+    return page.getByTestId('study-progress').evaluate((bar) => {
+      const fill = bar.firstElementChild as HTMLElement
+      return fill.getBoundingClientRect().width / bar.getBoundingClientRect().width
+    })
+  }
+
+  test('没设目标时不画进度条，设了才画：4px 高的一条，是个 progressbar', async ({ window }) => {
     await openToday(window)
-    await expect(window.getByTestId('study-ring')).toHaveCount(0)
-    await expect(window.getByTestId('study-goal')).toHaveText('没设目标')
+    await expect(window.getByTestId('study-progress')).toHaveCount(0)
+    await expect(window.getByTestId('study-goal')).toHaveCount(0)
 
     await setGoal(window, 30 * 60_000)
     await window.reload()
     await openToday(window)
-    await expect(window.getByTestId('study-ring')).toBeVisible()
+    const bar = window.getByTestId('study-progress')
+    await expect(bar).toBeVisible()
+    await expect(bar).toHaveAttribute('role', 'progressbar')
+    await expect(bar).toHaveAttribute('aria-label', '今日目标进度')
+    await expect(bar).toHaveAttribute('aria-valuenow', '0')
+    expect((await bar.boundingBox())!.height).toBe(4)
   })
 
   /**
-   * ⚠️ 环要**真的跟着进度走**。
+   * ⚠️ 条要**真的跟着进度走**。
    *
-   * 这一条验的是 stroke-dashoffset：进度越大、offset 越小。
-   * 只看"环在不在"的话，一个永远画满（或永远空）的环也能过——
-   * 而那正是写错 dasharray / dashoffset 时最常见的样子。
+   * 只看"条在不在"的话，一条永远画满（或永远空）的也能过——
+   * 而那正是宽度写错时最常见的样子。
    */
-  test('进度环的长度真的跟着今天学了多久变', async ({ window }) => {
-    const offset = async () => {
-      await openToday(window)
-      return window
-        .getByTestId('study-ring')
-        .locator('.study-ring-fill')
-        .evaluate((el) => Number(getComputedStyle(el).strokeDashoffset.replace('px', '')))
-    }
-
+  test('进度条的长度真的跟着今天学了多久变，右边的倒计时和大数字加起来正好是目标', async ({ window }) => {
     await setGoal(window, 60 * 60_000)
     await addStudy(window, [{ day: todayHere(), ms: 6 * 60_000 }])
     await window.reload()
-    const tenth = await offset()
+    const tenth = await filled(window)
+    expect(tenth).toBeGreaterThan(0.08)
+    expect(tenth).toBeLessThan(0.12)
+    await expect(window.getByTestId('study-progress')).toHaveAttribute('aria-valuenow', '10')
+    await expect(window.getByTestId('today-elapsed')).toHaveText('6:00')
+    await expect(window.getByTestId('study-goal-left')).toHaveText('还差 54:00')
 
     await addStudy(window, [{ day: todayHere(), ms: 24 * 60_000 }])
     await window.reload()
     await expect(window.getByTestId('study-elapsed')).toHaveText('30:00')
-    const half = await offset()
-
-    // 走了一半时剩下的那段弧，必须明显短于只走了十分之一时
-    expect(half, '进度涨了，环却没跟着长').toBeLessThan(tenth)
-    expect(tenth, '一成的进度把环画满了').toBeGreaterThan(0)
+    const half = await filled(window)
+    expect(half, '进度涨了，条却没跟着长').toBeGreaterThan(0.48)
+    expect(half).toBeLessThan(0.52)
+    await expect(window.getByTestId('study-goal-left')).toHaveText('还差 30:00')
   })
 
-  test('没达成是墨色，达成之后变绿、中间出现 ✓', async ({ window }) => {
-    const stroke = async () => {
+  test('没达成是墨色，达成之后条和数字都变绿、右边写「已达成」', async ({ window }) => {
+    const colors = async () => {
       await openToday(window)
       await unhover(window) // BACKLOG #54
-      return window
-        .getByTestId('study-ring')
-        .locator('.study-ring-fill')
-        .evaluate((el) => getComputedStyle(el).stroke)
+      return {
+        fill: await window
+          .getByTestId('study-progress')
+          .evaluate((bar) => getComputedStyle(bar.firstElementChild!).backgroundColor),
+        time: await window.getByTestId('today-elapsed').evaluate((el) => getComputedStyle(el).color),
+      }
     }
 
     await setGoal(window, 20 * 60_000)
     await addStudy(window, [{ day: todayHere(), ms: 5 * 60_000 }])
     await window.reload()
     await openToday(window)
-    await expect(window.getByTestId('study-ring')).toHaveAttribute('data-reached', 'false')
-    expect(await stroke()).toBe('rgb(18, 18, 18)') // --text
-    await expect(window.getByTestId('study-ring').locator('.study-ring-check')).toHaveCount(0)
+    await expect(window.getByTestId('study-goal')).toHaveAttribute('data-reached', 'false')
+    expect(await colors()).toEqual({ fill: 'rgb(18, 18, 18)', time: 'rgb(18, 18, 18)' }) // --text
 
     await addStudy(window, [{ day: todayHere(), ms: 20 * 60_000 }])
     await window.reload()
     await openToday(window)
-    const ring = window.getByTestId('study-ring')
-    await expect(ring).toHaveAttribute('data-reached', 'true')
-    expect(await stroke(), '达成了但环没有变绿').toBe('rgb(47, 143, 78)') // --good
-    await expect(ring.locator('.study-ring-check'), '达成了但环里没有 ✓').toBeVisible()
+    await expect(window.getByTestId('study-goal')).toHaveAttribute('data-reached', 'true')
+    const done = await colors()
+    expect(done.fill, '达成了但进度条没有变绿').toBe('rgb(47, 143, 78)') // --good
+    expect(done.time, '达成了但数字没有变绿').toBe('rgb(39, 119, 63)') // --good-strong
+    expect(await filled(window), '达成之后条应该是满的').toBeGreaterThan(0.99)
+    await expect(window.getByTestId('study-goal-left')).toHaveText('已达成')
   })
 })
 
@@ -1198,17 +1222,17 @@ test.describe('「今日已练」留档截图', () => {
     await window.reload()
     await startTimer(window)
     await expect(window.getByTestId('study-state')).toBeVisible()
-    await expect(window.getByTestId('study-ring')).toHaveAttribute('data-reached', 'false')
+    await expect(window.getByTestId('study-goal')).toHaveAttribute('data-reached', 'false')
     await shoot(window, 'today-2-goal-running')
   })
 
-  test('已达成目标：绿环 + ✓ + 「已达成」', async ({ window, app }) => {
+  test('已达成目标：绿色进度条 + 「已达成」', async ({ window, app }) => {
     await wide(app)
     await setGoal(window, 30 * 60_000)
     await addStudy(window, [{ day: todayHere(), ms: 30 * 60_000 + 2_000 }])
     await window.reload()
     await openToday(window)
-    await expect(window.getByTestId('study-ring')).toHaveAttribute('data-reached', 'true')
+    await expect(window.getByTestId('study-goal')).toHaveAttribute('data-reached', 'true')
     await expect(window.getByTestId('study-goal')).toContainText('已达成')
     await shoot(window, 'today-3-goal-reached')
   })

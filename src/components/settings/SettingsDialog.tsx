@@ -111,12 +111,17 @@ export function SettingsDialog() {
     /*
       遮罩。`mousedown` 而且只认**直接点在遮罩上**的那一下：在输入框里按住鼠标拖选文字、
       拖到面板外面才松手，那一下 click 的落点是遮罩，用 click 的话浮层就被误关了。
+
+      preventDefault：mousedown 的默认动作是"把焦点挪到点中的东西上"，它排在我们的处理之后。
+      不拦的话，卸载时刚还给「设置」按钮的焦点马上又被这一下挪到 body 上。
     */
     <div
       className="settings-backdrop"
       data-testid="settings-backdrop"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close()
+        if (e.target !== e.currentTarget) return
+        e.preventDefault()
+        close()
       }}
     >
       {/*
