@@ -4,6 +4,7 @@ import { hasOwnPunctuation } from '@shared/punctuation-rule'
 import { hasValidRecording } from '@shared/recording'
 import { findActiveUnitIndex } from '@shared/transcript'
 import { formatTime } from '@shared/youtube'
+import { KeychainNotice } from './KeychainNotice'
 import { isYtDlpError } from './YtDlpNotice'
 import { useCaptionsStore } from '../store/captions'
 import { useLookupStore } from '../store/lookup'
@@ -270,6 +271,11 @@ export function TranscriptPanel() {
   const [follow, setFollow] = useState(true)
   /** 「更多…」浮层开着吗。纯界面状态，**不存**（§7.1 最后一条） */
   const [moreOpen, setMoreOpen] = useState(false)
+  /*
+    钥匙串说明点了「这次不用」的是哪一次结果。记对象而不是记布尔：
+    再点一次「补标点」会换来一个新的结果对象，说明要重新出现——否则那颗按钮点了没反应。
+  */
+  const [keychainSkipped, setKeychainSkipped] = useState<object | null>(null)
   const closeMore = useCallback(() => setMoreOpen(false), [])
   const bodyRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -505,12 +511,29 @@ export function TranscriptPanel() {
         所以它长得像一条说明而不是红色警告——但必须说出具体原因和错误码，
         「未补标点」四个字没法区分"没配 key"和"key 被拒"。
       */}
-      {status === 'ready' && punctuationError && (
+      {status === 'ready' && punctuationError && punctuationError.code !== 'KEYCHAIN_CONSENT' && (
         <p className="note" data-testid="punctuation-note">
           {punctuationError.message}
           <span className="code"> [{punctuationError.code}]</span>
         </p>
       )}
+
+      {/*
+        补标点要用存着的 AI 密钥，而这一版应用还没访问过钥匙串：主进程没碰钥匙串、
+        先把字幕不带标点地给了回来。这里先说明系统会问什么（Keychain.dc.html），
+        用户点了继续才真的去取密钥；「这次不用」就按现在的断句跟读，不影响别的。
+      */}
+      {status === 'ready' &&
+        punctuationError?.code === 'KEYCHAIN_CONSENT' &&
+        keychainSkipped !== punctuationError && (
+          <KeychainNotice
+            kind="use"
+            testId="punctuation-keychain"
+            continueLabel="继续，补标点"
+            onContinue={() => void window.api.keychainConsent().then(() => repunctuate())}
+            onSkip={() => setKeychainSkipped(punctuationError)}
+          />
+        )}
 
       {status === 'ready' && (
         <div className="transcript-body-wrap" ref={wrapRef}>

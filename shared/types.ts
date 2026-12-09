@@ -423,6 +423,19 @@ export type AppErrorCode =
    * 再等一个 90 秒、模型再推理一遍要不要，由用户点「重新生成」决定。
    */
   | 'LLM_THINKING_TIMEOUT'
+  // ↓ 钥匙串（存着的 API key 要从 macOS 钥匙串取钥匙才解得开）。**只加不改**
+  /**
+   * 要用存着的 key，但这一版应用还没访问过钥匙串、用户也还没看过说明。
+   * **不是故障**：主进程此时一下都没碰钥匙串，等界面说明完、用户点了继续再来。
+   * 做成错误码而不是让界面自己先查一遍，是因为只有主进程知道这次会不会真的用到 key
+   * （命中讲解缓存、用的是环境变量里的 key 时根本不需要说明）。
+   */
+  | 'KEYCHAIN_CONSENT'
+  /**
+   * 钥匙串没放行（用户在系统对话框里点了拒绝），或者密文解不开（换了机器、条目没了）。
+   * 和 `NO_LLM_KEY` 分开：那个要去设置里填，这个多半只要再试一次并点「始终允许」。
+   */
+  | 'KEYCHAIN_DENIED'
   // ↓ v2-M4 跟读录音（§6）。**只加不改**，老的码一个字没动
   /**
    * 录音已达到空间上限，这一句没存（§6.7）。
@@ -537,8 +550,15 @@ export interface LlmSettings {
 export interface LlmSettingsView extends LlmSettings {
   /** key 从哪儿来：本机加密存储 / 环境变量 / 还没配 */
   keySource: 'stored' | 'env' | 'none'
-  /** safeStorage 是否可用。不可用时拒绝落盘，只能走环境变量 */
-  secureStorage: boolean
+  /**
+   * 下一次访问钥匙串之前，界面要不要先说明「系统会问一次登录密码」。
+   *
+   * true = 这一版应用还没成功访问过钥匙串（从没存过 key，或者刚更新过应用）。
+   * ⚠️ 这个值是主进程**看磁盘上的记录**算的，算它本身不碰钥匙串——
+   * 原来这里是 `secureStorage`（问 safeStorage 可不可用），而那一问在 macOS 上
+   * 就会弹钥匙串的框：没配过 AI 的人一打开设置就被要密码。存不进去现在由保存那一下如实报错。
+   */
+  keychainNotice: boolean
 }
 
 export type LookupKind = 'word' | 'phrase' | 'sentence'

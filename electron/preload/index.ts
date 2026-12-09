@@ -170,6 +170,11 @@ const api = {
     ipcRenderer.invoke('settings:save', input),
   /** 用一次最小的真实调用确认配置是通的 */
   probeLlm: (): Promise<ProbeResponse> => ipcRenderer.invoke('settings:probe'),
+  /**
+   * 用户看过钥匙串说明、点了「继续」。之后主进程才会去取存着的 key
+   * （在那之前，要用 key 的操作一律回 `KEYCHAIN_CONSENT`，不碰钥匙串）。
+   */
+  keychainConsent: (): Promise<void> => ipcRenderer.invoke('keychain:consent'),
 
   saveVocab: (card: LookupCard): Promise<VocabResponse> => ipcRenderer.invoke('vocab:save', card),
   listVocab: (): Promise<VocabEntry[]> => ipcRenderer.invoke('vocab:list'),

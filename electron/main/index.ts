@@ -18,6 +18,7 @@ import { reconcileRecordings } from './services/recordings'
 import { runShutdown } from './services/shutdown'
 import { flushStudy, registerStudyLifecycle, type StudyLifecycle } from './services/study-lifecycle'
 import { LlmAccess } from './services/llm/access'
+import { safeStorageCipher } from './services/safe-storage'
 import { serveRenderer, type RendererServer } from './services/renderer-server'
 import { ytDlpVersion } from './services/ytdlp'
 import { createYtDlpProvisioner } from './services/ytdlp-provision'
@@ -41,7 +42,8 @@ function registerIpc(): { dictService: DictService } {
   // API key 只在主进程里存在：加密文件放 userData，渲染进程拿不到它。
   // 查词和抓字幕（自动字幕的标点还原）共用**同一个** LlmAccess，
   // 所以"查词能用但补标点读不到 key"这种事在结构上就不可能发生。
-  const llm = new LlmAccess(app.getPath('userData'))
+  // ⚠️ 这里只是把 safeStorage **交进去**，不调用它：启动时一下都不许碰钥匙串（见 LlmAccess 的注释）
+  const llm = new LlmAccess(app.getPath('userData'), safeStorageCipher, app.getVersion())
 
   /*
     v2.1-M1：yt-dlp 不再随包带，第一次抓字幕时下到 userData/bin（§4.6）。
