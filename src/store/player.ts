@@ -107,6 +107,13 @@ export function playerFound(s: { status: PlayerStatus; currentMs: number; durati
   if (s.status === 'idle' || s.status === 'error') return false
   return s.status !== 'loading' || s.currentMs > 0 || s.durationMs > 0
 }
+/** 一个视频里"读到哪儿了"。只在内存里，不落库 */
+export interface ResumePoint {
+  index: number
+  ms: number
+  paused: boolean
+}
+
 interface PlayerState {
   videoId: string | null
   status: PlayerStatus
@@ -220,6 +227,11 @@ interface PlayerState {
   setUnits(units: ShadowUnit[]): void
   /** 从第 index 句开头播放（句尾的重播按钮、「回到原句」都走它） */
   playUnit(index: number): void
+  /**
+   * 回到之前记下的位置，**不播**：读到第几句、停在哪儿、是不是正停在句末等用户。
+   * 菜单栏重看引导之后回到原来的视频用（见 onboarding/store.ts 的 ResumePoint）。
+   */
+  resumeAt(point: ResumePoint): void
   /** 「继续」：播下一个单元；单句循环开着时是这一句再来一遍 */
   shadowContinue(): void
   /** 「重复本句」：回到当前单元起点重播 */
@@ -986,6 +998,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
      */
     playUnit(index) {
       goToUnit(index, true)
+    },
+
+    resumeAt({ index, ms, paused }) {
+      const s = get()
+      if (!adapter) return
+      // 字幕变了（断句参数改过）编号可能越界：越界就停在开头，不编一个不存在的句子
+      const ok = index >= 0 && index < s.units.length
+      set({
+        currentMs: ms,
+        shadowIndex: ok ? index : s.shadowIndex,
+        pausedForShadow: ok && paused,
+        stickyUnit: null,
+        notice: null,
+        micError: null,
+      })
+      reconcileReview()
+      // 我们自己挪的位置，不是用户拖的进度（否则会被当成一次跳转，当前句被换掉）
+      markSelfSeek(ms)
+      adapter.seekTo(ms)
     },
 
     shadowContinue() {

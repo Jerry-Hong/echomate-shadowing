@@ -22,6 +22,8 @@ import { LlmAccess } from './services/llm/access'
 import { safeStorageCipher } from './services/safe-storage'
 import { serveRenderer, type RendererServer } from './services/renderer-server'
 import { registerExtrasIpc } from './ipc/extras'
+import { menuCommandSink } from './ipc/menu'
+import { installAppMenu } from './menu'
 import { ytDlpVersion } from './services/ytdlp'
 import { createYtDlpProvisioner } from './services/ytdlp-provision'
 import { createCaptionsSource } from './services/captions-source'
@@ -257,6 +259,11 @@ function createWindow(): void {
   })
 
   mainWindow = win
+  /*
+    菜单栏跟着窗口装：「设置…」和「重新看一遍上手引导」都是发给这个窗口的。
+    不装的话用的是 Electron 的默认菜单（英文，还带着开发者工具）。
+  */
+  installAppMenu(menuCommandSink(() => mainWindow))
   win.on('ready-to-show', () => win.show())
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null

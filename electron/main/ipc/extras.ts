@@ -1,4 +1,5 @@
-import { ipcMain, shell } from 'electron'
+import { ipcMain, shell, systemPreferences } from 'electron'
+import type { MicAccess } from '@shared/mic'
 import { ALL_TIPS_SEEN, isTipId, type TipsSeen } from '@shared/tips'
 import type { Db } from '../services/db'
 import { networkBlocked } from '../services/no-network'
@@ -13,7 +14,9 @@ export const MIC_SETTINGS_URL =
  *
  *   · `tips:get` / `tips:seen` —— 用到时才出现的提示看过没有（shared/tips.ts）；
  *   · `system:openMicSettings` —— 没有麦克风权限时的「打开系统设置」
- *     （跟读控制里的说明和首次启动引导的麦克风那一屏共用这一条）。
+ *     （跟读控制里的说明和首次启动引导的麦克风那一屏共用这一条）；
+ *   · `system:micAccess` —— 系统那一侧给没给过麦克风权限。从菜单重看引导时，
+ *     给过的人直接看到「可以用了」，不用再点一次「允许」。
  *
  * 环境变量是两个测试缝：
  *   · `SHADOW_TIPS=0` —— 当作两条提示都看过。四百多条端到端用例每条都是一个全新的库，
@@ -38,6 +41,21 @@ export function registerExtrasIpc(getDb: () => Db | null, env: NodeJS.ProcessEnv
     if (tipsOff || !db) return ALL_TIPS_SEEN
     if (isTipId(id)) writeTipSeen(db, id)
     return readTipsSeen(db)
+  })
+
+  /*
+    问的是 macOS 的隐私设置本身。渲染进程里的 navigator.permissions 不可信：
+    应用自己的权限闸对 media 一律放行（见 index.ts 的 allowMicrophone），那边永远说 granted。
+    非 macOS 没有这道系统闸，当作没问过。
+  */
+  ipcMain.handle('system:micAccess', (): MicAccess => {
+    if (process.platform !== 'darwin') return 'not-determined'
+    try {
+      const status = systemPreferences.getMediaAccessStatus('microphone')
+      return status === 'granted' || status === 'denied' || status === 'restricted' ? status : 'not-determined'
+    } catch {
+      return 'not-determined'
+    }
   })
 
   /** 返回要打开的地址和有没有真的打开（测试靠它确认按钮接上了） */

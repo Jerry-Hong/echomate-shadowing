@@ -1,4 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
+// preload 的构建没有 @shared 别名（之前只用到类型，编译时就擦掉了）；这里要运行时的函数，走相对路径
+import { isMenuCommand, type MenuCommand } from '../../shared/menu'
+import type { MicAccess } from '@shared/mic'
 import type { TipId, TipsSeen } from '@shared/tips'
 import type {
   AiExplainInput,
@@ -397,6 +400,20 @@ const api = {
   /** 打开 macOS「系统设置 › 隐私与安全性 › 麦克风」。测试环境下不真的打开，只回地址 */
   openMicSettings: (): Promise<{ url: string; opened: boolean }> =>
     ipcRenderer.invoke('system:openMicSettings'),
+  /** 系统那一侧给没给过麦克风权限（问的是 macOS 隐私设置，不会弹授权框） */
+  micAccess: (): Promise<MicAccess> => ipcRenderer.invoke('system:micAccess'),
+
+  /**
+   * 菜单栏点了「设置…」（⌘,）或「重新看一遍上手引导」。主进程推过来，响不响应由界面判断。
+   * 和别的推送一样**返回退订函数**（StrictMode 双挂载会留下旧监听，一次点击被处理两遍）。
+   */
+  onMenuCommand: (fn: (cmd: MenuCommand) => void): (() => void) => {
+    const handler = (_e: unknown, cmd: unknown) => {
+      if (isMenuCommand(cmd)) fn(cmd)
+    }
+    ipcRenderer.on('menu:command', handler)
+    return () => ipcRenderer.removeListener('menu:command', handler)
+  },
 }
 
 contextBridge.exposeInMainWorld('api', api)

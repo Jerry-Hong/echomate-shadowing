@@ -18,15 +18,22 @@ interface TipsState {
    * 引导正带着用户一步步做的时候，不该同时再冒出别的提示；引导结束后放开，提示照常等自己的时机。
    */
   hold: boolean
+  /**
+   * 用了功能也不记成看过。从菜单重看引导时用：引导会带着人点词、回听，
+   * 但那是在示例视频上演示，不该把他还没看过的提示顺手消掉（重看不动用户的任何状态）。
+   */
+  freeze: boolean
   load(): Promise<void>
   /** 点了「知道了」，或者用过那个功能：以后不再出现 */
   markSeen(id: TipId): Promise<void>
   setHold(hold: boolean): void
+  setFreeze(freeze: boolean): void
 }
 
 export const useTipsStore = create<TipsState>((set, get) => ({
   seen: ALL_TIPS_SEEN,
   hold: false,
+  freeze: false,
 
   async load() {
     try {
@@ -51,6 +58,10 @@ export const useTipsStore = create<TipsState>((set, get) => ({
   setHold(hold) {
     set({ hold })
   },
+
+  setFreeze(freeze) {
+    set({ freeze })
+  },
 }))
 
 /*
@@ -61,8 +72,10 @@ export const useTipsStore = create<TipsState>((set, get) => ({
     · 回听过一次（「听我的」或「原声接我的」，按键或点按钮）→ 快捷键那条不再出现。
 */
 useLookupStore.subscribe((s, prev) => {
+  if (useTipsStore.getState().freeze) return
   if (s.status !== 'idle' && prev.status === 'idle') void useTipsStore.getState().markSeen('lookup')
 })
 usePlayerStore.subscribe((s, prev) => {
+  if (useTipsStore.getState().freeze) return
   if (s.review && !prev.review) void useTipsStore.getState().markSeen('listen')
 })

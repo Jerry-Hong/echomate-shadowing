@@ -1,31 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { RecordCleanupConfirm } from './components/RecordCleanupConfirm'
 import { Splash } from './components/Splash'
 import { SettingsDialog } from './components/settings/SettingsDialog'
+import { handleMenuCommand } from './menuCommands'
 import { Onboarding } from './onboarding/Onboarding'
 import { usePlayerStore } from './store/player'
 import { useSpeechStore } from './store/speech'
-import { useUiStore } from './store/ui'
+import { useUiStore, type Page } from './store/ui'
 import { StudyTimer } from './components/StudyTimer'
 import { PlayPage } from './pages/PlayPage'
 import { ReviewPage } from './pages/ReviewPage'
 import { VocabPage } from './pages/VocabPage'
 import { useVocabStore } from './store/vocab'
 
-type Tab = 'play' | 'vocab' | 'review'
-
 /*
   testid 仍叫 tab-play：它指的是同一个页面，只是字从「播放」改成了「跟读」——
   这个应用的主线是影子跟读，「播放」说的是手段不是目的。
 */
-const TABS: Array<{ id: Tab; label: string }> = [
+const TABS: Array<{ id: Page; label: string }> = [
   { id: 'play', label: '跟读' },
   { id: 'vocab', label: '生词本' },
   { id: 'review', label: '复习' },
 ]
 
 export function App() {
-  const [tab, setTab] = useState<Tab>('play')
+  // 在哪一页放在 ui store 里：菜单栏重看引导时要切过去、再切回来（见 store/ui.ts）
+  const tab = useUiStore((s) => s.page)
+  const setTab = useUiStore((s) => s.setPage)
   /*
     "设置浮层开没开"放在 store 里（v2.1-M2-4）：查词卡片在"没配好 AI"时
     要给一个「打开设置」按钮，而它在三层之下。见 src/store/ui.ts。
@@ -72,6 +73,9 @@ export function App() {
   useEffect(() => {
     void loadVocab()
   }, [loadVocab])
+
+  // 菜单栏的「设置…」（⌘,）和「重新看一遍上手引导」：主进程只转达点了哪一项，响不响应在这边判断
+  useEffect(() => window.api.onMenuCommand(handleMenuCommand), [])
 
   return (
     <div className="app">

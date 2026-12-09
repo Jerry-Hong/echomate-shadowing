@@ -14,6 +14,9 @@
  * 长相是灰色的那一档（设计稿 Errors：不影响主要功能）。
  */
 
+/** 系统那一侧的麦克风权限（macOS `systemPreferences.getMediaAccessStatus` 的四种结果） */
+export type MicAccess = 'granted' | 'denied' | 'restricted' | 'not-determined'
+
 /** 拿不到麦克风的三个原因。界面要据此说人话，而不是甩一句 DOMException */
 export type MicFailureKind = 'permission' | 'device' | 'init'
 

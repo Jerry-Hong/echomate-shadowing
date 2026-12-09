@@ -15,6 +15,7 @@ import { ALL_TIPS_SEEN } from '../../shared/tips'
 type Handler = (event: unknown, ...args: unknown[]) => unknown
 const handlers = vi.hoisted(() => new Map<string, Handler>())
 const opened = vi.hoisted(() => [] as string[])
+const access = vi.hoisted(() => ({ value: 'granted' as string }))
 
 vi.mock('electron', () => ({
   ipcMain: {
@@ -22,6 +23,9 @@ vi.mock('electron', () => ({
       if (handlers.has(channel)) throw new Error(`重复注册 ${channel}`)
       handlers.set(channel, fn)
     },
+  },
+  systemPreferences: {
+    getMediaAccessStatus: () => access.value,
   },
   shell: {
     openExternal: async (url: string) => {
@@ -45,9 +49,24 @@ afterEach(() => {
 })
 
 describe('extras IPC 契约', () => {
-  it('恰好注册三条通道', () => {
+  it('恰好注册四条通道', () => {
     registerExtrasIpc(() => db, {})
-    expect([...handlers.keys()].sort()).toEqual(['system:openMicSettings', 'tips:get', 'tips:seen'])
+    expect([...handlers.keys()].sort()).toEqual([
+      'system:micAccess',
+      'system:openMicSettings',
+      'tips:get',
+      'tips:seen',
+    ])
+  })
+
+  it.runIf(process.platform === 'darwin')('麦克风权限：照系统说的回，认不出的值当作没问过', () => {
+    registerExtrasIpc(() => db, {})
+    for (const v of ['granted', 'denied', 'restricted', 'not-determined']) {
+      access.value = v
+      expect(handlers.get('system:micAccess')!({})).toBe(v)
+    }
+    access.value = 'unknown'
+    expect(handlers.get('system:micAccess')!({})).toBe('not-determined')
   })
 
   it('提示：新库两条都没看过；记一条只动那一条；不认识的 id 不写', () => {
