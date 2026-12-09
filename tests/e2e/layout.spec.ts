@@ -147,7 +147,6 @@ test.describe('顶栏下面没有全宽的提示条', () => {
 
     // 按了录音才说话
     await playToEndOf(window, 1)
-    const noteBefore = await box(window, 'shadow-note')
     await window.getByTestId('record-toggle').click()
     await expect(window.getByTestId('record-full')).toBeVisible()
 
@@ -156,9 +155,16 @@ test.describe('顶栏下面没有全宽的提示条', () => {
     // 在跟读控制里面
     expect(full.y).toBeGreaterThanOrEqual(shadow.y)
     expect(full.y + full.height).toBeLessThanOrEqual(shadow.y + shadow.height + 0.5)
-    // **在布局流里**：它把下面那行说明往下推了自己那么高，而不是盖在上面
-    const noteAfter = await box(window, 'shadow-note')
-    expect(noteAfter.y - noteBefore.y).toBeGreaterThanOrEqual(full.height)
+    /*
+      **在布局流里**：夹在上面那行提示和下面那行说明之间，谁也不压着谁。
+      （它要的高度是视频让出来的——视频缩一点，下面那行说明的位置不变。）
+      浮层的话它会和其中一个重叠。
+    */
+    const hint = await box(window, 'shadow-hint')
+    const foot = await box(window, 'shadow-note')
+    expect(full.height).toBeGreaterThan(60)
+    expect(full.y).toBeGreaterThanOrEqual(hint.y + hint.height)
+    expect(full.y + full.height).toBeLessThanOrEqual(foot.y + 0.5)
     // 顶栏和正文的接缝没动
     expect(Math.round((await box(window, 'app-body')).y)).toBe(Math.round(bodyBox.y))
   })
