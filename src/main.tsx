@@ -4,6 +4,7 @@ import { App } from './App'
 import './index.css'
 // 顶栏、今日已练浮层、设置页的样式。必须在 index.css 之后：它靠后加载来覆盖那边的同名规则
 import './styles/shell.css'
+import './styles/pages.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

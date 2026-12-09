@@ -166,8 +166,10 @@ export function App() {
         <div className="page-slot" hidden={showSettings || tab !== 'play'}>
           <PlayPage />
         </div>
-        {!showSettings && tab === 'vocab' && <VocabPage onJump={() => setTab('play')} />}
-        {!showSettings && tab === 'review' && <ReviewPage />}
+        {!showSettings && tab === 'vocab' && (
+          <VocabPage onJump={() => setTab('play')} onReview={() => setTab('review')} />
+        )}
+        {!showSettings && tab === 'review' && <ReviewPage onJump={() => setTab('play')} />}
 
         {/*
           设置是**独立页面**（v2.2）：整页显示，不再叠在播放页上方把它往下推。

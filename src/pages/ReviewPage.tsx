@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { GRADE_LABEL, REVIEW_GRADES } from '@shared/review'
+import { useEffect, useRef, useState } from 'react'
+import { GRADE_LABEL, PACE_LABEL, REVIEW_GRADES } from '@shared/review'
 import type { ReviewGrade } from '@shared/types'
 import { CardBody } from '../components/CardBody'
 import { useDictLookup } from '../hooks/useDictLookup'
@@ -11,14 +11,19 @@ import { useVocabStore } from '../store/vocab'
  * 一次只显示一条。列表式的"今天要复习 30 条"看着就让人不想开始，
  * 而且同屏能看到答案的话，"想得起来吗"这件事根本没被测到。
  * 所以先只给提示（词条本身 / 原句），点「看答案」才展开卡片，再评分。
+ *
+ * 全程能只用键盘：空格看答案，1 / 2 / 3 评分，键位直接写在按钮上。
+ *
+ * @param onJump 切回播放页（「回到这个词出现的那一句」）。标签页的状态在 App 手里。
  */
-export function ReviewPage() {
+export function ReviewPage({ onJump }: { onJump?: () => void }) {
   const status = useVocabStore((s) => s.status)
   const due = useVocabStore((s) => s.due)
   const summary = useVocabStore((s) => s.summary)
   const config = useVocabStore((s) => s.config)
   const load = useVocabStore((s) => s.load)
   const grade = useVocabStore((s) => s.grade)
+  const requestJump = useVocabStore((s) => s.requestJump)
 
   /** 答案是不是已经翻开了。换一条时必须归位，否则下一条一上来就是揭晓状态 */
   const [revealed, setRevealed] = useState(false)
@@ -52,6 +57,89 @@ export function ReviewPage() {
     }
   }
 
+  /*
+    键盘监听只挂一次，靠 ref 读最新的状态。
+    每次 revealed / current 变了就拆了重挂的话，两次之间有一小段没人接键。
+  */
+  const keys = useRef({ revealed, hasCard: !!current, answer })
+  keys.current = { revealed, hasCard: !!current, answer }
+
+  /*
+    快捷键：空格看答案，1 / 2 / 3 评分。
+
+    ⚠️ **挂在捕获阶段，而且空格一律拦下来**（哪怕这会儿没有答案可翻）。
+    播放页切走时只是隐藏、没有卸载，它在 window 上也听着空格（见 PlayPage）——
+    不拦的话，在这里按一下空格，背后的视频就开始播了，而且人在复习页上根本看不见。
+    捕获阶段先于它那个冒泡阶段的监听，stopPropagation 之后它收不到。
+
+    这个组件只在复习页选中时挂载，所以"只在复习页生效"是结构上保证的。
+  */
+  useEffect(() => {
+    /** 这次按下的空格已经当「看答案」用掉了，松键时别再触发焦点所在的按钮 */
+    let swallowSpaceUp = false
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      // 在输入框里打字时不抢键（设置面板可以叠在这一页上面打开）
+      const el = document.activeElement
+      if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLTextAreaElement ||
+        el instanceof HTMLSelectElement
+      )
+        return
+
+      const k = keys.current
+      if (e.code === 'Space') {
+        e.stopPropagation()
+        /*
+          答案还盖着：空格就是「看答案」，不管焦点在哪个按钮上。
+          最常见的情形是刚点了顶栏的「复习」进来，焦点还留在那个标签上——
+          这时候按空格没反应的话，按钮上写的那个键位就是假的。
+          （按钮的"空格 = 点击"发生在松键时，所以松键那一下也要吃掉，见 onKeyUp。）
+
+          答案已经翻开：空格没有自己的含义，焦点在按钮上就让它照常按下去——
+          用 Tab 走到「忘了」再按空格的人，要的就是「忘了」。
+        */
+        const onButton = el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement
+        if (k.hasCard && !k.revealed) {
+          e.preventDefault()
+          swallowSpaceUp = true
+          if (!e.repeat) setRevealed(true)
+        } else if (!onButton) {
+          // 不让空格把页面往下滚一屏
+          e.preventDefault()
+        }
+        return
+      }
+
+      // 没翻开答案就不能评分，键盘和鼠标是同一条规矩
+      const g = REVIEW_GRADES[Number(e.key) - 1]
+      if (!g || !k.hasCard || !k.revealed || e.repeat) return
+      e.preventDefault()
+      e.stopPropagation()
+      void k.answer(g)
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || !swallowSpaceUp) return
+      swallowSpaceUp = false
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+    }
+  }, [])
+
+  /** 跳回这条词条来源视频的那一句（和生词本里的「回到原句」同一条路） */
+  const jump = () => {
+    const videoId = current?.entry.card.videoId
+    if (!current || !videoId) return
+    requestJump({ videoId, needle: current.entry.term })
+    onJump?.()
+  }
+
   return (
     <section
       className="page review-page"
@@ -62,14 +150,11 @@ export function ReviewPage() {
     >
       <header className="page-head">
         <h1>复习</h1>
-        <span className="badge" data-testid="review-remaining">
-          还剩 {due.length} 条
-        </span>
-        <span className="badge muted" data-testid="review-summary">
-          生词本 {summary.total} 条 · 没复习过 {summary.fresh} 条
-        </span>
-        <span className="badge muted" data-testid="review-pace">
-          节奏：{config.pace === 'auto' ? '按记忆曲线' : config.pace === 'intensive' ? '加强' : '轻松'}
+        {/* 一行字，不是三个胶囊；testid 留在各自那半句上 */}
+        <span className="page-summary" data-testid="review-status">
+          <span data-testid="review-remaining">还剩 {due.length} 条</span>
+          {' · '}
+          <span data-testid="review-pace">节奏：{PACE_LABEL[config.pace]}</span>
         </span>
       </header>
 
@@ -82,15 +167,20 @@ export function ReviewPage() {
       )}
 
       {current && (
-        <article className="review-card" data-testid="review-card" data-term={current.entry.term}>
+        <article
+          className="review-card"
+          data-testid="review-card"
+          data-term={current.entry.term}
+          data-revealed={revealed}
+        >
           <p className="review-prompt" data-testid="review-prompt">
             {current.entry.term}
           </p>
 
           {/* 原句是提示，不是答案：它帮你回忆，但不直接给出释义 */}
           {current.entry.card.context && current.entry.kind !== 'sentence' && (
-            <p className="muted context" data-testid="review-context">
-              出现在：{current.entry.card.context}
+            <p className="review-context" data-testid="review-context">
+              {current.entry.card.context}
             </p>
           )}
 
@@ -98,7 +188,7 @@ export function ReviewPage() {
             不显示"下次到期"——队列里的每一条按定义都是「已到期」，
             写出来只是一句永远成立的废话。有用的是这条以前掌握得怎么样。
           */}
-          <p className="muted review-meta" data-testid="review-meta">
+          <p className="review-meta" data-testid="review-meta">
             {current.state.repetitions === 0
               ? '还没复习过'
               : `复习过 ${current.state.repetitions} 次`}
@@ -108,40 +198,61 @@ export function ReviewPage() {
           {!revealed ? (
             <button
               type="button"
-              className="reveal"
+              className="btn-primary review-reveal"
               data-testid="review-reveal"
               onClick={() => setRevealed(true)}
             >
-              看答案
+              看答案 <kbd className="keycap">空格</kbd>
             </button>
           ) : (
-            <>
+            <div className="review-back">
               <div data-testid="review-answer">
                 <CardBody card={current.entry.card} dict={dict} />
               </div>
 
               {/*
                 评分只在翻开答案之后出现。
-                没看答案就能评分的话，"记得"这一档就变成了"我猜我记得"，
+                没看答案就能评分的话，"认识"这一档就变成了"我猜我认识"，
                 排程会建立在一堆没被验证过的自我感觉上。
               */}
-              <footer className="review-grades" data-testid="review-grades">
-                {REVIEW_GRADES.map((g) => (
+              <p className="review-ask" id="review-ask">
+                记得怎么样？
+              </p>
+              <footer
+                className="review-grades"
+                data-testid="review-grades"
+                role="group"
+                aria-labelledby="review-ask"
+              >
+                {REVIEW_GRADES.map((g, i) => (
                   <button
                     key={g}
                     type="button"
-                    className={`grade grade-${g}`}
+                    className={`btn-secondary grade-${g}`}
                     data-testid={`review-grade-${g}`}
                     disabled={busy}
                     onClick={() => void answer(g)}
                   >
-                    {GRADE_LABEL[g]}
+                    {GRADE_LABEL[g]} <kbd className="keycap">{i + 1}</kbd>
                   </button>
                 ))}
               </footer>
-            </>
+            </div>
           )}
         </article>
+      )}
+
+      {current?.entry.card.videoId && (
+        <button type="button" className="link-btn review-jump" data-testid="review-jump" onClick={jump}>
+          回到这个词出现的那一句
+        </button>
+      )}
+
+      {/* 报头那一行放不下的两个数。没有词的时候上面那句空状态已经说清楚了 */}
+      {summary.total > 0 && (
+        <p className="review-summary" data-testid="review-summary">
+          生词本 {summary.total} 条 · 没复习过 {summary.fresh} 条
+        </p>
       )}
     </section>
   )
