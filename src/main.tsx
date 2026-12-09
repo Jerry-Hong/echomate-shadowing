@@ -8,6 +8,8 @@ import './styles/pages.css'
 import './styles/play.css'
 // 设置浮层和「今日已练」浮层。排在最后：它还要盖 shell.css 里分段选择的尺寸
 import './styles/settings.css'
+// 钥匙串说明那一块的样式
+import './styles/keychain.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -59,6 +59,14 @@ const KEYS = {
     见 services/vocab.ts 的 `dropStaleCleanupNotice`。
   */
   cleanupNoticeAt: 'vocab.cleanupNoticeAt',
+  /*
+    钥匙串**上一次成功访问**时的应用版本号（不是密钥，也不含密钥的任何信息）。
+    和当前版本一致 = 系统已经放行过这一版，界面不用再提前说明；
+    没有这一行、或版本变了 = 下一次访问钥匙串前，界面要先说明系统会问什么。
+    记版本而不是记一个 '1'：没有开发者签名的应用每次更新后系统都会重新确认一次。
+  */
+  // 键名刻意不带 key / token / secret 字样：settings 表是明文的，有用例按键名扫这张表
+  keychainOkVersion: 'secureStore.okVersion',
 } as const
 
 function get(db: Db, key: string): string | null {
@@ -316,4 +324,13 @@ export function writeCleanupNoticeAt(db: Db, total: number): void {
 /** 作废：删掉这一行，而不是写空串（"没记过"只有一种样子） */
 export function clearCleanupNoticeAt(db: Db): void {
   db.prepare('DELETE FROM settings WHERE key = ?').run(KEYS.cleanupNoticeAt)
+}
+
+/** 钥匙串上一次成功访问时的应用版本；没成功过是 null */
+export function readKeychainOkVersion(db: Db): string | null {
+  return get(db, KEYS.keychainOkVersion)
+}
+
+export function writeKeychainOkVersion(db: Db, version: string): void {
+  set(db, KEYS.keychainOkVersion, version)
 }

@@ -1,0 +1,71 @@
+import type { ReactNode } from 'react'
+
+/**
+ * 钥匙串说明（设计稿 Keychain.dc.html）。
+ *
+ * macOS 的钥匙串对话框只说「xxx 想要使用钥匙串里的机密信息」，不说为什么——
+ * 用户第一次见到它时完全不知道该不该输密码。所以**系统的框弹出之前，界面上
+ * 一定先有这一块**：它用来做什么、为什么要输密码、该点哪个按钮。
+ *
+ * 只出现在真的会访问钥匙串的两个地方：设置里填 AI 密钥时、第一次要用存着的密钥时。
+ * 要不要显示由主进程说了算（`keychainNotice` / `KEYCHAIN_CONSENT`），这里只管长相。
+ */
+
+/** 两处说明的文案。和设计稿逐字一致，集中在这儿免得三个调用方各抄一份、漂开 */
+export const KEYCHAIN_COPY = {
+  save: {
+    title: '保存时，macOS 可能会问一次这台 Mac 的登录密码',
+    body: '密钥要加密后才存到这台电脑上，加密用的钥匙放在系统的钥匙串里。请点「始终允许」，以后就不再问。',
+  },
+  use: {
+    title: '要用你保存的 AI 密钥，macOS 会先问一次登录密码',
+    body: '更新 app 之后，系统要重新确认一次。请点「始终允许」。',
+  },
+} as const
+
+export interface KeychainNoticeProps {
+  kind: keyof typeof KEYCHAIN_COPY
+  testId?: string
+  /** 「继续」那颗按钮的字和动作。设置页不给：那里的「保存」就是继续 */
+  continueLabel?: string
+  onContinue?: () => void
+  /** 「这次不用」。不给就不显示 */
+  onSkip?: () => void
+}
+
+export function KeychainNotice({
+  kind,
+  testId = 'keychain-notice',
+  continueLabel,
+  onContinue,
+  onSkip,
+}: KeychainNoticeProps): ReactNode {
+  const copy = KEYCHAIN_COPY[kind]
+  const hasActions = Boolean(onContinue || onSkip)
+  return (
+    // status 而不是 alert：这是事先的说明，不是出了什么事
+    <div className="keychain-notice" data-testid={testId} data-kind={kind} role="status">
+      <strong data-testid="keychain-notice-title">{copy.title}</strong>
+      <span className="keychain-notice-body">{copy.body}</span>
+      {hasActions && (
+        <div className="keychain-notice-actions">
+          {onContinue && (
+            <button
+              type="button"
+              className="keychain-continue"
+              data-testid="keychain-continue"
+              onClick={onContinue}
+            >
+              {continueLabel}
+            </button>
+          )}
+          {onSkip && (
+            <button type="button" className="keychain-skip" data-testid="keychain-skip" onClick={onSkip}>
+              这次不用
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

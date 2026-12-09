@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { originNotice, splitBold, waitNotice } from '@shared/explain-notice'
 import { useExplainStore } from '../store/explain'
 import { useUiStore } from '../store/ui'
+import { KeychainNotice } from './KeychainNotice'
 
 /**
  * 查词卡片上的「AI 讲解」那一块（v2.1-M3-4，TDD §6.7）。
@@ -42,6 +43,7 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
   const lastChunkAt = useExplainStore((s) => s.lastChunkAt)
   const thinking = useExplainStore((s) => s.thinking)
   const cancel = useExplainStore((s) => s.cancel)
+  const reset = useExplainStore((s) => s.reset)
   const openSettings = useUiStore((s) => s.openSettings)
 
   /*
@@ -57,6 +59,26 @@ export function ExplainBlock({ currentVideoId, onStart }: ExplainBlockProps) {
   }, [status])
 
   if (status === 'idle') return null
+
+  /*
+    要用存着的密钥、而这一版应用还没访问过钥匙串：主进程一下都没碰钥匙串就回了
+    `KEYCHAIN_CONSENT`。这不是出错，是「先说明再继续」（设计稿 Keychain.dc.html 右栏）：
+    整块只显示说明，不套红色的错误框。
+      · 继续 → 告诉主进程用户同意了，再原样发起一次（不带 refresh：没生成过，谈不上重新）；
+      · 这次不用 → 讲解区收起，词典内容照旧，「AI 讲解」按钮还在，想用随时再点。
+  */
+  if (status === 'error' && error?.code === 'KEYCHAIN_CONSENT') {
+    return (
+      <section className="explain" data-testid="explain" data-status="keychain">
+        <KeychainNotice
+          kind="use"
+          continueLabel="继续，用 AI 讲解"
+          onContinue={() => void window.api.keychainConsent().then(() => onStart(false))}
+          onSkip={reset}
+        />
+      </section>
+    )
+  }
 
   const stall =
     status === 'streaming' ? waitNotice(Date.now() - lastChunkAt, { thinking, hasText: text.length > 0 }) : null

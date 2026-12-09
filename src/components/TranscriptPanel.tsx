@@ -3,6 +3,7 @@ import { maskedWordIndices, splitWords } from '@shared/mask'
 import { hasOwnPunctuation } from '@shared/punctuation-rule'
 import { findActiveUnitIndex } from '@shared/transcript'
 import { CaptionsProgress } from './CaptionsProgress'
+import { KeychainNotice } from './KeychainNotice'
 import { LookupCard } from './LookupCard'
 import { MaskControls } from './MaskControls'
 import { useCaptionsStore } from '../store/captions'
@@ -456,6 +457,13 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
   const [optionsOpen, setOptionsOpen] = useState(false)
   const closeOptions = useCallback(() => setOptionsOpen(false), [])
   const openSettings = useUiStore((s) => s.openSettings)
+  /*
+    钥匙串说明点了「这次不用」的是哪一次结果。记对象而不是记布尔：
+    再点一次「补标点」会换来一个新的结果对象，说明要重新出现——否则那颗按钮点了没反应。
+  */
+  const [keychainSkipped, setKeychainSkipped] = useState<object | null>(null)
+  /** 补标点卡在「先说明钥匙串」这一步：不是失败，是等用户点继续 */
+  const needsKeychain = punctuationError?.code === 'KEYCHAIN_CONSENT'
   const bodyRef = useRef<HTMLDivElement>(null)
 
   const sourceLabel = source === 'manual' ? '人工字幕' : '自动字幕 (ASR)'
@@ -762,7 +770,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
             <button type="button" className="ep-link" data-testid="auto-caption-change" onClick={onChangeVideo}>
               换一个有人工字幕的视频
             </button>
-            {!punctuated && !ownPunctuation && (
+            {/* 等着钥匙串说明的那一刻 AI 服务是配好了的，不该再叫人去配置 */}
+            {!punctuated && !ownPunctuation && !needsKeychain && (
               <>
                 ，或者
                 <button type="button" className="ep-link" data-testid="auto-caption-settings" onClick={openSettings}>
@@ -773,13 +782,28 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
             )}
             。
           </p>
-          {punctuationError && (
+          {punctuationError && !needsKeychain && (
             <p className="ep-small" data-testid="punctuation-note">
               {punctuationError.message}
               <span className="code"> [{punctuationError.code}]</span>
             </p>
           )}
         </div>
+      )}
+
+      {/*
+        补标点要用存着的 AI 密钥，而这一版应用还没访问过钥匙串：主进程没碰钥匙串、
+        先把字幕不带标点地给了回来。这里先说明系统会问什么（Keychain.dc.html），
+        用户点了继续才真的去取密钥；「这次不用」就按现在的断句跟读，不影响别的。
+      */}
+      {status === 'ready' && needsKeychain && keychainSkipped !== punctuationError && (
+        <KeychainNotice
+          kind="use"
+          testId="punctuation-keychain"
+          continueLabel="继续，补标点"
+          onContinue={() => void window.api.keychainConsent().then(() => repunctuate())}
+          onSkip={() => setKeychainSkipped(punctuationError)}
+        />
       )}
 
       {status === 'ready' && (

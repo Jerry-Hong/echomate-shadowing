@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { OPENAI_COMPATIBLE_PRESETS, RECOMMENDED_OPENAI_MODEL } from '@shared/llm-presets'
 import type { LlmProviderKind, LlmSettingsView } from '@shared/types'
+import { KeychainNotice } from '../KeychainNotice'
 import { SegGroup } from '../SegGroup'
 import { SettingRow } from './SettingRow'
 
@@ -10,8 +11,12 @@ import { SettingRow } from './SettingRow'
  * 安全上的两件事，界面必须做到：
  *   1. key 输入框永远是空的——它只往主进程送，不从主进程回。
  *      界面只显示「已配置 / 未配置」这个状态。
- *   2. 本机安全存储不可用时，明说拒绝落盘，让用户改用环境变量，
- *      而不是偷偷存个明文文件。
+ *   2. 存 key、用存着的 key 都要访问 macOS 钥匙串，系统可能弹框要登录密码。
+ *      **弹框之前这里先说明**（KeychainNotice）；钥匙串没放行时如实报出来，
+ *      不偷偷存明文、也不装作存好了。
+ *
+ * ⚠️ 打开这一页、只是看一眼状态，**不许碰钥匙串**：`settings:get` 只看磁盘。
+ * 没配过 AI 的人永远不该因为这一页见到系统的密码框。
  *
  * 「保存」是这一页**唯一的主要按钮**。它只管这一行里的四样；
  * 别的设置都是改了当场落库，或者有自己的次要「保存」。
@@ -85,7 +90,12 @@ export function LlmSettings() {
   const probe = async () => {
     setBusy(true)
     setMessage(null)
+    // 说明此刻就显示在按钮上方（见 keychainKind）；点了「测试连接」就是看过说明、同意继续
+    if (keychainKind === 'use') await window.api.keychainConsent()
     const res = await window.api.probeLlm()
+    // 测试连接可能刚让系统放行了钥匙串：重读一遍状态，说明该收起就收起
+    const fresh = await window.api.getSettings()
+    if (fresh.ok) setView(fresh.settings)
     setBusy(false)
     setMessage(
       res.ok
@@ -95,6 +105,21 @@ export function LlmSettings() {
   }
 
   const configured = view !== null && view.keySource !== 'none'
+
+  /*
+    这一版应用还没成功访问过钥匙串时，在按钮上方先说明（设计稿 Keychain.dc.html 左栏）：
+      · 输入框里填了新 key → 「保存」会去加密，说 save 那一条；
+      · 没填、但有存着的 key → 「测试连接」会去解密，说 use 那一条。
+    两种都不是（没填也没存过）就不显示：这时点什么都不会碰钥匙串。
+    成功访问过一次之后主进程把 `keychainNotice` 置回 false，以后不再打扰。
+  */
+  const keychainKind: 'save' | 'use' | null = !view?.keychainNotice
+    ? null
+    : apiKey.trim()
+      ? 'save'
+      : view.keySource === 'stored'
+        ? 'use'
+        : null
 
   return (
     <SettingRow
@@ -191,11 +216,7 @@ export function LlmSettings() {
           />
         </div>
 
-        {view && !view.secureStorage && (
-          <p className="alert llm-wide" data-testid="no-secure-storage">
-            本机安全存储不可用，key 不会落盘。请改用环境变量 SHADOW_LLM_API_KEY。
-          </p>
-        )}
+        {keychainKind && <KeychainNotice kind={keychainKind} />}
 
         <div className="llm-actions">
           <button

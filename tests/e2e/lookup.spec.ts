@@ -1599,13 +1599,17 @@ test.describe('设置页', () => {
       v2.1-M5-1：每个库第一次被 2.1 打开时都会写上升级清库的标记（TDD §8.3），
       所以列表里多一个 `migration.v21.purged`。仍然是**整张表严格相等**、不放宽成"包含"：
       这条要证的是 settings 里除了这几个键什么都没有，key 不可能混进来。
+      `secureStore.okVersion`：保存成功 = 钥匙串放行过这一版，记下的是应用版本号
+      （之后不再提前说明），下面单独钉它的值只是个版本号。
     */
     expect(settings.map((r) => r.key).sort()).toEqual([
       'llm.baseUrl',
       'llm.model',
       'llm.provider',
       'migration.v21.purged',
+      'secureStore.okVersion',
     ])
+    expect(settings.find((r) => r.key === 'secureStore.okVersion')?.value).toMatch(/^\d+\.\d+\.\d+/)
     expect(JSON.stringify(settings)).not.toContain('sk-e2e-secret-value')
 
     await shoot(window, 'settings-panel')
