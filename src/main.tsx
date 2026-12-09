@@ -10,6 +10,8 @@ import './styles/play.css'
 import './styles/settings.css'
 // 钥匙串说明那一块的样式
 import './styles/keychain.css'
+// 启动加载画面、用到时才出现的提示、出错和提醒
+import './styles/extras.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -11,12 +11,14 @@ import {
   readShadowSettings,
   readStudyBeep,
   readStudyGoalMs,
+  readTipsSeen,
   writeLlmSettings,
   writeRecordConfig,
   writeShadowConfig,
   writeShadowSettings,
   writeStudyBeep,
   writeStudyGoalMs,
+  writeTipSeen,
 } from '../../electron/main/services/settings'
 import { DEFAULT_MASK_CONFIG } from '@shared/mask-config'
 import { DEFAULT_RECORD_CONFIG, RECORD_MAX_BYTES_OPTIONS } from '@shared/record-config'
@@ -390,5 +392,29 @@ describe('今日目标（v2-M3）', () => {
     writeShadowSettings(db, { pauseMs: 800, mask: { mode: 'all' } })
 
     expect(readStudyGoalMs(db)).toBe(45 * 60_000)
+  })
+})
+
+/**
+ * 用到时才出现的提示（设计稿 Tips）：每条只出现一次，看过了记在 settings 表里。
+ */
+describe('提示看过没有', () => {
+  it('没存过：两条都没看过', () => {
+    expect(readTipsSeen(db)).toEqual({ lookup: false, listen: false })
+  })
+
+  it('记一条只动这一条，重开库还在', () => {
+    writeTipSeen(db, 'lookup')
+    expect(readTipsSeen(db)).toEqual({ lookup: true, listen: false })
+
+    db.close()
+    db = openDb(join(dir, 'test.db'))
+    expect(readTipsSeen(db)).toEqual({ lookup: true, listen: false })
+  })
+
+  /** 存坏了当没看过：多提示一次比永远不提示好 */
+  it("只认 '1'，别的值都当没看过", () => {
+    db.prepare("INSERT INTO settings (key, value) VALUES ('tips.seen.listen', 'yes')").run()
+    expect(readTipsSeen(db).listen).toBe(false)
   })
 })

@@ -478,7 +478,7 @@ test.describe('手动录音', () => {
 
     await expect(window.getByTestId('record-live')).toHaveCount(0)
     await expect(window.getByTestId('record-done')).toHaveCount(0)
-    await expect(window.getByTestId('record-badge')).toHaveCount(0)
+    await expect(window.getByTestId('record-full')).toHaveCount(0)
     await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
 
     await expect(toggle(window)).toBeEnabled()
@@ -742,15 +742,16 @@ test.describe('手动录音', () => {
   })
 
   test.describe('麦克风拿不到', () => {
-    test('权限被拒：说清原因、这一句没录下来、去哪儿开；状态回到「开始录音」', async ({ window }) => {
+    test('权限被拒：说清原因、这一句没法录、去哪儿开；状态回到「开始录音」', async ({ window }) => {
       await yourTurn(window, 1, 'denied')
       await window.keyboard.press('Enter')
 
       const error = window.getByTestId('mic-error')
       await expect(error).toBeVisible()
       await expect(error).toContainText('没有麦克风权限')
-      await expect(error).toContainText('这一句没有录下来')
+      await expect(error).toContainText('这一句没法录')
       await expect(error).toContainText('系统设置')
+      await expect(window.getByTestId('mic-open-settings')).toBeVisible()
       expect(await micCalls(window)).toBe(1)
 
       await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
@@ -768,7 +769,7 @@ test.describe('手动录音', () => {
       await toggle(window).click()
 
       await expect(window.getByTestId('mic-error')).toContainText('没找到可用的麦克风')
-      await expect(window.getByTestId('mic-error')).toContainText('这一句没有录下来')
+      await expect(window.getByTestId('mic-error')).toContainText('这一句没法录')
       await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
     })
 
@@ -1149,7 +1150,7 @@ test.describe('录音空间上限', () => {
    * 这一条走的是**界面上那个档位按钮**，不是直接改环境变量：
    * "点了「不限」之后主进程真的不再判了"正是要验的那一步。
    */
-  test('选了「不限」：存到多大都不拒，也不弹提示条', async ({ window }) => {
+  test('选了「不限」：存到多大都不拒，设置里也不说满了', async ({ window }) => {
     await armRecording(window)
     await window.getByTestId('record-max-0').click()
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-max-bytes', '0')
@@ -1162,72 +1163,62 @@ test.describe('录音空间上限', () => {
 
     // 占用远超任何限额档位，但「不限」下既不满也不提示
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'false')
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
+    await expect(window.getByTestId('record-full-hint')).toHaveCount(0)
   })
 
   /**
-   * ⚠️ 本组重点三：**「取消」之后那个标记必须还在**（§6.7 第 5 条）。
+   * ⚠️ 本组重点三：**满了之后按录音，必须有话说**（§6.7 第 5 条 + 设计稿 Errors）。
    *
-   * 提示条关掉之后，徽标是唯一的迹象。没有它的话界面上一切如常，
-   * 而每一句都在被拒——用户以为自己在录，回头发现什么都没有。
+   * 满了之后每一句都会被拒。按了回车界面一切如常的话，用户以为自己在录，回头发现什么都没有。
+   * 所以：不开麦（录了也存不下），并且当场说"这一句没有录上"、怎么腾空间。
+   * 只是满了、还没人按录音时不说——那时这句话是假的。
    */
-  test('到顶弹提示条；点「取消」提示条消失，但跟读控制上的标记还在，录音键是禁用的', async ({ window }) => {
+  test('到顶之后：设置里说满了；跟读时按回车不开麦，当场说这一句没有录上', async ({ window }) => {
     // 先把空间占满
     await save(window, { unitIndex: 0, bytes: blob(LIMIT_500MB + 500) })
     await armRecording(window)
 
-    // 提示条：说清已占用、上限、以及"要清理"
-    const notice = window.getByTestId('record-limit-notice')
-    await expect(notice).toBeVisible()
-    await expect(window.getByTestId('record-limit-text')).toContainText('录音已占用')
-    await expect(window.getByTestId('record-limit-text')).toContainText('上限')
-    await expect(window.getByTestId('record-limit-text')).toContainText('清理')
-    // 设置页那一组也说了一句（用户来设置页多半正是因为"怎么不录了"）
+    // 设置里那一组说了一句（用户来设置多半正是因为"怎么不录了"）
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'true')
     await expect(window.getByTestId('record-full-hint')).toBeVisible()
-
     await window.getByTestId('settings-close').click()
 
-    // 跟读控制上的标记写着"空间已满"，挂出了 data-record-full，录音键是禁用的
-    const badge = window.getByTestId('record-badge')
-    await expect(badge).toContainText('空间已满')
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute(
-      'data-record-full',
-      'true',
-    )
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'true')
     await installFakeMic(window)
     await playToEndOf(window, 1)
-    await expect(window.getByTestId('record-toggle')).toBeDisabled()
-    // 回车也不开麦：录了也存不下，而界面会写着「正在录」
+    // 还没撞上：不说话；录音键不禁用（禁用了按下去没反应，没处问为什么）
+    await expect(window.getByTestId('record-full')).toHaveCount(0)
+    await expect(window.getByTestId('record-toggle')).toBeEnabled()
+
     await window.keyboard.press('Enter')
-    await window.waitForTimeout(300)
+    const note = window.getByTestId('record-full')
+    await expect(note).toBeVisible()
+    await expect(note).toContainText('这一句没有录上')
+    // 回车没有开麦：录了也存不下，而界面会写着「正在录」
     await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
     expect(await micCalls(window)).toBe(0)
 
-    await window.getByTestId('record-limit-cancel').click()
-
-    await expect(notice).toHaveCount(0)
-    // 关掉提示条**不改变任何事实**：标记还在，而且照旧拒
-    await expect(badge).toContainText('空间已满')
-    await expect(badge).toHaveAttribute('data-full', 'true')
+    // 说明一直在（换一句也在），而且主进程照旧拒
+    await window.keyboard.press('Space')
+    await expect(bar(window)).toHaveAttribute('data-index', '2')
+    await expect(note).toBeVisible()
     const res = await save(window, { unitIndex: 1, bytes: blob(100) })
     expect(res.ok).toBe(false)
   })
 
   /**
-   * ⚠️ 本组重点四：**「清理」走确认框，确认后录音恢复**（§6.7 第 4 条）。
-   *
-   * 入口走的是**徽标**（§6.7 第 5 条："点它可以清理"）——提示条已经被关掉了，
-   * 这时候徽标是唯一的入口，它必须真的点得动。
+   * ⚠️ 本组重点四：**「清理全部录音」走确认框，确认后录音恢复**（§6.7 第 4 条）。
    */
-  test('点标记 → 确认框 → 确认后删掉全部录音，录音键恢复可用', async ({ window, userDataDir }) => {
+  test('说明上的「清理全部录音」→ 确认框 → 确认后删掉全部录音，又能录了', async ({ window, userDataDir }) => {
     await save(window, { unitIndex: 0, bytes: blob(LIMIT_500MB + 500) })
     await armRecording(window)
     await window.getByTestId('settings-close').click()
-    await window.getByTestId('record-limit-cancel').click()
+    await playToEndOf(window, 1)
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-full')).toBeVisible()
 
     // 先走一遍"取消确认"：什么都不该少
-    await window.getByTestId('record-badge').click()
+    await window.getByTestId('record-full-clean').click()
     await expect(window.getByTestId('record-cleanup')).toBeVisible()
     // 默认焦点在「取消」上、看得出来（M7-5c，BACKLOG #76）：鼠标点开的，F4 在这里红
     await expectVisibleFocusRing(window.getByTestId('record-cleanup-cancel'))
@@ -1236,10 +1227,10 @@ test.describe('录音空间上限', () => {
     await window.getByTestId('record-cleanup-cancel').click()
     await expect(window.getByTestId('record-cleanup')).toHaveCount(0)
     expect((await usage(window)).count).toBe(1)
-    await expect(window.getByTestId('record-badge')).toContainText('空间已满')
+    await expect(window.getByTestId('record-full')).toBeVisible()
 
     // 这一次确认
-    await window.getByTestId('record-badge').click()
+    await window.getByTestId('record-full-clean').click()
     await window.getByTestId('record-cleanup-ok').click()
 
     // 真的删了：索引、文件、占用三处一致
@@ -1247,14 +1238,9 @@ test.describe('录音空间上限', () => {
     await expect.poll(async () => (await usage(window)).count).toBe(0)
     expect(existsSync(recordingsDir(userDataDir))).toBe(false)
 
-    // 不满了：标记没了、提示条不在、录音键能按了，而且**真的又存得进去**
-    await expect(window.locator('[data-testid="shadow-bar"]')).toHaveAttribute(
-      'data-record-full',
-      'false',
-    )
-    await expect(window.getByTestId('record-badge')).toHaveCount(0)
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
-    await playToEndOf(window, 1)
+    // 不满了：说明自己收掉，而且**真的又存得进去**
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'false')
+    await expect(window.getByTestId('record-full')).toHaveCount(0)
     await expect(window.getByTestId('record-toggle')).toBeEnabled()
     expect((await save(window, { unitIndex: 5, bytes: blob(100) })).ok).toBe(true)
   })
@@ -1263,20 +1249,20 @@ test.describe('录音空间上限', () => {
    * ⚠️ 本组重点五：**改小上限立刻生效**（§6.7 最后一行）。
    *
    * 8KB 的占用在 500MB 那一档（缩成 20KB）还没满，在 100MB 那一档（4KB）就满了。
-   * 点一下档位按钮，提示条当场出现、主进程当场开始拒——
+   * 点一下档位按钮，设置里当场说满了、主进程当场开始拒——
    * 不用重开应用、也不用等下一句。
    */
-  test('改小上限：当场弹提示条，下一句当场被拒', async ({ window }) => {
+  test('改小上限：设置里当场说满了，下一句当场被拒', async ({ window }) => {
     await save(window, { unitIndex: 0, bytes: blob(8000) })
     await armRecording(window)
 
     // 500MB 这一档下还有空间
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'false')
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
+    await expect(window.getByTestId('record-full-hint')).toHaveCount(0)
 
     await window.getByTestId(`record-max-${100 * 1024 * 1024}`).click()
 
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible()
+    await expect(window.getByTestId('record-full-hint')).toBeVisible()
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'true')
     const res = await save(window, { unitIndex: 1, bytes: blob(100) })
     expect(res.ok).toBe(false)
@@ -1285,19 +1271,19 @@ test.describe('录音空间上限', () => {
     // 反过来也成立：改回大档位，马上又能存（§6.7 没要求"清理才能恢复"——
     // 停止保存是"已用 ≥ 上限"算出来的，上限变大就自然不满了）
     await window.getByTestId(`record-max-${1024 * 1024 * 1024}`).click()
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
+    await expect(window.getByTestId('record-full-hint')).toHaveCount(0)
     expect((await save(window, { unitIndex: 1, bytes: blob(100) })).ok).toBe(true)
   })
 
   /**
-   * ⚠️ 本组重点六：**删掉那个视频，占用立刻跟着降，提示条自己消失**
+   * ⚠️ 本组重点六：**删掉那个视频，占用立刻跟着降，"满了"的状态自己消失**
    * （§6.4 的保留策略 + §6.7，第 7 步）。
    *
    * 这是"清理"之外的第二条让空间降下来的路，而它**不经过录音那一侧的任何界面**——
-   * 用户删的是视频。不重读占用的话，删完明明已经低于上限，提示条还挂着
+   * 用户删的是视频。不重读占用的话，删完明明已经低于上限，界面还当它是满的
    * （store/videos.ts 的 remove 里那一下 loadUsage 就是为此）。
    */
-  test('在「最近练过」里删掉那个视频：占用立刻降下来，提示条消失，又能存了', async ({
+  test('在「最近练过」里删掉那个视频：占用立刻降下来，不再算满，又能存了', async ({
     window,
     userDataDir,
   }) => {
@@ -1315,7 +1301,7 @@ test.describe('录音空间上限', () => {
     await window.getByTestId('settings-open').click()
     await expect(window.getByTestId('record-settings')).toHaveAttribute('data-full', 'true')
     await window.getByTestId('settings-close').click()
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible()
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'true')
 
     // 回首屏，在「最近练过」里删掉 A（走确认框那条真实的路）
     await goHome(window)
@@ -1331,12 +1317,13 @@ test.describe('录音空间上限', () => {
     expect(existsSync(join(recordingsDir(userDataDir), VIDEO))).toBe(false)
     expect(readdirSync(join(recordingsDir(userDataDir), 'NQSjGEYAbJE'))).toEqual(['0.wav'])
 
-    // 占用立刻降到只剩 B 那条 → 不满了 → 提示条自己消失、又存得进去
+    // 占用立刻降到只剩 B 那条 → 不满了 → 又存得进去；再打开视频，跟读控制也不再当它是满的
     await expect.poll(async () => (await usage(window)).bytes).toBe(200)
-    await expect(window.getByTestId('record-limit-notice')).toHaveCount(0)
     expect((await save(window, { videoId: 'NQSjGEYAbJE', unitIndex: 1, bytes: blob(100) })).ok).toBe(
       true,
     )
+    await loadVideo(window, 'https://www.youtube.com/watch?v=NQSjGEYAbJE')
+    await expect(bar(window)).toHaveAttribute('data-record-full', 'false')
   })
 })
 
@@ -1359,30 +1346,36 @@ test.describe('一启动就已经满了', () => {
     seedRecordings: { files: 3, bytesEach: 8192, maxBytes: 100 * 1024 * 1024 },
   })
 
-  test('什么开关都不碰：提示条直接在，而且新录音真的存不进去', async ({ window }) => {
-    // ⚠️ 这一条的全部重点是"没有任何前置操作"——没开设置页、没点开关、没加载视频
-    await expect(window.getByTestId('record-limit-notice')).toBeVisible()
-    await expect(window.getByTestId('record-limit-text')).toContainText('24 KB')
-    await expect(window.getByTestId('record-limit-text')).toContainText('20 KB')
+  test('什么开关都不碰：新录音从第一句起就存不进去', async ({ window }) => {
+    // ⚠️ 这一条的全部重点是"没有任何前置操作"——没开设置、没加载视频
+    await expect(window.getByTestId('url-input')).toBeVisible()
 
-    // 主进程那一侧也是从第一句就拒（放行记号不过夜，§6.7）
+    // 主进程那一侧从第一句就拒（放行记号不过夜，§6.7）
     const res = await save(window, { unitIndex: 99, bytes: [1, 2, 3, 4] })
     expect(res.ok).toBe(false)
     if (!res.ok) expect(res.reason).toBe('full')
+    expect(await usage(window)).toMatchObject({ bytes: 24_576, maxBytes: 20_480 })
 
     // 种进去的三条一条不少（启动时的对账没把它们当成残留清掉）
     expect((await usage(window)).count).toBe(3)
     expect((await list(window)).map((e) => e.unitIndex)).toEqual([0, 1, 2])
   })
 
-  test('跟读控制上一起来就挂着"空间已满"，录音键是禁用的', async ({ window }) => {
+  /**
+   * 界面知道"满了"靠的是启动时那一次读占用：没读到的话，按回车会真的开麦、录完才被拒。
+   * 这里什么设置都没碰过，所以 `data-record-full` 只能来自启动时那一次。
+   */
+  test('跟读控制一起来就知道满了：按录音不开麦，说这一句没有录上', async ({ window }) => {
     await openA(window)
+    await installFakeMic(window)
     await playToEndOf(window, 5)
 
-    const badge = window.getByTestId('record-badge')
-    await expect(badge).toContainText('空间已满')
     await expect(bar(window)).toHaveAttribute('data-record-full', 'true')
-    await expect(window.getByTestId('record-toggle')).toBeDisabled()
+    await expect(window.getByTestId('record-full')).toHaveCount(0)
+
+    await window.getByTestId('record-toggle').click()
+    await expect(window.getByTestId('record-full')).toContainText('录音已经占满 20 KB，这一句没有录上')
+    expect(await micCalls(window)).toBe(0)
     await expect(window.getByTestId('record-live')).toHaveCount(0)
   })
 })
@@ -1537,16 +1530,8 @@ test.describe('文案截图', () => {
     return path
   }
 
-  test('提示条 / 设置页 / 确认弹窗 / 空间已满的标记：文案与版面', async ({ window }) => {
-    // ── 1. 提示条（一启动就在，什么都不用点）──
-    const notice = window.getByTestId('record-limit-notice')
-    await expect(notice).toBeVisible()
-    await expect(window.getByTestId('record-limit-text')).toContainText('录音已占用 105 MB')
-    await expect(window.getByTestId('record-limit-text')).toContainText('上限 100 MB')
-    await expect(window.getByTestId('record-limit-text')).toContainText('需要清理后才能继续录音')
-    await shotOf(window, 'record-limit-notice', 'record-limit-notice')
-
-    // ── 2. 设置页「录音最多占用」那一行 ──
+  test('设置 / 空间已满的说明 / 确认弹窗：文案与版面', async ({ window }) => {
+    // ── 1. 设置里「录音最多占用」那一行 ──
     await window.getByTestId('settings-open').click()
     const group = window.getByTestId('record-settings')
     await expect(group).toBeVisible()
@@ -1563,8 +1548,18 @@ test.describe('文案截图', () => {
     await shotOf(window, 'record-settings', 'record-settings-group')
     await window.getByTestId('settings-close').click()
 
-    // ── 3. 「清理」的确认弹窗 ──
-    await window.getByTestId('record-limit-clean').click()
+    // ── 2. 跟读时按了录音：说这一句没有录上（设计稿 Errors）──
+    await openA(window)
+    await playToEndOf(window, 1)
+    await window.getByTestId('record-toggle').click()
+    const note = window.getByTestId('record-full')
+    // 上限说的是用户选的那个档位名
+    await expect(window.getByTestId('record-full-title')).toHaveText('录音已经占满 100 MB，这一句没有录上')
+    await expect(note).toContainText('清理后就能接着录。只删录音，字幕、生词和学习时长都不动。')
+    await shotOf(window, 'shadow-bar', 'record-full-note')
+
+    // ── 3. 「清理全部录音」的确认弹窗 ──
+    await window.getByTestId('record-full-clean').click()
     const modal = window.getByTestId('record-cleanup')
     await expect(modal).toBeVisible()
     await expect(window.getByTestId('record-cleanup-text')).toContainText('全部 21 句录音（105 MB）')
@@ -1574,14 +1569,6 @@ test.describe('文案截图', () => {
     // 不真删：这条用例是来读文案的
     await window.getByTestId('record-cleanup-cancel').click()
     await expect(modal).toHaveCount(0)
-
-    // ── 4. 跟读控制上那个"空间已满"的标记 ──
-    // 「取消」掉提示条，于是它成了唯一的迹象（§6.7 第 5 条就是这个场景）
-    await window.getByTestId('record-limit-cancel').click()
-    await expect(notice).toHaveCount(0)
-
-    await openA(window)
-    await expect(window.getByTestId('record-badge')).toHaveText('录音空间已满，点这里清理')
-    await shotOf(window, 'shadow-bar', 'record-paused-badge')
+    await expect(note).toBeVisible()
   })
 })

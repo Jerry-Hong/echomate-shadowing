@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
-import { YtDlpNotice, isYtDlpError, useYtdlpProgress, ytdlpSizeText } from './YtDlpNotice'
+import { captionsFailureCopy } from '@shared/captions-failure'
+import { StatusNote } from './StatusNote'
+import { isYtDlpError, useYtdlpProgress, ytdlpSizeText } from './YtDlpNotice'
 import { useCaptionsStore } from '../store/captions'
 import { playerFound, usePlayerStore } from '../store/player'
 
@@ -44,8 +46,9 @@ function Step({
  * ⚠️ 第三步（切句）没有自己的信号：抓字幕、补标点、切句在主进程里是同一次调用，
  * 回来就是全部做完。所以它在等待期间一直是"还没到"，不编一个假的中间状态。
  *
- * 出错时沿用原来的两条提示：yt-dlp 的三个码走 YtDlpNotice（它自带重试和下一步），
- * 其余走通用那条，这里补一个「重试」。
+ * 出错时是一条红色的说明（设计稿 Errors）：发生了什么、影响什么、下一步点哪里。
+ * 每个错误码说什么在 shared/captions-failure.ts。下一步只有一个按钮：
+ * 再试有用的给「重试」，这个视频本身不行的给「换一个视频」。
  */
 export function CaptionsProgress({ onChangeVideo }: { onChangeVideo: () => void }) {
   const status = useCaptionsStore((s) => s.status)
@@ -57,6 +60,9 @@ export function CaptionsProgress({ onChangeVideo }: { onChangeVideo: () => void 
   const failed = status === 'error'
   // 播放器就绪 = 视频找到了。播放器出错（比如禁止嵌入）不算，也不打勾
   const found = usePlayerStore(playerFound)
+
+  const copy = captionsFailureCopy(error ?? { code: 'UNKNOWN', message: '' })
+  const ytdlpFailed = isYtDlpError(error?.code)
 
   const pct =
     progress && progress.totalBytes !== null
@@ -105,35 +111,53 @@ export function CaptionsProgress({ onChangeVideo }: { onChangeVideo: () => void 
         </>
       )}
 
-      {failed && (
-        <>
-          <YtDlpNotice />
-          {error && !isYtDlpError(error.code) && (
-            <div className="alert" data-testid="transcript-error" role="alert" data-code={error.code}>
-              <p>
+      {failed && error && (
+          <StatusNote
+            tone="bad"
+            title={copy.title}
+            // yt-dlp 自己的三个码单独一个 testid：它们说的是"工具没准备好"，不是"这次没抓到"
+            testId={ytdlpFailed ? 'ytdlp-error' : 'transcript-error'}
+            code={error.code}
+            actions={
+              copy.action === 'retry' ? (
+                <button
+                  type="button"
+                  className="ep-btn ex-note-btn"
+                  data-testid={ytdlpFailed ? 'ytdlp-retry' : 'captions-retry'}
+                  disabled={url === ''}
+                  onClick={() => void fetchCaptions(url)}
+                >
+                  重试
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ep-btn ex-note-btn"
+                  data-testid="change-video"
+                  onClick={onChangeVideo}
+                >
+                  换一个视频
+                </button>
+              )
+            }
+          >
+            {copy.body}
+            {copy.detail && (
+              <span className="ex-note-detail" data-testid="captions-error-detail">
                 {error.message}
-                <span className="code"> [{error.code}]</span>
-              </p>
-              <button
-                type="button"
-                className="ep-btn"
-                data-testid="captions-retry"
-                disabled={url === ''}
-                onClick={() => void fetchCaptions(url)}
-              >
-                重试
-              </button>
-            </div>
-          )}
-          {found && <p className="ep-prep-note">视频本身不受影响，仍然可以用视频上的控件播放。</p>}
-        </>
+              </span>
+            )}
+          </StatusNote>
       )}
 
-      <div className="ep-head-links">
-        <button type="button" className="ep-link" data-testid="change-video" onClick={onChangeVideo}>
-          换一个视频
-        </button>
-      </div>
+      {/* 说明里已经有「换一个视频」时不再重复一个 */}
+      {!(failed && copy.action === 'change') && (
+        <div className="ep-head-links">
+          <button type="button" className="ep-link" data-testid="change-video" onClick={onChangeVideo}>
+            换一个视频
+          </button>
+        </div>
+      )}
     </div>
   )
 }

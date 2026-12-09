@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { isRecordFull } from '@shared/record-config'
+import { micFailureCopy } from '@shared/mic'
+import { formatBytes, isRecordFull, RECORD_MAX_BYTES_LABEL } from '@shared/record-config'
 import { hasValidRecording } from '@shared/recording'
 import { formatTime } from '@shared/youtube'
 import { useLookupStore } from '../store/lookup'
 import { micLevel, usePlayerStore } from '../store/player'
 import { useRecordingStore } from '../store/recording'
+import { useUiStore } from '../store/ui'
+import { StatusNote } from './StatusNote'
+import { Tip } from './Tip'
 
 /** 按钮里标快捷键的小方框（设计稿 Components：键位直接写在对应按钮上） */
 function Kbd({ children }: { children: ReactNode }) {
@@ -160,7 +164,13 @@ export function ShadowControls() {
    * 各写一套的话，界面说"还能录"而每一句都被拒，用户完全看不出为什么。
    */
   const recordFull = useRecordingStore((s) => isRecordFull(s.usage))
+  /** 满了，而且用户撞上过（按了录音，或者刚录的一句被拒）：这时才说"这一句没有录上" */
+  const fullHit = useRecordingStore((s) => s.fullHit)
+  const maxBytes = useRecordingStore((s) => s.usage.maxBytes)
   const askClear = useRecordingStore((s) => s.askClear)
+  const openSettings = useUiStore((s) => s.openSettings)
+  /** 「打开系统设置」点过之后主进程回的那个地址。只是给测试一个客观出口：按钮真的接上了 */
+  const [micSettingsUrl, setMicSettingsUrl] = useState('')
 
   /** 查词卡片开着：状态行那句话换成"不会催你"（设计稿 Lookup） */
   const lookingUp = useLookupStore((s) => s.status !== 'idle')
@@ -271,23 +281,6 @@ export function ShadowControls() {
             </span>
           )}
 
-          {/*
-            §6.7 第 5 条：空间满了之后**这个标记必须一直看得见**，而且点它能清理。
-            顶上那条提示条可以被关掉（「取消」），关掉之后这里就是唯一的迹象。
-          */}
-          {recordFull && (
-            <button
-              type="button"
-              className="ep-link"
-              data-testid="record-badge"
-              data-full="true"
-              onClick={askClear}
-              title="点一下清理全部录音，腾出空间继续录"
-            >
-              录音空间已满，点这里清理
-            </button>
-          )}
-
           {shadowIndex >= 0 && (
             <span className="ep-shadow-progress" data-testid="shadow-progress">
               {n} / {units.length}
@@ -331,7 +324,8 @@ export function ShadowControls() {
               className="ep-btn"
               data-testid="record-toggle"
               data-rec={rec.phase}
-              disabled={!yourTurn || rec.phase === 'starting' || recordFull}
+              // 空间满了**不禁用**：按下去会得到一条说明（为什么没录上、怎么腾空间），禁用了反而没处问
+              disabled={!yourTurn || rec.phase === 'starting'}
               onClick={recordToggle}
             >
               <span className="ep-rec-dot" aria-hidden="true" />{' '}
@@ -410,6 +404,9 @@ export function ShadowControls() {
           </div>
         )}
 
+        {/* 第一次录完音时的提示：L / C 两个键（设计稿 Tips）。看过或者回听过一次之后不再出现 */}
+        {phase === 'done' && entry && <Tip id="listen" />}
+
         <p className="ep-shadow-hint" data-testid="shadow-hint">
           {hint}
         </p>
@@ -420,18 +417,69 @@ export function ShadowControls() {
           </p>
         )}
 
-        {/* 麦克风没拿到：说原因、说这一句没录上、说下一步（shared/mic.ts） */}
+        {/*
+          麦克风没拿到（设计稿 Errors）：灰色——只是这一句没法录，跟读照常。
+          没有权限时给一个直达系统设置那一页的按钮；另外两种原因的下一步就是再按回车。
+        */}
         {micError && (
-          <p className="alert inline" data-testid="mic-error" role="alert">
-            {micError}
-          </p>
+          <StatusNote
+            tone="mute"
+            testId="mic-error"
+            code={micError}
+            title={micFailureCopy(micError).title}
+            actions={
+              micError === 'permission' ? (
+                <button
+                  type="button"
+                  className="ep-btn ex-note-btn"
+                  data-testid="mic-open-settings"
+                  data-opened-url={micSettingsUrl}
+                  onClick={() => void window.api.openMicSettings().then((r) => setMicSettingsUrl(r.url))}
+                >
+                  打开系统设置
+                </button>
+              ) : undefined
+            }
+          >
+            {micFailureCopy(micError).body}
+          </StatusNote>
+        )}
+
+        {/*
+          录音空间满了，而且刚撞上（设计稿 Errors）：黄色——说这一句没有录上，给两个出口。
+          「清理全部录音」先弹确认框（删了找不回来）；「去设置调大上限」打开设置浮层。
+          上限说用户选的那个档位名；测试缝把实际上限调小时说真正在生效的那个数。
+        */}
+        {recordFull && fullHit && (
+          <StatusNote
+            tone="warn"
+            testId="record-full"
+            title={`录音已经占满 ${RECORD_MAX_BYTES_LABEL[maxBytes] ?? formatBytes(maxBytes)}，这一句没有录上`}
+            actions={
+              <>
+                <button type="button" className="ep-btn ex-note-btn" data-testid="record-full-clean" onClick={askClear}>
+                  清理全部录音
+                </button>
+                <button
+                  type="button"
+                  className="ep-btn ex-note-btn"
+                  data-testid="record-full-settings"
+                  onClick={openSettings}
+                >
+                  去设置调大上限
+                </button>
+              </>
+            }
+          >
+            清理后就能接着录。只删录音，字幕、生词和学习时长都不动。
+          </StatusNote>
         )}
 
         {/* 录音存不上必须说出来（§6.4）：一声不响的话，用户下一次想回听才发现 */}
         {saveError && (
-          <p className="alert inline" data-testid="record-error" role="alert">
+          <StatusNote tone="warn" testId="record-error" title="这一句的录音没有存上">
             {saveError}
-          </p>
+          </StatusNote>
         )}
 
         {/*

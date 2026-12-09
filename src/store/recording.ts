@@ -77,26 +77,24 @@ export interface RecordingState {
   saveError: string | null
 
   /**
-   * 到达上限那条提示条被用户关掉了（§6.7 的「取消」）。
+   * 空间满了，而且用户**撞上过**：按了录音却没开麦，或者刚录的那一句被主进程拒了。
    *
-   * ⚠️ **它不是"停止保存"**——那个状态压根不存在，由"已用 ≥ 上限"算出来
-   * （`isRecordFull`）。这里只有一个事实："这一条提示条别再弹了"。
-   * 所以关掉它**不影响**主进程照旧拒、也不影响跟读栏那个持续可见的徽标
-   * （§6.7 第 5 条：不能让人以为还在录）。
+   * ⚠️ **它不是"停止保存"**——那个状态压根不存在，由"已用 ≥ 上限"算出来（`isRecordFull`）。
+   * 这里只记一个事实："有一句没录上，得告诉他"。跟读控制据此显示那条黄色的说明
+   * （设计稿 Errors：录音已经占满，这一句没有录上）。
    *
-   * 为什么在 store 而不是组件里的 useState：徽标在跟读栏、提示条在页面顶上，
-   * 而「清理」两边都能点。各记一套的话，从徽标清理完，
-   * 提示条还挂在那儿说"空间已满"。
+   * 只是满了、还没撞上时不说：用户没在录音，一条"这一句没有录上"是假话。
+   * 不满了（清理过、调大了上限）就自动复位。
    */
-  noticeDismissed: boolean
+  fullHit: boolean
   /**
    * 「清理」的确认框开着（§6.7：不可恢复，所以先确认一次）。
-   * 和上面同一个理由放在 store 里——两个入口共用同一个确认框。
+   * 放在 store 里：确认框挂在 App 那一层，而「清理全部录音」的按钮在跟读控制里。
    */
   confirming: boolean
 
-  /** 关掉提示条（§6.7 的「取消」）。之后仍然不保存，直到清理为止 */
-  dismissFullNotice(): void
+  /** 空间满着的时候按了录音 */
+  hitFull(): void
   /** 点「清理」：先弹确认框，不立刻删 */
   askClear(): void
   cancelClear(): void
@@ -169,30 +167,21 @@ export function createRecordingStore(
   return create<RecordingState>((set, get) => {
     /**
      * 收下一份新的占用。**所有占用都走这里**（读、存、删、清理），
-     * 因为"提示条还该不该弹"这个判断只该有一处。
-     *
-     * 两种情况下那条提示条重新有资格弹出来：
-     *   · **上限这个数变了** —— 用户在设置页换了档位。在 500MB 那一档点过
-     *     「取消」，改成 100MB 是一个**新的决定**，得再说一次"现在又停了"
-     *     （§6.7 最后一条）。改大也复位，那时多半已经不满了。
-     *   · **已经不满了** —— 清理过了。下次再满该重新提醒一次，
-     *     否则用户这辈子只会看到一次提示条。
+     * 因为"那条说明还该不该在"这个判断只该有一处：不满了就收掉。
      */
     const applyUsage = (next: RecordingUsage, extra: Partial<RecordingState> = {}) => {
-      const prev = get().usage
-      const revive = next.maxBytes !== prev.maxBytes || !isRecordFull(next)
-      set({ usage: next, ...(revive ? { noticeDismissed: false } : {}), ...extra })
+      set({ usage: next, ...(isRecordFull(next) ? {} : { fullHit: false }), ...extra })
     }
 
     return {
       entries: new Map(),
       usage: EMPTY_USAGE,
       saveError: null,
-      noticeDismissed: false,
+      fullHit: false,
       confirming: false,
 
-      dismissFullNotice() {
-        set({ noticeDismissed: true })
+      hitFull() {
+        set({ fullHit: true })
       },
 
       askClear() {
@@ -270,7 +259,9 @@ export function createRecordingStore(
            * 而"空间满了"那种失败清理之后立刻就能成。
            */
           console.warn('[record] 存录音被拒：', res.reason, res.error.message)
-          set({ saveError: res.error.message })
+          // 空间满了有自己的那条说明（带清理和调上限两个出口），不再另说一遍
+          if (res.reason === 'full') set({ fullHit: true, saveError: null })
+          else set({ saveError: res.error.message })
           return
         }
 

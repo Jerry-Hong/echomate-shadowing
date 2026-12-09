@@ -216,8 +216,11 @@ test.describe('只有自动字幕时的说明', () => {
     await openVideo(window)
     const note = window.getByTestId('auto-caption-note')
     await expect(note).toBeVisible()
-    await expect(note).toContainText('这个视频只有自动字幕，句子可能切得不准。')
+    await expect(window.getByTestId('auto-caption-note-title')).toHaveText('这个视频只有自动字幕，句子可能切得不准')
+    // 标点已经补上了，就不说"没有标点"、也不叫人去配 AI
     await expect(note).not.toContainText('没有标点')
+    await expect(note).toContainText('标点是 AI 补上的')
+    await expect(note).toContainText('换一个有人工字幕的视频')
     await expect(window.getByTestId('auto-caption-settings')).toHaveCount(0)
 
     // 它在头部下面、第一句上面
@@ -235,14 +238,16 @@ test.describe('只有自动字幕时的说明', () => {
   test.describe('没有标点、也没配 AI 服务', () => {
     test.use({ llmConfigured: false })
 
-    test('多说一句没有标点，多给一个出路「去设置配置 AI 服务」，并写出具体原因', async ({
+    test('多说一句没有标点，多给一个出路「去设置配置 AI」，并写出具体原因', async ({
       window,
     }) => {
       await openVideo(window)
       const note = window.getByTestId('auto-caption-note')
-      await expect(note).toContainText('这个视频只有自动字幕，而且没有标点，句子可能切得不准。')
-      await expect(note).toContainText('换一个有人工字幕的视频')
-      await expect(note).toContainText('补标点')
+      await expect(window.getByTestId('auto-caption-note-title')).toHaveText('这个视频只有自动字幕，句子可能切得不准')
+      await expect(note).toContainText(
+        '自动字幕没有标点。想切得准，可以换一个有人工字幕的视频，或者配置 AI 来补标点。',
+      )
+      await expect(note.getByRole('button')).toHaveText(['换一个视频', '去设置配置 AI'])
       // 具体原因和错误码还在（「未补标点」四个字没法区分"没配 key"和"key 被拒"）
       await expect(window.getByTestId('punctuation-note')).toContainText('NO_LLM_KEY')
 

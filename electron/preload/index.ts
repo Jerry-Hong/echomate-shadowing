@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { TipId, TipsSeen } from '@shared/tips'
 import type {
   AiExplainInput,
   AiExplainPush,
@@ -360,6 +361,26 @@ const api = {
    * 界面据此直接画占位块、不渲染那个 `<img>`。
    */
   noNetwork: process.argv.includes('--shadow-no-network'),
+
+  /**
+   * 启动加载画面的测试缝（主进程按 `SHADOW_SPLASH` 传旗标）：
+   * `'off'` 不显示，`'stall'` 让"就绪"永远不来（验 3 秒上限）。正常启动是 `'on'`。
+   * 同步值：加载画面要在第一帧就知道自己画不画。
+   */
+  splash: (process.argv.includes('--shadow-splash=off')
+    ? 'off'
+    : process.argv.includes('--shadow-splash=stall')
+      ? 'stall'
+      : 'on') as 'on' | 'off' | 'stall',
+
+  /** 用到时才出现的提示：每条看过没有（shared/tips.ts） */
+  getTips: (): Promise<TipsSeen> => ipcRenderer.invoke('tips:get'),
+  /** 记下一条提示看过了（点了「知道了」，或者用过那个功能）。返回最新的全量 */
+  markTipSeen: (id: TipId): Promise<TipsSeen> => ipcRenderer.invoke('tips:seen', id),
+
+  /** 打开 macOS「系统设置 › 隐私与安全性 › 麦克风」。测试环境下不真的打开，只回地址 */
+  openMicSettings: (): Promise<{ url: string; opened: boolean }> =>
+    ipcRenderer.invoke('system:openMicSettings'),
 }
 
 contextBridge.exposeInMainWorld('api', api)

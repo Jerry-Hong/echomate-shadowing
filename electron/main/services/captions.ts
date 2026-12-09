@@ -170,7 +170,7 @@ export function classifyYtDlpError(stderr: string): CaptionsError {
     return new CaptionsError('VIDEO_RESTRICTED', '该视频需要登录或有观看限制，无法获取字幕')
   }
   if (/video unavailable|this video is unavailable|removed by the uploader|does not exist/.test(s)) {
-    return new CaptionsError('VIDEO_RESTRICTED', '该视频不存在或已被删除')
+    return new CaptionsError('VIDEO_UNAVAILABLE', '该视频不存在或已被删除')
   }
   if (/urlopen error|timed out|getaddrinfo|network is unreachable|connection (reset|refused)|temporary failure in name resolution/.test(s)) {
     return new CaptionsError('NETWORK', '网络连接失败，检查网络后重试')

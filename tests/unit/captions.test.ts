@@ -148,7 +148,7 @@ describe('classifyYtDlpError', () => {
     ['ERROR: [youtube] xx: Private video. Sign in if you\'ve been granted access', 'VIDEO_RESTRICTED'],
     ['ERROR: [youtube] xx: Sign in to confirm your age', 'VIDEO_RESTRICTED'],
     ['ERROR: [youtube] xx: Join this channel to get access to members-only content', 'VIDEO_RESTRICTED'],
-    ['ERROR: [youtube] aaaaaaaaaaa: This video is unavailable', 'VIDEO_RESTRICTED'],
+    ['ERROR: [youtube] aaaaaaaaaaa: This video is unavailable', 'VIDEO_UNAVAILABLE'],
     ['ERROR: unable to download video data: <urlopen error timed out>', 'NETWORK'],
     ['ERROR: [youtube] xx: Unable to extract player response; please report this issue', 'YTDLP_OUTDATED'],
     ['ERROR: [youtube] xx: Some brand new failure nobody has seen', 'UNKNOWN'],

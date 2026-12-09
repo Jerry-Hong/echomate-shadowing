@@ -128,9 +128,9 @@ test.describe('字幕就绪就是跟读', () => {
       await expect(bar(window)).toHaveCount(0)
       await expect(window.getByTestId('play-toggle')).toHaveCount(0)
       await expect(window.locator('[data-testid="play-main"] button')).toHaveCount(0)
-      // 右栏告诉用户视频还能看、用什么看
+      // 右栏说清为什么没有：这个视频没有字幕，没法切成一句一句
       await expect(window.getByTestId('captions-progress')).toContainText(
-        '视频本身不受影响，仍然可以用视频上的控件播放。',
+        '没有字幕就没法切成一句一句。',
       )
     })
   })

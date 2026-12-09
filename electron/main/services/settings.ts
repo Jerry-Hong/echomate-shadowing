@@ -1,5 +1,6 @@
 import { sanitizeAboutMe } from '@shared/about-me'
 import { DEFAULT_REVIEW_CONFIG, paceOf } from '@shared/review'
+import { TIP_IDS, type TipId, type TipsSeen } from '@shared/tips'
 import { sanitizeMaskConfig } from '@shared/mask-config'
 import { sanitizeRecordConfig } from '@shared/record-config'
 import { sanitizeStudyGoalMs } from '@shared/study-config'
@@ -67,6 +68,11 @@ const KEYS = {
   */
   // 键名刻意不带 key / token / secret 字样：settings 表是明文的，有用例按键名扫这张表
   keychainOkVersion: 'secureStore.okVersion',
+  /*
+    用到时才出现的提示（shared/tips.ts）。每条一行：`tips.seen.lookup` / `tips.seen.listen`，
+    看过（点了「知道了」或者用过那个功能）= '1'，没看过 = 没有这一行。
+  */
+  tipSeenPrefix: 'tips.seen.',
 } as const
 
 function get(db: Db, key: string): string | null {
@@ -328,4 +334,20 @@ export function readKeychainOkVersion(db: Db): string | null {
 
 export function writeKeychainOkVersion(db: Db, version: string): void {
   set(db, KEYS.keychainOkVersion, version)
+}
+
+// ---------------------------------------------------------------------------
+// 用到时才出现的提示（设计稿 Tips）
+// ---------------------------------------------------------------------------
+
+/** 每条提示看过没有。只认 `'1'`：没存过、存坏了都当没看过——多提示一次比永远不提示好 */
+export function readTipsSeen(db: Db): TipsSeen {
+  const seen = {} as TipsSeen
+  for (const id of TIP_IDS) seen[id] = get(db, KEYS.tipSeenPrefix + id) === '1'
+  return seen
+}
+
+/** 记下"这一条看过了"。只有这一个方向：提示没有"重新打开"的入口 */
+export function writeTipSeen(db: Db, id: TipId): void {
+  set(db, KEYS.tipSeenPrefix + id, '1')
 }
