@@ -19,10 +19,19 @@ import { create } from 'zustand'
  * ⚠️ **只放纯界面状态**。任何需要落库、需要主进程参与的东西都不属于这儿
  * ——那些有自己的 store（lookup / player / vocab …）。
  */
+/** 顶栏导航的三页 */
+export type Page = 'play' | 'vocab' | 'review'
+
 /** 播放页的两个小浮层：字幕栏的「遮盖选项」、跟读控制的「播放选项」 */
 export type PlayPopover = 'mask' | 'play'
 
 interface UiState {
+  /**
+   * 现在在哪一页。本来是 App 里的 useState，搬进来是因为菜单栏的「重新看一遍上手引导」
+   * 要先切到跟读页、走完再回到原来那一页，而引导的 store 够不着 App 的局部状态。
+   */
+  page: Page
+  setPage(page: Page): void
   settingsOpen: boolean
   openSettings(): void
   closeSettings(): void
@@ -37,6 +46,8 @@ interface UiState {
 }
 
 export const useUiStore = create<UiState>((set) => ({
+  page: 'play',
+  setPage: (page) => set({ page }),
   settingsOpen: false,
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),

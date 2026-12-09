@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { formatTime } from '@shared/youtube'
+import { useOnboardingStore } from '../onboarding/store'
 import { useCheckinStore } from '../store/checkin'
 import { usePlayerStore } from '../store/player'
 import { useStudyStore } from '../store/study'
@@ -55,6 +56,8 @@ export function StudyTimer() {
     () =>
       usePlayerStore.subscribe((s, prev) => {
         if (s.status !== 'playing' || prev.status === 'playing') return
+        // 从菜单重看引导时播的是示例视频，不算学习时长（表在重看开始时停了，结束后照原样）
+        if (useOnboardingStore.getState().replaying) return
         const study = useStudyStore.getState()
         if (!study.timer.running) void study.start()
       }),

@@ -105,11 +105,13 @@ export function PlayPage() {
       useLookupStore.getState().close()
       // 「遮盖选项」「播放选项」浮层同理：换了视频就收起
       useUiStore.getState().closePopover()
-      if (stageRef.current) void load(target, stageRef.current)
+      const loaded = stageRef.current ? load(target, stageRef.current) : Promise.resolve()
       await fetchCaptions(target)
       // §4A.3 的第二个刷新时机：加载完一个视频。放在 await 之后，
       // 否则读到的 last_opened_at 还是上一次的，列表顺序会慢一拍
       await useVideosStore.getState().load()
+      // 播放器也就绪了才算打开完：回到原来位置（见下面引导的便条）要往播放器里 seek
+      await loaded
     },
     [load, fetchCaptions],
   )
@@ -131,13 +133,24 @@ export function PlayPage() {
 
   /**
    * 首次启动引导留下的便条：加载示例视频、或者回首屏。
+   * 从菜单重看引导结束时，也用它回到原来的视频，并停回原来读到的那一句（`resume`）。
    * 引导不自己碰播放器——加载视频只有上面 `openVideo` 这一个入口。
    */
   const guideCommand = useOnboardingStore((s) => s.command)
   useEffect(() => {
     if (!guideCommand) return
-    if (guideCommand.kind === 'open') void openVideo(guideCommand.url)
-    else resetToIdle()
+    if (guideCommand.kind === 'home') {
+      resetToIdle()
+      return
+    }
+    const { url, resume } = guideCommand
+    void openVideo(url).then(() => {
+      if (!resume) return
+      // 等的这段时间里人可能已经换了视频，或者字幕没抓到：那就不去挪位置
+      const p = usePlayerStore.getState()
+      if (p.videoId !== parseVideoId(url) || useCaptionsStore.getState().status !== 'ready') return
+      p.resumeAt(resume)
+    })
   }, [guideCommand, openVideo, resetToIdle])
 
   /**

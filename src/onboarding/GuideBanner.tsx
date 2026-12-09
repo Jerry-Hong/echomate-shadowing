@@ -12,6 +12,7 @@ export function GuideBanner({ guide }: { guide: GuideView }) {
   const skip = useOnboardingStore((s) => s.skip)
   const finishToHome = useOnboardingStore((s) => s.finishToHome)
   const finishStay = useOnboardingStore((s) => s.finishStay)
+  const replaying = useOnboardingStore((s) => s.replaying)
 
   const ref = useRef<HTMLDivElement>(null)
   /** 小三角的横向位置（相对横幅左边，像素）。null = 这一刻没有要指的按钮 */
@@ -47,12 +48,21 @@ export function GuideBanner({ guide }: { guide: GuideView }) {
         <strong className="ob-banner-done-title">{guide.copy.title}</strong>
         <span className="ob-banner-body">{guide.copy.body}</span>
         <div className="ob-banner-actions">
-          <button type="button" className="ob-banner-btn solid" data-testid="guide-finish-home" onClick={finishToHome}>
-            换成我自己的视频
-          </button>
-          <button type="button" className="ob-banner-btn" data-testid="guide-finish-stay" onClick={finishStay}>
-            接着练这个
-          </button>
+          {replaying ? (
+            // 从菜单重看的：人是从别处过来的，只有一条路，回到刚才在练的地方
+            <button type="button" className="ob-banner-btn solid" data-testid="guide-finish-back" onClick={finishStay}>
+              回到刚才的地方
+            </button>
+          ) : (
+            <>
+              <button type="button" className="ob-banner-btn solid" data-testid="guide-finish-home" onClick={finishToHome}>
+                换成我自己的视频
+              </button>
+              <button type="button" className="ob-banner-btn" data-testid="guide-finish-stay" onClick={finishStay}>
+                接着练这个
+              </button>
+            </>
+          )}
         </div>
       </div>
     )

@@ -145,6 +145,7 @@ function MicMeter() {
 function SkipConfirm({ inGuide }: { inGuide: boolean }) {
   const skip = useOnboardingStore((s) => s.skip)
   const cancel = useOnboardingStore((s) => s.cancelSkip)
+  const replaying = useOnboardingStore((s) => s.replaying)
   const stayRef = useRef<HTMLButtonElement>(null)
   const skipRef = useRef<HTMLButtonElement>(null)
 
@@ -180,9 +181,11 @@ function SkipConfirm({ inGuide }: { inGuide: boolean }) {
       >
         <p id="ob-confirm-title">{inGuide ? '要跳过引导吗？' : '要跳过介绍吗？'}</p>
         <p id="ob-confirm-note" className="note">
-          {inGuide
-            ? '跳过后可以接着用这个视频练。这段引导不会再出现。'
-            : '跳过后直接进入首屏。这段介绍不会再出现。'}
+          {replaying
+            ? '跳过后回到你刚才的地方。'
+            : inGuide
+              ? '跳过后可以接着用这个视频练。这段引导不会再出现。'
+              : '跳过后直接进入首屏。这段介绍不会再出现。'}
         </p>
         <div className="modal-actions">
           <button ref={stayRef} type="button" className="ep-btn primary" data-testid="onboarding-confirm-stay" onClick={cancel}>
