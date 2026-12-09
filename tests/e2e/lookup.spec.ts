@@ -461,12 +461,13 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
     expect(around).toEqual(['I never graduated from college.', 'sentence', 'transcript-body'])
 
     // 屏幕上：就在那一句的正下方，中间只隔几个像素
-    const row = (await window
-      .locator('[data-testid="sentence"]:has([data-testid="lookup-hit"])')
-      .boundingBox())!
-    const box = (await card.boundingBox())!
-    expect(box.y).toBeGreaterThanOrEqual(row.y + row.height)
-    expect(box.y - (row.y + row.height)).toBeLessThan(12)
+    // 两个矩形在同一刻量：卡片出来时列表可能还在平滑滚动，分两次量会差出几个像素
+    const gap = await card.evaluate((el) => {
+      const row = el.previousElementSibling!.getBoundingClientRect()
+      return el.getBoundingClientRect().top - row.bottom
+    })
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThan(12)
 
     expect(
       await card.evaluate((el) => {
