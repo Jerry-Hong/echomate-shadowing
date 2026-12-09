@@ -2,12 +2,14 @@ import { sanitizeAboutMe } from '@shared/about-me'
 import { DEFAULT_REVIEW_CONFIG, paceOf } from '@shared/review'
 import { TIP_IDS, type TipId, type TipsSeen } from '@shared/tips'
 import { sanitizeMaskConfig } from '@shared/mask-config'
+import { sanitizePlayOptions } from '@shared/play-options'
 import { sanitizeRecordConfig } from '@shared/record-config'
 import { sanitizeStudyGoalMs } from '@shared/study-config'
 import { sanitizeShadowConfig } from '@shared/shadow-config'
 import type {
   LlmSettings,
   MaskConfig,
+  PlayOptions,
   RecordConfig,
   ReviewConfig,
   ShadowConfig,
@@ -42,6 +44,10 @@ const KEYS = {
   // v2.2 达成目标时响不响一声。**默认关**：没存过 = 关，只有用户在设置页打开过才是 '1'
   studyBeep: 'study.timer.beep',
   recordMaxBytes: 'shadow.record.maxBytes',
+  // 播放选项（跟读控制下面那一行）。开关存 '1' / '0'，速度存数字
+  playLoop: 'shadow.play.loop',
+  playPauseAtEnd: 'shadow.play.pauseAtEnd',
+  playRate: 'shadow.play.rate',
   /*
     ⚠️ 这里曾有 `dictOnlineAudio: 'dict.onlineAudio'`（v2.1-M2-5 在线真人发音），
     **v2.1-M7-5e 随功能一起删了**（ADR-8）。用过 2.1 开发版的库里可能还留着这个键，
@@ -261,12 +267,38 @@ export function writeRecordConfig(db: Db, patch: Partial<RecordConfig>): RecordC
   return clean
 }
 
-/** `shadow:getConfig` 的完整视图：断句 + 遮盖 + 录音 */
+// ---------------------------------------------------------------------------
+// 播放选项（单句循环 / 每句播完停下 / 速度）
+// ---------------------------------------------------------------------------
+
+/** 老库里没有这三个键：读出来就是默认值（不循环、每句停、1×） */
+export function readPlayOptions(db: Db): PlayOptions {
+  return sanitizePlayOptions({
+    loop: get(db, KEYS.playLoop),
+    pauseAtEnd: get(db, KEYS.playPauseAtEnd),
+    rate: get(db, KEYS.playRate),
+  })
+}
+
+/** 传进来的是**补丁**：没提到的字段保持库里原值，而不是被默认值刷掉 */
+export function writePlayOptions(db: Db, patch: Partial<PlayOptions>): PlayOptions {
+  const clean = sanitizePlayOptions({ ...readPlayOptions(db), ...patch })
+  const tx = db.transaction(() => {
+    set(db, KEYS.playLoop, clean.loop ? '1' : '0')
+    set(db, KEYS.playPauseAtEnd, clean.pauseAtEnd ? '1' : '0')
+    set(db, KEYS.playRate, String(clean.rate))
+  })
+  tx()
+  return clean
+}
+
+/** `shadow:getConfig` 的完整视图：断句 + 遮盖 + 录音 + 播放选项 */
 export function readShadowSettings(db: Db): ShadowSettings {
   return {
     ...readShadowConfig(db),
     mask: readMaskConfig(db),
     record: readRecordConfig(db),
+    play: readPlayOptions(db),
   }
 }
 
@@ -282,6 +314,7 @@ export function writeShadowSettings(db: Db, patch: ShadowSettingsPatch): ShadowS
     if (patch.pauseMs !== undefined) writeShadowConfig(db, { pauseMs: patch.pauseMs })
     if (patch.mask !== undefined) writeMaskConfig(db, patch.mask)
     if (patch.record !== undefined) writeRecordConfig(db, patch.record)
+    if (patch.play !== undefined) writePlayOptions(db, patch.play)
   })
   tx()
   return readShadowSettings(db)

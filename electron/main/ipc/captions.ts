@@ -1,3 +1,4 @@
+import { DEFAULT_PLAY_OPTIONS } from '@shared/play-options'
 import { ipcMain } from 'electron'
 import { DEFAULT_MASK_CONFIG } from '@shared/mask-config'
 import { DEFAULT_RECORD_CONFIG } from '@shared/record-config'
@@ -14,6 +15,7 @@ const FALLBACK: ShadowSettings = {
   ...DEFAULT_SHADOW_CONFIG,
   mask: DEFAULT_MASK_CONFIG,
   record: DEFAULT_RECORD_CONFIG,
+  play: DEFAULT_PLAY_OPTIONS,
 }
 
 /**

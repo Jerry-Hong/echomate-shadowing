@@ -6,6 +6,7 @@ import { openDb, type Db } from '../../electron/main/services/db'
 import { resolveLlmSettings } from '../../electron/main/services/llm/config'
 import {
   readLlmSettings,
+  readPlayOptions,
   readRecordConfig,
   readShadowConfig,
   readShadowSettings,
@@ -21,6 +22,7 @@ import {
   writeTipSeen,
 } from '../../electron/main/services/settings'
 import { DEFAULT_MASK_CONFIG } from '@shared/mask-config'
+import { DEFAULT_PLAY_OPTIONS } from '@shared/play-options'
 import { DEFAULT_RECORD_CONFIG, RECORD_MAX_BYTES_OPTIONS } from '@shared/record-config'
 import { DEFAULT_SHADOW_CONFIG, SHADOW_LIMITS } from '@shared/shadow-config'
 import { STUDY_GOAL_MAX_MS } from '@shared/study-config'
@@ -167,6 +169,8 @@ describe('shadow:getConfig / setConfig 的完整载荷', () => {
       mask: DEFAULT_MASK_CONFIG,
       // v2-M4 录音按同一条路再加一个字段（§6.1），前面三段一个字没动
       record: DEFAULT_RECORD_CONFIG,
+      // 播放选项（单句循环 / 每句播完停下 / 速度）也挂在这条通道上
+      play: DEFAULT_PLAY_OPTIONS,
     })
   })
 
@@ -224,6 +228,52 @@ describe('shadow:getConfig / setConfig 的完整载荷', () => {
 })
 
 // ---------------------------------------------------------------------------
+// 播放选项（单句循环 / 每句播完停下 / 速度）
+// ---------------------------------------------------------------------------
+
+describe('播放选项', () => {
+  it('老库里没有这三个键：不循环、每句停下、1×', () => {
+    expect(readPlayOptions(db)).toEqual(DEFAULT_PLAY_OPTIONS)
+    expect(readPlayOptions(db)).toEqual({ loop: false, pauseAtEnd: true, rate: 1 })
+  })
+
+  it('三项都记得住，读回来和写进去的一样', () => {
+    const got = writeShadowSettings(db, { play: { loop: true, pauseAtEnd: false, rate: 1.25 } })
+    expect(got.play).toEqual({ loop: true, pauseAtEnd: false, rate: 1.25 })
+    expect(readPlayOptions(db)).toEqual({ loop: true, pauseAtEnd: false, rate: 1.25 })
+  })
+
+  it('是补丁式写入：只关「每句播完停下」不会把循环和速度刷回默认', () => {
+    writeShadowSettings(db, { play: { loop: true, rate: 0.75 } })
+    const got = writeShadowSettings(db, { play: { pauseAtEnd: false } })
+    expect(got.play).toEqual({ loop: true, pauseAtEnd: false, rate: 0.75 })
+  })
+
+  it('只落 shadow.play.* 三个键，不顺手写断句、遮盖、录音', () => {
+    writeShadowSettings(db, { play: { loop: true } })
+    const keys = (
+      db.prepare("SELECT key FROM settings WHERE key LIKE 'shadow.%'").all() as Array<{
+        key: string
+      }>
+    ).map((r) => r.key)
+    expect(keys.sort()).toEqual(['shadow.play.loop', 'shadow.play.pauseAtEnd', 'shadow.play.rate'])
+  })
+
+  it('库里的脏值读回来是默认值；三档之外的速度不落库', () => {
+    for (const [k, v] of [
+      ['shadow.play.loop', 'yes'],
+      ['shadow.play.pauseAtEnd', ''],
+      ['shadow.play.rate', '3'],
+    ]) {
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(k, v)
+    }
+    expect(readPlayOptions(db)).toEqual(DEFAULT_PLAY_OPTIONS)
+
+    expect(writeShadowSettings(db, { play: { rate: 1.5 } }).play.rate).toBe(1)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // v2-M4 跟读录音（§6.1 / §6.7）
 // ---------------------------------------------------------------------------
 
@@ -249,7 +299,7 @@ describe('录音设置（v2-M4）', () => {
     }
 
     expect(readRecordConfig(db)).toEqual({ maxBytes: 0 })
-    expect(Object.keys(readShadowSettings(db)).sort()).toEqual(['mask', 'pauseMs', 'record'])
+    expect(Object.keys(readShadowSettings(db)).sort()).toEqual(['mask', 'pauseMs', 'play', 'record'])
 
     writeShadowSettings(db, { record: { maxBytes: RECORD_MAX_BYTES_OPTIONS[0] } })
     const row = (k: string) =>

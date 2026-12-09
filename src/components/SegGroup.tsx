@@ -8,6 +8,7 @@
 export function SegGroup<T extends string | number>({
   label,
   testId,
+  size,
   options,
   value,
   disabled,
@@ -16,13 +17,16 @@ export function SegGroup<T extends string | number>({
   /** 读屏念的组名，和那一行的标题一致 */
   label: string
   testId?: string
+  /** 小号（每项高 26px）：播放选项那一行用。长相仍是同一种：墨色描边、选中项墨色实底 */
+  size?: 'small'
   options: Array<{ value: T; label: string; testId: string }>
+  /** 可以不是任何一项的值（比如原生控件选了 1.5×）：那时一项都不选中 */
   value: T
   disabled?: boolean
   onPick: (value: T) => void
 }) {
   return (
-    <div className="seg" role="group" aria-label={label} data-testid={testId}>
+    <div className={size === 'small' ? 'seg seg-small' : 'seg'} role="group" aria-label={label} data-testid={testId}>
       {options.map((o) => {
         const on = o.value === value
         return (

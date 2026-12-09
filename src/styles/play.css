@@ -745,13 +745,82 @@
   font-size: 13px;
 }
 
-.ep-shadow-note {
+/*
+  播放选项（设计稿 Shadow）：跟读控制正下方，一条细线隔开。
+  一行三项，窄了整项换行（开关和它的文字不拆开）。
+*/
+.ep-play-options {
   flex: none;
-  margin: 0;
-  padding: 14px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 28px;
+  padding: 12px 0 0;
   border-top: 1px solid var(--line);
-  color: var(--muted);
+}
+
+.ep-play-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
   font-size: 13px;
+  white-space: nowrap;
+}
+
+.ep-play-option label {
+  cursor: pointer;
+}
+
+/* 小号开关：36×20 的轨道 + 14px 的圆点。别的（颜色、悬停、焦点）和大号是同一套 */
+.slide-switch.slide-switch-small {
+  width: 36px;
+  height: 20px;
+  border-radius: 3px;
+}
+
+.slide-switch-small .slide-switch-knob {
+  width: 14px;
+  height: 14px;
+}
+
+.slide-switch-small[data-on='true'] .slide-switch-knob {
+  left: 19px;
+}
+
+/* 小号分段选择：每项高 26px。长相同组件规范：墨色描边的容器，选中项墨色实底 */
+.seg.seg-small {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: none;
+}
+
+.seg-small .seg-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 3px;
+  color: var(--primary-hover);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.seg-small .seg-btn:hover:not(.on):not(:disabled) {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.seg-small .seg-btn.on {
+  background: var(--text);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+.seg-small .seg-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 /* ───────────────────────── 字幕栏（Shadow 右栏） ───────────────────────── */
@@ -764,6 +833,22 @@
   gap: 8px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
+}
+
+/* 头部第一行：左边小标「字幕」，右边「换一个视频」 */
+.ep-transcript-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 小号描边按钮（高 28px）：次要操作，要找得到但不抢眼 */
+.ep-btn.ep-btn-small {
+  flex: none;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
 }
 
 .ep-transcript-title h1 {

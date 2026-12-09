@@ -14,6 +14,9 @@ export class FakeAdapter implements PlayerAdapter {
   /** 正在播时的参考时钟原点；null 表示暂停中 */
   private playingSince: number | null = null
   private timer: ReturnType<typeof setInterval> | null = null
+  /** 播放速度。时钟按它推进：1.25× 时一秒走 1250ms，"速度真的作用到了播放器"才验得到 */
+  private speed = 1
+  private box: HTMLElement | null = null
 
   constructor(private readonly opts: PlayerAdapterOptions) {}
 
@@ -27,6 +30,9 @@ export class FakeAdapter implements PlayerAdapter {
     box.dataset.testid = 'fake-player'
     box.dataset.videoId = videoId
     box.textContent = `FAKE PLAYER · ${videoId}`
+    // 播放器这一侧的速度。界面上的分段选择是应用的说法，这个属性是播放器的说法
+    box.dataset.rate = String(this.speed)
+    this.box = box
     /**
      * 画面是一个**真的 iframe**（空白页），盖满整个播放区。
      *
@@ -56,6 +62,8 @@ export class FakeAdapter implements PlayerAdapter {
      */
     box.addEventListener('fake-play', () => this.play())
     box.addEventListener('fake-pause', () => this.pause())
+    /** 再一条：模拟用户在**原生齿轮**里改了速度（detail 是倍速，可以是 1.5 这种三档之外的值） */
+    box.addEventListener('fake-rate', (e) => this.setRate(Number((e as CustomEvent).detail)))
     this.opts.container.replaceChildren(box)
 
     this.opts.onStatus('ready')
@@ -101,8 +109,24 @@ export class FakeAdapter implements PlayerAdapter {
 
   currentMs(): number {
     if (this.playingSince === null) return Math.round(this.positionMs)
-    const elapsed = Date.now() - this.playingSince
+    const elapsed = (Date.now() - this.playingSince) * this.speed
     return Math.round(Math.min(this.positionMs + elapsed, FAKE_DURATION_MS))
+  }
+
+  setRate(rate: number): void {
+    if (!Number.isFinite(rate) || rate <= 0 || rate === this.speed) return
+    // 播放中改速度：先把按旧速度走过的那一段结清，再从这一刻按新速度走
+    if (this.playingSince !== null) {
+      this.positionMs = this.currentMs()
+      this.playingSince = Date.now()
+    }
+    this.speed = rate
+    if (this.box) this.box.dataset.rate = String(rate)
+    this.opts.onRate(rate)
+  }
+
+  rate(): number {
+    return this.speed
   }
 
   durationMs(): number {
@@ -111,6 +135,7 @@ export class FakeAdapter implements PlayerAdapter {
 
   destroy(): void {
     this.stopClock()
+    this.box = null
     this.opts.container.replaceChildren()
   }
 

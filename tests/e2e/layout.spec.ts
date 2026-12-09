@@ -156,12 +156,12 @@ test.describe('顶栏下面没有全宽的提示条', () => {
     expect(full.y).toBeGreaterThanOrEqual(shadow.y)
     expect(full.y + full.height).toBeLessThanOrEqual(shadow.y + shadow.height + 0.5)
     /*
-      **在布局流里**：夹在上面那行提示和下面那行说明之间，谁也不压着谁。
-      （它要的高度是视频让出来的——视频缩一点，下面那行说明的位置不变。）
+      **在布局流里**：夹在上面那行提示和下面那行播放选项之间，谁也不压着谁。
+      （它要的高度是视频让出来的——视频缩一点，下面那行播放选项的位置不变。）
       浮层的话它会和其中一个重叠。
     */
     const hint = await box(window, 'shadow-hint')
-    const foot = await box(window, 'shadow-note')
+    const foot = await box(window, 'play-options')
     expect(full.height).toBeGreaterThan(60)
     expect(full.y).toBeGreaterThanOrEqual(hint.y + hint.height)
     expect(full.y + full.height).toBeLessThanOrEqual(foot.y + 0.5)
