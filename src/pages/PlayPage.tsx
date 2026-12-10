@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { DictSearch } from '../components/DictSearch'
 import { LookupCard } from '../components/LookupCard'
 import { GuideLoading } from '../onboarding/GuideBanner'
+import { GuideCover } from '../onboarding/GuideCover'
 import { useOnboardingStore } from '../onboarding/store'
 import { onboardingBlocksKey } from '../onboarding/useGuide'
 import { ShadowControls } from '../components/ShadowControls'
@@ -467,6 +468,11 @@ export function PlayPage() {
               */}
               <div className="mount" ref={stageRef} />
             </div>
+            {/*
+              上手引导第一步：盖住 YouTube 自己的播放键，换成我们的说法（只在引导里有）。
+              放在 .ep-stage 外面：引导期间视频画面是锁着的（inert），封面得点得动。
+            */}
+            <GuideCover />
           </section>
 
           {/*
