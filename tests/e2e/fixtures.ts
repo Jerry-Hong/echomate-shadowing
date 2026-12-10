@@ -681,6 +681,23 @@ export async function openPlayOptions(page: Page): Promise<void> {
   await pop.waitFor()
 }
 
+/**
+ * 用键盘按下一个按钮（停在它上面按 Enter）。
+ *
+ * 查词卡片开着时，鼠标点「遮盖选项」「播放选项」本身就是"点卡片外面"，卡片会先关；
+ * 要让卡片和小浮层同时开着，只能用键盘打开浮层。
+ * 程序里 focus() 的按钮不算"键盘走到的"（没有焦点环），这时按 Enter 会被播放页当成录音快捷键；
+ * 先 Shift+Tab 再 Tab 走回来，才是用户用键盘停在它上面的样子。
+ */
+export async function pressByKeyboard(page: Page, testId: string): Promise<void> {
+  const button = page.getByTestId(testId)
+  await button.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(button).toBeFocused()
+  await page.keyboard.press('Enter')
+}
+
 /** 收起「播放选项」浮层 */
 export async function closePlayOptions(page: Page): Promise<void> {
   const pop = page.getByTestId('play-options')

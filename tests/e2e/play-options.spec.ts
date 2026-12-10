@@ -8,6 +8,7 @@ import {
   installFakeMic,
   loadVideo,
   openPlayOptions,
+  pressByKeyboard,
   openTranscriptInfo,
   playToEndOf,
   positionMs,
@@ -385,7 +386,10 @@ test.describe('打开和关闭', () => {
     await open(window)
     await clickWord(window, 'graduated')
     await expect(window.getByTestId('lookup-card')).toBeVisible()
-    await openPlayOptions(window)
+    // 用键盘打开：鼠标点入口就是点在卡片外面，卡片会先关
+    await pressByKeyboard(window, 'play-options-toggle')
+    await expect(options(window)).toBeVisible()
+    await expect(window.getByTestId('lookup-card')).toBeVisible()
 
     await window.keyboard.press('Escape')
     await expect(options(window)).toHaveCount(0)

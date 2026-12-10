@@ -17,6 +17,7 @@ import {
   fillUrl,
   openTranscriptInfo,
   closeTranscriptInfo,
+  pressByKeyboard,
   positionMs,
   nativePause,
 } from './fixtures'
@@ -525,11 +526,13 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
       return { gap: r.top - row.bottom, nextTop: next.top, rowBottom: row.bottom, cardBottom: r.bottom }
     })
     expect(geo.gap).toBeGreaterThanOrEqual(0)
-    expect(geo.gap).toBeLessThan(12)
+    // 中间那道缝里是指向被查的词的小三角
+    expect(geo.gap).toBeLessThan(16)
     // 不占字幕流的位置：下一句没有被推到卡片下面，而是紧接着那一句、被卡片盖着
     expect(geo.nextTop - geo.rowBottom).toBeLessThan(2)
     expect(geo.nextTop).toBeLessThan(geo.cardBottom)
-    expect(await window.getByTestId('lookup-float').evaluate((el) => getComputedStyle(el).position)).toBe('absolute')
+    // 浮在窗口这一层：不被字幕栏的可视区裁切（见下面那一组）
+    expect(await window.getByTestId('lookup-float').evaluate((el) => getComputedStyle(el).position)).toBe('fixed')
 
     expect(
       await card.evaluate((el) => {
@@ -538,18 +541,16 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
       }),
     ).toBe('1px solid rgb(18, 18, 18) rgb(255, 255, 255)')
 
-    // 整张卡片都在字幕栏的可视区里。这个窗口里上下都放不下一整张词典卡片：
-    // 卡片限高、在自己里面滚，「收藏」滚一下就到——滚的是卡片，不是字幕
-    const body = await window.getByTestId('transcript-body').evaluate((el) => {
-      const r = el.getBoundingClientRect()
-      return { top: r.top, bottom: r.top + el.clientHeight, scrollTop: el.scrollTop }
-    })
+    // 整张卡片都在窗口里、不盖顶栏；放不下就限高在自己里面滚，「收藏」滚一下就到——滚的是卡片，不是字幕
+    const scrollTop = await window.getByTestId('transcript-body').evaluate((el) => el.scrollTop)
+    const topbar = (await window.getByTestId('topbar').boundingBox())!
+    const vh = await window.evaluate(() => document.documentElement.clientHeight)
     const box = (await card.boundingBox())!
-    expect(box.y).toBeGreaterThanOrEqual(body.top)
-    expect(box.y + box.height).toBeLessThanOrEqual(body.bottom)
+    expect(box.y).toBeGreaterThanOrEqual(topbar.y + topbar.height)
+    expect(box.y + box.height).toBeLessThanOrEqual(vh)
     await window.getByTestId('lookup-save').scrollIntoViewIfNeeded()
     await expect(window.getByTestId('lookup-save')).toBeInViewport()
-    expect(await window.getByTestId('transcript-body').evaluate((el) => el.scrollTop)).toBe(body.scrollTop)
+    expect(await window.getByTestId('transcript-body').evaluate((el) => el.scrollTop)).toBe(scrollTop)
   })
 
   test('卡片的标题行和按钮：单词 24px 衬线、朗读、类型、关闭；「收藏到生词本」是主要按钮', async ({
@@ -891,10 +892,14 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
  * 还会把自己滚进可视区。单击查词之后紧跟的第二下落到了别的句子上。
  * 这一组守的是"字幕在手底下一动不动"：每一句的位置、滚动位置，开关和变高前后逐像素相等。
  *
- * 用长字幕：要有足够多的句子才摆得出"靠近底部"和"上下都放不下"。
+ * 第二版（用户原话：「一个是高度不够；另一个是点击外部无法直接关掉；还有就是看不出来是悬浮的」）：
+ * 卡片浮在窗口这一层（fixed），不再被字幕栏的可视区限高；点卡片外面就关；有投影和指向被查的词的小三角。
+ *
+ * 用长字幕：要有足够多的句子才摆得出"靠近底部"和"滚出可视区"。
  */
 test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
   type Page = import('@playwright/test').Page
+  type App = import('@playwright/test').ElectronApplication
 
   /** 字幕里每一句的 top 和滚动容器的 scrollTop */
   async function transcriptLayout(page: Page) {
@@ -902,6 +907,26 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
       scrollTop: body.scrollTop,
       tops: [...body.querySelectorAll('[data-testid="sentence"]')].map((el) => el.getBoundingClientRect().top),
     }))
+  }
+
+  /** 等两帧：滚动、缩放之后 scroll / ResizeObserver 回调都跑完了 */
+  async function frames(page: Page) {
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  }
+
+  /** 把窗口改成 w×h，等页面量到新尺寸 */
+  async function resize(app: App, page: Page, w: number, h: number) {
+    await app.evaluate(({ BrowserWindow }, [ww, hh]) => BrowserWindow.getAllWindows()[0].setSize(ww, hh), [w, h])
+    await page.waitForFunction(([ww, hh]) => innerWidth === ww && innerHeight === hh, [w, h])
+    await frames(page)
+  }
+
+  /**
+   * 高一点的窗口（1440×1100）：字幕栏的可视区里一句下面放得下一整张卡片，上面还留着几句没被盖住。
+   * 1440×880 里那一句放在可视区靠上一点，下面就不到 360px 了，卡片会摆到上面去——那是对的，只是这几条要量的是"在下面"
+   */
+  async function tall(app: App, page: Page) {
+    await resize(app, page, 1440, 1100)
   }
 
   /**
@@ -935,10 +960,28 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
     )
   }
 
+  /** 第 i 句里第 k 个至少 4 个字母的词的正中间（小三角要对准它；太短的词贴着栏边，三角会被夹住） */
+  async function wordIn(page: Page, i: number, k = 1) {
+    return page.getByTestId('transcript-body').evaluate(
+      (body, [index, nth]) => {
+        const text = body.querySelectorAll('[data-testid="sentence"]')[index].querySelector('[data-testid="sentence-text"]')!
+        const node = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode()!
+        const words = [...(node.textContent ?? '').matchAll(/[\p{L}]{4,}/gu)]
+        const m = words[Math.min(nth, words.length - 1)]
+        const range = document.createRange()
+        range.setStart(node, m.index!)
+        range.setEnd(node, m.index! + m[0].length)
+        const w = range.getClientRects()[0]
+        return { x: w.left + w.width / 2, y: w.top + w.height / 2, word: m[0] }
+      },
+      [i, k] as const,
+    )
+  }
+
   /**
    * 点「AI 讲解」，**不经过 Playwright 的 click()**：click() 会先把按钮滚进视野，
-   * 卡片限高时按钮在卡片里面的滚动区里，它会顺手连字幕栏一起滚——
-   * 那是测试工具在动字幕，不是应用。这里只验应用自己动没动，所以直接派发点击。
+   * 卡片限高时按钮在卡片里面的滚动区里，它可能顺手去滚别的东西——
+   * 那是测试工具在动，不是应用。这里只验应用自己动没动，所以直接派发点击。
    */
   async function pressAi(page: Page, settle: 'done' | 'none' = 'done') {
     await expect(page.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
@@ -948,22 +991,36 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
     }
   }
 
-  /** 卡片、那一句、字幕栏可视区三个矩形，同一刻量 */
+  /** 卡片、那一句、字幕栏可视区、窗口、顶栏、小三角、被查的词，同一刻量 */
   async function cardGeometry(page: Page) {
     return page.getByTestId('lookup-card').evaluate((card) => {
-      const body = card.parentElement!.parentElement!
+      const float = card.parentElement!
+      const body = float.parentElement!
       const b = body.getBoundingClientRect()
-      const row = card.parentElement!.previousElementSibling!.getBoundingClientRect()
+      const row = float.previousElementSibling!.getBoundingClientRect()
       const c = card.getBoundingClientRect()
+      const a = float.querySelector('[data-testid="lookup-arrow"]')!.getBoundingClientRect()
+      const hit = body.querySelector('[data-testid="lookup-hit"]')!.getClientRects()[0]
       return {
         placement: (card as HTMLElement).dataset.placement,
         viewTop: b.top,
         viewBottom: b.top + body.clientHeight,
+        viewHeight: body.clientHeight,
+        winHeight: document.documentElement.clientHeight,
+        ceiling: document.querySelector('[data-testid="topbar"]')!.getBoundingClientRect().bottom,
         rowTop: row.top,
         rowBottom: row.bottom,
+        left: c.left,
+        right: c.right,
+        width: c.width,
         top: c.top,
         bottom: c.bottom,
+        height: c.height,
         scrolls: card.scrollHeight > card.clientHeight + 1,
+        arrowX: a.left + a.width / 2,
+        arrowTop: a.top,
+        arrowBottom: a.bottom,
+        hitX: hit.left + hit.width / 2,
       }
     })
   }
@@ -971,9 +1028,10 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
   test.describe('讲解一片一片地长出来', () => {
     test.use({ fakeStreamMs: 40 })
 
-    test('打开卡片、讲解长出来、关闭卡片：每一句的位置和滚动位置都不变', async ({ window }) => {
+    test('打开卡片、讲解长出来、关闭卡片：每一句的位置和滚动位置都不变', async ({ app, window }) => {
+      await tall(app, window)
       await loadTranscript(window)
-      const word = await placeSentence(window, 6, 0.2)
+      const word = await placeSentence(window, 6, 0.1)
       const before = await transcriptLayout(window)
 
       await window.mouse.click(word.x, word.y)
@@ -982,7 +1040,7 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
       await expect(card).toHaveAttribute('data-placement', 'below')
       expect(await transcriptLayout(window), '打开卡片').toEqual(before)
 
-      // 量的是内容高度（scrollHeight）：字幕栏不高，卡片多半一开始就限了高，外框不一定再变
+      // 量的是内容高度（scrollHeight）：卡片长到限高之后外框不一定再变
       const short = await card.evaluate((el) => el.scrollHeight)
       await pressAi(window, 'none')
       // 正在长的时候也量一次：一片一片追加的过程中也不许推动任何一句
@@ -997,6 +1055,44 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
       await expect(card).toHaveCount(0)
       expect(await transcriptLayout(window), '关闭卡片').toEqual(before)
     })
+  })
+
+  /**
+   * 最小窗口里字幕栏的可视区只有一百多像素。以前卡片被裁在里面，点了「AI 讲解」只露出一条
+   * （用户原话：「高度不够」）。现在它伸出字幕栏，盖住下面的提示和搜索框（或上面的字幕头），
+   * 但不出窗口、不盖顶栏；字幕照样一动不动。
+   */
+  test('最小窗口里点「AI 讲解」：卡片伸出字幕栏，比字幕栏的可视区高得多，不出窗口、不盖顶栏', async ({
+    app,
+    window,
+  }) => {
+    const [mw, mh] = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize())
+    await resize(app, window, mw, mh)
+    await loadTranscript(window)
+    const word = await placeSentence(window, 4, 0.3)
+    const before = await transcriptLayout(window)
+
+    await window.mouse.click(word.x, word.y)
+    await pressAi(window)
+    await frames(window)
+
+    const g = await cardGeometry(window)
+    expect(g.height, `卡片 ${g.height}px，字幕栏可视区 ${g.viewHeight}px`).toBeGreaterThan(g.viewHeight + 80)
+    // 伸出了字幕栏（上面或下面）
+    expect(g.top < g.viewTop || g.bottom > g.viewBottom).toBe(true)
+    expect(g.top).toBeGreaterThanOrEqual(g.ceiling)
+    expect(g.bottom).toBeLessThanOrEqual(g.winHeight)
+    // 卡片里的东西真的看得见：顶上的词、底下的「收藏」（elementFromPoint 落在卡片上，不是被别的东西盖着）
+    expect(
+      await window.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-testid="lookup-card"]'), [
+        g.left + 20,
+        g.bottom - 6,
+      ]),
+    ).toBe(true)
+    expect(await transcriptLayout(window)).toEqual(before)
+
+    await window.getByTestId('lookup-close').click()
+    expect(await transcriptLayout(window), '关闭之后').toEqual(before)
   })
 
   test('单击查词之后紧跟着在同一处双击：播放的还是那一句', async ({ window }) => {
@@ -1025,7 +1121,7 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
     }
   })
 
-  test('靠近字幕栏底部的那一句：卡片浮在它上方，整张都在可视区里', async ({ window }) => {
+  test('靠近字幕栏底部的那一句：卡片浮在它上方，可以伸出字幕栏，但不盖顶栏', async ({ window }) => {
     await loadTranscript(window)
     const word = await placeSentence(window, 10, 'bottom')
     const before = await transcriptLayout(window)
@@ -1034,21 +1130,26 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
 
     const g = await cardGeometry(window)
     expect(g.placement).toBe('above')
-    // 底边对着那一句的顶，中间只隔几个像素，不盖住那一句
+    // 底边对着那一句的顶，中间只隔一道放小三角的缝，不盖住那一句
     expect(g.bottom).toBeLessThanOrEqual(g.rowTop)
-    expect(g.rowTop - g.bottom).toBeLessThan(12)
-    expect(g.top).toBeGreaterThanOrEqual(g.viewTop)
-    expect(g.bottom).toBeLessThanOrEqual(g.viewBottom)
+    expect(g.rowTop - g.bottom).toBeLessThan(16)
+    expect(g.top).toBeGreaterThanOrEqual(g.ceiling)
+    expect(g.bottom).toBeLessThanOrEqual(g.winHeight)
     // 没有为了露出卡片去滚字幕
     expect(await transcriptLayout(window)).toEqual(before)
     // 「收藏」点得到
     await expect(window.getByTestId('lookup-save')).toBeInViewport()
   })
 
-  test('讲解很长：卡片限高、在自己里面滚，标题行一直在、关闭点得到', async ({ window, userDataDir }) => {
+  test('讲解很长：卡片限高 560、伸出字幕栏到离窗口底边 16px 为止，在自己里面滚，标题行一直在', async ({
+    app,
+    window,
+    userDataDir,
+  }) => {
+    await tall(app, window)
     await loadTranscript(window)
     // 先生成一篇存进库，再把库里那一篇换成很长的一篇：再查同一个词时讲解直接读出这一篇
-    const word = await placeSentence(window, 6, 0.3)
+    const word = await placeSentence(window, 6, 0.1)
     await window.mouse.click(word.x, word.y)
     await pressAi(window)
     const long = Array.from({ length: 40 }, (_, k) => `第 ${k + 1} 段：很长的一篇讲解，用来把卡片撑得比字幕栏还高。`).join('\n\n')
@@ -1062,10 +1163,13 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
 
     const g = await cardGeometry(window)
     expect(g.scrolls, '卡片应该限高、在自己里面滚').toBe(true)
-    expect(g.top).toBeGreaterThanOrEqual(g.viewTop)
-    expect(g.bottom).toBeLessThanOrEqual(g.viewBottom)
     // 已经摆在下面的卡片变高了也不翻到上面去
     expect(g.placement).toBe('below')
+    expect(g.height).toBeLessThanOrEqual(561)
+    expect(g.top).toBeGreaterThanOrEqual(g.ceiling)
+    expect(g.bottom).toBeLessThanOrEqual(g.winHeight - 15)
+    // 伸出了字幕栏：那是以前到不了的地方
+    expect(g.bottom).toBeGreaterThan(g.viewBottom)
     expect(await transcriptLayout(window)).toEqual(before)
 
     // 滚到卡片最底下：最后一段看得见，标题行还在顶上，关闭按钮点得到
@@ -1085,11 +1189,13 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
     expect(await transcriptLayout(window), '关闭之后').toEqual(before)
   })
 
-  test('卡片盖住的句子点不到（点到的是卡片），没盖住的照常能点', async ({ window }) => {
+  test('卡片盖住的句子点不到（点到的是卡片），没盖住的照常能点', async ({ app, window }) => {
+    await tall(app, window)
     await loadTranscript(window)
     const word = await placeSentence(window, 6, 0.2)
     await window.mouse.click(word.x, word.y)
     await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-placement', 'below')
     const term = await window.getByTestId('lookup-term').textContent()
     const g = await cardGeometry(window)
 
@@ -1115,18 +1221,7 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
     await expect(window.getByTestId('lookup-term')).toHaveText(term!)
 
     // 被查那一句上面的句子没被盖：照常能点，卡片挪过去
-    const other = await window.getByTestId('transcript-body').evaluate((body) => {
-      const row = body.querySelectorAll<HTMLElement>('[data-testid="sentence"]')[5]
-      const text = row.querySelector('[data-testid="sentence-text"]')!
-      const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
-      const node = walker.nextNode()!
-      const m = /[\p{L}\p{N}]+/u.exec(node.textContent ?? '')!
-      const range = document.createRange()
-      range.setStart(node, m.index)
-      range.setEnd(node, m.index + m[0].length)
-      const w = range.getClientRects()[0]
-      return { x: w.left + w.width / 2, y: w.top + w.height / 2, word: m[0] }
-    })
+    const other = await wordIn(window, 5, 0)
     await window.mouse.click(other.x, other.y)
     await expect(window.getByTestId('lookup-term')).toHaveText(other.word)
     const above = await window
@@ -1135,7 +1230,8 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
     expect(above).toBe('5')
   })
 
-  test('卡片左边那条白也是卡片：在上面双击不会播放底下被盖住的那一句', async ({ window }) => {
+  test('卡片左边那条白也是卡片：在上面双击不会播放底下被盖住的那一句', async ({ app, window }) => {
+    await tall(app, window)
     await loadTranscript(window)
     const word = await placeSentence(window, 6, 0.2)
     await window.mouse.click(word.x, word.y)
@@ -1161,44 +1257,451 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
     const playing = await window.getByTestId('shadow-bar').getAttribute('data-index')
     await window.mouse.dblclick(strip.x, strip.y)
     await window.waitForTimeout(300)
-    // 没有换句播放，卡片也还在
+    // 没有换句播放，卡片也还在（那条白算卡片里面，点它不关）
     expect(await window.getByTestId('shadow-bar').getAttribute('data-index')).toBe(playing)
     expect(playing).not.toBe('7')
     await expect(window.getByTestId('lookup-card')).toBeVisible()
   })
 
-  test('那一句滚出可视区后字幕栏变了尺寸：卡片不被压成一条，滚回来还是原来的样子', async ({ window }) => {
+  /**
+   * 卡片 fixed 定位，只会被有 transform / filter / contain 的祖先截住（截住之后 fixed 退化成相对那个祖先，
+   * 而那个祖先的 overflow 又会把它裁掉——又回到"高度不够"）。祖先链上一个都不许有。
+   */
+  test('卡片往上的祖先没有一个会截住 fixed 定位', async ({ window }) => {
     await loadTranscript(window)
-    const word = await placeSentence(window, 10, 'bottom')
+    await clickWord(window, 'graduated')
+    const offenders = await window.getByTestId('lookup-float').evaluate((float) => {
+      const out: string[] = []
+      for (let el = float.parentElement; el; el = el.parentElement) {
+        const cs = getComputedStyle(el)
+        if (
+          cs.transform !== 'none' ||
+          cs.filter !== 'none' ||
+          cs.perspective !== 'none' ||
+          cs.backdropFilter !== 'none' ||
+          cs.contain !== 'none' ||
+          cs.containerType !== 'normal' ||
+          !['auto', 'scroll-position'].includes(cs.willChange)
+        ) {
+          out.push(`${el.tagName}.${el.className}`)
+        }
+      }
+      return out
+    })
+    expect(offenders).toEqual([])
+  })
+
+  /** 点卡片外面就关（用户原话：「点击外部无法直接关掉」）；点外面那一下本身照常生效 */
+  test.describe('点卡片外面', () => {
+    test('点字幕栏的空白：关；点卡片里面、那条白、小三角：不关', async ({ app, window }) => {
+      await tall(app, window)
+      await loadTranscript(window)
+      const word = await placeSentence(window, 6, 0.2)
+      await window.mouse.click(word.x, word.y)
+      const card = window.getByTestId('lookup-card')
+      await expect(card).toHaveAttribute('data-status', 'ready')
+      // 等卡片长齐（「AI 讲解」那一行是问过设置之后才出来的）再量：不然量完它又长高，"卡片底边往上一点"点到了底下的句子
+      await expect(window.getByTestId('lookup-ai')).toBeVisible()
+
+      // 卡片里面：正文的空白处、标题上的词
+      const g = await cardGeometry(window)
+      // 最右边那几个像素上压着字幕栏的滚动条（浮在内容上的那种）：看着是卡片，也得算卡片，
+      // 而且不许把字幕翻一页（翻了那一句就出了可视区，卡片跟着关掉）
+      const scrollTop = await window.getByTestId('transcript-body').evaluate((el) => el.scrollTop)
+      await window.mouse.click(g.right - 6, g.top + g.height / 2)
+      await window.waitForTimeout(300)
+      expect(await window.getByTestId('transcript-body').evaluate((el) => el.scrollTop)).toBe(scrollTop)
+      await expect(card).toHaveCount(1)
+      await window.mouse.click(g.left + g.width / 2, g.bottom - 6)
+      const term = (await window.getByTestId('lookup-term').boundingBox())!
+      await window.mouse.click(term.x + term.width / 2, term.y + term.height / 2)
+      // 左边那条白、小三角
+      await window.mouse.click(g.left - 8, g.top + 20)
+      await window.mouse.click(g.arrowX, g.arrowTop + 2)
+      await window.waitForTimeout(200)
+      await expect(card).toHaveCount(1)
+
+      // 被查那一句左边的空白（不在文字上）：关掉，也不查任何东西
+      const row = (await window.getByTestId('sentence').nth(6).boundingBox())!
+      await window.mouse.click(row.x + 3, row.y + row.height / 2)
+      await expect(card).toHaveCount(0)
+      await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
+      await window.waitForTimeout(300)
+      await expect(card).toHaveCount(0)
+
+      // 点在一句的文字上、但没点中词（两个词中间的空格）：也是点在外面
+      await window.mouse.click(word.x, word.y)
+      await expect(card).toHaveCount(1)
+      const gap = await window.getByTestId('sentence').nth(6).evaluate((row) => {
+        const text = row.querySelector('[data-testid="sentence-text"]')!
+        // 卡片开着时被查的词单独包成一段高亮，第一个文字节点可能就是那个词：找第一个带空格的节点
+        const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
+        let node = walker.nextNode()!
+        while (!(node.textContent ?? '').includes(' ')) node = walker.nextNode()!
+        const i = (node.textContent ?? '').indexOf(' ')
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const r = range.getClientRects()[0]
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })
+      await window.mouse.click(gap.x, gap.y)
+      await expect(card).toHaveCount(0)
+      await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
+    })
+
+    test('点另一个词：卡片直接换过去，中间一帧都没有关过', async ({ app, window }) => {
+      await tall(app, window)
+      await loadTranscript(window)
+      const word = await placeSentence(window, 6, 0.2)
+      await window.mouse.click(word.x, word.y)
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+
+      // 盯着：卡片只要有一次从 DOM 里消失就记下来
+      await window.evaluate(() => {
+        const w = window as unknown as { __cardGone: number }
+        w.__cardGone = 0
+        new MutationObserver(() => {
+          if (!document.querySelector('[data-testid="lookup-card"]')) w.__cardGone++
+        }).observe(document.body, { childList: true, subtree: true })
+      })
+      const other = await wordIn(window, 5, 1)
+      await window.mouse.click(other.x, other.y)
+      await expect(window.getByTestId('lookup-term')).toHaveText(other.word)
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+      expect(await window.evaluate(() => (window as unknown as { __cardGone: number }).__cardGone)).toBe(0)
+    })
+
+    test('点视频上的封面：卡片关了，视频照常开始播', async ({ window }) => {
+      await loadTranscript(window)
+      await expect(window.getByTestId('play-cover')).toBeVisible()
+      await clickWord(window, 'graduated')
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+
+      await window.getByTestId('play-cover').click()
+      await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+      await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
+    })
+
+    test('点「继续」：卡片关了，跟读照常继续', async ({ window }) => {
+      await loadTranscript(window)
+      await clickWord(window, 'graduated')
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+      await expect(window.getByTestId('player-status')).not.toHaveAttribute('data-status', 'playing')
+
+      await window.getByTestId('shadow-continue').click()
+      await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+      await expect(window.getByTestId('player-status')).toHaveAttribute('data-status', 'playing')
+    })
+
+    test('点顶栏：关', async ({ window }) => {
+      await loadTranscript(window)
+      await clickWord(window, 'graduated')
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+      await window.getByTestId('app-brand').click()
+      await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+    })
+
+    test('「遮盖选项」和卡片同时开着：在浮层里点卡片不关；Esc 先关浮层；点两个之外两个都关', async ({ window }) => {
+      await loadTranscript(window)
+      // 查字幕栏最上面那一句：卡片在它下面，不盖住字幕头里的「遮盖选项」
+      const word = await placeSentence(window, 1, 0)
+      await window.mouse.click(word.x, word.y)
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-placement', 'below')
+      // 用键盘打开浮层（鼠标点「遮盖选项」本身就是点在卡片外面，卡片会先关）
+      await pressByKeyboard(window, 'mask-options')
+      await expect(window.getByTestId('transcript-info')).toBeVisible()
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+      await window.getByTestId('unit-count').click()
+      await window.waitForTimeout(200)
+      await expect(window.getByTestId('transcript-info')).toBeVisible()
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+
+      // 两个都开着时 Esc 先关浮层、再关卡片（原来的规矩）
+      await window.keyboard.press('Escape')
+      await expect(window.getByTestId('transcript-info')).toHaveCount(0)
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+      await window.keyboard.press('Escape')
+      await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+
+      // 再都打开，点两个之外：两个都关
+      await window.mouse.click(word.x, word.y)
+      await pressByKeyboard(window, 'mask-options')
+      await expect(window.getByTestId('transcript-info')).toBeVisible()
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+      await window.getByTestId('transcript-foot').click()
+      await expect(window.getByTestId('transcript-info')).toHaveCount(0)
+      await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+    })
+
+    test.describe('没配置 AI 服务', () => {
+      test.use({ llmConfigured: false })
+
+      test('从卡片里的「去设置」打开设置，在设置里点：卡片不关', async ({ window }) => {
+        await loadTranscript(window)
+        await clickWord(window, 'graduated')
+        await window.getByTestId('lookup-ai-settings').click()
+        await expect(window.getByTestId('settings-panel')).toBeVisible()
+        await window.getByTestId('settings-panel').click({ position: { x: 20, y: 20 } })
+        await window.waitForTimeout(200)
+        await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+      })
+    })
+
+    test('搜索框上方那一张（docked）：点外面不关', async ({ window }) => {
+      await loadTranscript(window)
+      const input = window.getByTestId('dict-search-input')
+      await input.fill('serendipity')
+      await input.press('Enter')
+      const card = window.getByTestId('lookup-card')
+      await expect(card).toHaveAttribute('data-docked', 'true')
+
+      const row = (await window.getByTestId('sentence').nth(1).boundingBox())!
+      await window.mouse.click(row.x + 3, row.y + row.height / 2)
+      await window.getByTestId('app-brand').click()
+      await window.waitForTimeout(200)
+      await expect(card).toHaveCount(1)
+    })
+  })
+
+  /** 字幕滚动时卡片跟着那一句走；被查的词滚出字幕栏可视区就关（不然它飘在字幕栏外面，指着看不见的词） */
+  test.describe('字幕滚动', () => {
+    test('小幅滚动：卡片和那一句的相对位置不变；滚出可视区：关', async ({ app, window }) => {
+      await tall(app, window)
+      await loadTranscript(window)
+      const word = await placeSentence(window, 8, 0.25)
+      await window.mouse.click(word.x, word.y)
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+      const g0 = await cardGeometry(window)
+      expect(g0.placement).toBe('below')
+
+      const body = window.getByTestId('transcript-body')
+      for (const dy of [40, -70, 15]) {
+        await body.evaluate((el, d) => el.scrollBy({ top: d, behavior: 'instant' }), dy)
+        await frames(window)
+        const g = await cardGeometry(window)
+        // 那一句确实动了（阳性对照），卡片和它一起动
+        expect(Math.abs(g.rowBottom - g0.rowBottom)).toBeGreaterThan(5)
+        expect(g.top - g.rowBottom).toBeCloseTo(g0.top - g0.rowBottom, 0)
+        expect(g.arrowX).toBeCloseTo(g0.arrowX, 0)
+      }
+
+      // 往下滚到那一句的上面去了：关
+      await body.evaluate((el) => {
+        const row = el.querySelectorAll('[data-testid="sentence"]')[8].getBoundingClientRect()
+        el.scrollBy({ top: row.bottom - el.getBoundingClientRect().top + 10, behavior: 'instant' })
+      })
+      await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+      await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
+    })
+
+    test('跟随播放把那一句滚出可视区：关', async ({ window }) => {
+      await loadTranscript(window)
+      const word = await placeSentence(window, 0, 0)
+      await window.mouse.click(word.x, word.y)
+      await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+
+      // 一句一句往后走（和视频播到下一句同一条跟随滚动），直到当前句滚出可视区、字幕跟着滚
+      const body = window.getByTestId('transcript-body')
+      const start = await body.evaluate((el) => el.scrollTop)
+      for (let k = 0; k < 25; k++) {
+        await window.keyboard.press('ArrowRight')
+        if ((await body.evaluate((el) => el.scrollTop)) > start + 60) break
+      }
+      await frames(window)
+      const firstVisible = await body.evaluate((el) => {
+        const row = el.querySelectorAll('[data-testid="sentence"]')[0].getBoundingClientRect()
+        return row.bottom > el.getBoundingClientRect().top
+      })
+      expect(firstVisible, '第一句应该已经被跟随滚动带出可视区').toBe(false)
+      await expect(window.getByTestId('lookup-card')).toHaveCount(0)
+    })
+
+    test('窗口缩放：按挑定的那一边重摆，宽度跟着字幕栏', async ({ app, window }) => {
+      await tall(app, window)
+      await loadTranscript(window)
+      const word = await placeSentence(window, 6, 0.1)
+      await window.mouse.click(word.x, word.y)
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-placement', 'below')
+
+      await resize(app, window, 1200, 940)
+      const g = await cardGeometry(window)
+      const body = (await window.getByTestId('transcript-body').boundingBox())!
+      expect(g.placement).toBe('below')
+      expect(g.top - g.rowBottom).toBeGreaterThanOrEqual(0)
+      expect(g.top - g.rowBottom).toBeLessThan(16)
+      expect(g.bottom).toBeLessThanOrEqual(g.winHeight - 15)
+      // 卡片右边和字幕栏的可视区右边对齐（不含滚动条），左边让出那条 16px 的白
+      const clientRight = await window.getByTestId('transcript-body').evaluate((el) => el.getBoundingClientRect().left + el.clientLeft + el.clientWidth)
+      expect(g.right).toBeCloseTo(clientRight, 0)
+      expect(g.left).toBeCloseTo(body.x + 16, 0)
+    })
+  })
+
+  /** 看得出是浮着的（用户原话：「看不出来是悬浮的」）：投影 + 指向被查的词的小三角 */
+  test.describe('外观', () => {
+    test('有投影；小三角在卡片顶边、尖朝上，横向对准被查的词的中点', async ({ app, window }) => {
+      await tall(app, window)
+      await loadTranscript(window)
+      await placeSentence(window, 6, 0.2)
+      const word = await wordIn(window, 6, 1)
+      await window.mouse.click(word.x, word.y)
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-placement', 'below')
+
+      const shadow = await window.getByTestId('lookup-card').evaluate((el) => getComputedStyle(el).boxShadow)
+      expect(shadow).not.toBe('none')
+      // 两层
+      expect(shadow.split(/,(?![^(]*\))/)).toHaveLength(2)
+
+      const g = await cardGeometry(window)
+      expect(Math.abs(g.arrowX - g.hitX), `三角 ${g.arrowX}，词 ${g.hitX}`).toBeLessThan(3)
+      // 尖朝上：伸出卡片顶边，不碰那一句
+      expect(g.arrowTop).toBeLessThan(g.top - 4)
+      expect(g.arrowTop).toBeGreaterThanOrEqual(g.rowBottom)
+      expect(g.arrowBottom).toBeGreaterThan(g.top)
+      // 和卡片边框连成一体：两条边是墨线，里面白
+      const arrow = window.getByTestId('lookup-arrow')
+      expect(
+        await arrow.evaluate((el) => {
+          const cs = getComputedStyle(el)
+          return [cs.borderTopColor, cs.borderLeftColor, cs.backgroundColor]
+        }),
+      ).toEqual(['rgb(18, 18, 18)', 'rgb(18, 18, 18)', 'rgb(255, 255, 255)'])
+      // 三角正上方就是被查的那一句
+      expect(
+        await window.evaluate(
+          ([x, y]) => (document.elementFromPoint(x, y)?.closest('[data-testid="sentence"]') as HTMLElement | null)?.dataset.index,
+          [g.arrowX, g.rowBottom - 4],
+        ),
+      ).toBe('6')
+    })
+
+    test('卡片在上方：小三角在底边、尖朝下，对准被查的词', async ({ window }) => {
+      await loadTranscript(window)
+      await placeSentence(window, 10, 'bottom')
+      const word = await wordIn(window, 10, 1)
+      await window.mouse.click(word.x, word.y)
+      await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-placement', 'above')
+
+      const g = await cardGeometry(window)
+      expect(Math.abs(g.arrowX - g.hitX), `三角 ${g.arrowX}，词 ${g.hitX}`).toBeLessThan(3)
+      expect(g.arrowBottom).toBeGreaterThan(g.bottom + 4)
+      expect(g.arrowBottom).toBeLessThanOrEqual(g.rowTop)
+      expect(g.arrowTop).toBeLessThan(g.bottom)
+      expect(
+        await window.getByTestId('lookup-arrow').evaluate((el) => {
+          const cs = getComputedStyle(el)
+          return [cs.borderBottomColor, cs.borderRightColor, cs.borderTopColor]
+        }),
+      ).toEqual(['rgb(18, 18, 18)', 'rgb(18, 18, 18)', 'rgba(0, 0, 0, 0)'])
+    })
+
+    test('词贴着栏边时三角夹在卡片里面；整句时对准句首附近', async ({ app, window }) => {
+      await tall(app, window)
+      await loadTranscript(window)
+      // 每一句的第一个词：离栏边很近
+      const first = await placeSentence(window, 6, 0.2)
+      await window.mouse.click(first.x, first.y)
+      let g = await cardGeometry(window)
+      expect(g.arrowX).toBeGreaterThanOrEqual(g.left + 12)
+      expect(g.arrowX).toBeLessThan(g.left + 40)
+      await window.getByTestId('lookup-close').click()
+
+      // 整句：从第一个词拖到最后一个词
+      const ends = await window.getByTestId('sentence').nth(6).evaluate((row) => {
+        const text = row.querySelector('[data-testid="sentence-text"]')!
+        const node = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode()!
+        const words = [...(node.textContent ?? '').matchAll(/[\p{L}\p{N}']+/gu)]
+        const at = (m: RegExpMatchArray) => {
+          const range = document.createRange()
+          range.setStart(node, m.index!)
+          range.setEnd(node, m.index! + m[0].length)
+          const rects = range.getClientRects()
+          const r = rects[rects.length - 1]
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        }
+        return [at(words[0]), at(words[words.length - 1])]
+      })
+      await window.mouse.move(ends[0].x, ends[0].y)
+      await window.mouse.down()
+      await window.mouse.move(ends[1].x, ends[1].y, { steps: 6 })
+      await window.mouse.up()
+      await expect(window.getByTestId('lookup-kind')).toHaveText('句子')
+      g = await cardGeometry(window)
+      expect(g.arrowX).toBeGreaterThanOrEqual(g.left + 12)
+      expect(g.arrowX).toBeLessThan(g.left + 60)
+    })
+
+    test('「播放选项」「遮盖选项」两个小浮层用同一个投影', async ({ window }) => {
+      await loadTranscript(window)
+      await clickWord(window, 'graduated')
+      const cardShadow = await window.getByTestId('lookup-card').evaluate((el) => getComputedStyle(el).boxShadow)
+      await window.getByTestId('lookup-close').click()
+
+      await openTranscriptInfo(window)
+      expect(await window.getByTestId('transcript-info').evaluate((el) => getComputedStyle(el).boxShadow)).toBe(cardShadow)
+      await closeTranscriptInfo(window)
+
+      await window.getByTestId('play-options-toggle').click()
+      await expect(window.getByTestId('play-options')).toBeVisible()
+      expect(await window.getByTestId('play-options').evaluate((el) => getComputedStyle(el).boxShadow)).toBe(cardShadow)
+      // 小浮层不加三角
+      await expect(window.locator('.ep-options [data-testid="lookup-arrow"], .ep-options .ep-lookup-arrow')).toHaveCount(0)
+    })
+  })
+
+  /** 卡片浮在窗口这一层，但 DOM 上仍在那一句后面：键盘和读屏和以前一样 */
+  test('Tab：那一句的重播 → 卡片里的控件 → 下一句；Esc 关掉，焦点留在原处', async ({ window }) => {
+    await loadTranscript(window)
+    await placeSentence(window, 3, 0.1)
+    const word = await wordIn(window, 3, 1)
     await window.mouse.click(word.x, word.y)
-    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
     const card = window.getByTestId('lookup-card')
-    await expect(card).toHaveAttribute('data-placement', 'above')
-    const before = await card.evaluate((el) => ({ h: (el as HTMLElement).offsetHeight, max: (el as HTMLElement).style.maxHeight }))
+    await expect(card).toHaveAttribute('data-status', 'ready')
+    await expect(card).toHaveAttribute('role', 'dialog')
+    await expect(card).toHaveAttribute('aria-label', `${word.word} 的词典释义`)
 
-    // 把那一句（连同卡片）往上滚出可视区，再让字幕栏变一下尺寸（等同于缩放窗口）
-    const body = window.getByTestId('transcript-body')
-    await body.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }))
-    const out = await body.evaluate((el) => {
-      const row = el.querySelectorAll('[data-testid="sentence"]')[10].getBoundingClientRect()
-      return row.top < el.getBoundingClientRect().top
-    })
-    test.skip(!out, '字幕不够长，那一句滚不出可视区')
-    await body.evaluate((el) => {
-      el.style.flexBasis = '0px'
-      el.style.maxHeight = `${el.clientHeight - 40}px`
-    })
-    await window.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-    expect(await card.evaluate((el) => (el as HTMLElement).style.maxHeight), '那一句不在可视区里时不重算限高').toBe(before.max)
+    const replay = window.getByTestId('sentence').nth(3).getByTestId('sentence-replay')
+    await replay.focus()
+    const where = () =>
+      window.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null
+        if (el?.closest('[data-testid="lookup-card"]')) return `card:${el.dataset.testid ?? el.getAttribute('aria-label')}`
+        const row = el?.closest<HTMLElement>('[data-testid="sentence"]')
+        return row ? `row${row.dataset.index}:${el!.dataset.testid}` : (el?.tagName ?? '')
+      })
 
-    // 恢复尺寸、滚回那一句：卡片还是原来那么高
-    await body.evaluate((el) => {
-      el.style.flexBasis = ''
-      el.style.maxHeight = ''
-    })
-    await placeSentence(window, 10, 'bottom')
-    await window.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-    expect(await card.evaluate((el) => (el as HTMLElement).offsetHeight)).toBe(before.h)
+    const seen: string[] = []
+    for (let k = 0; k < 12; k++) {
+      await window.keyboard.press('Tab')
+      const at = await where()
+      seen.push(at)
+      if (!at.startsWith('card:')) break
+    }
+    expect(seen[0]).toMatch(/^card:/)
+    expect(seen).toContain('card:lookup-close')
+    expect(seen).toContain('card:lookup-save')
+    expect(seen[seen.length - 1]).toBe('row4:sentence-replay')
+    // Tab 着走一圈，字幕没被焦点带着滚走、卡片也还在
+    await expect(card).toHaveCount(1)
+
+    // 焦点在卡片里按 Esc：关掉。卡片没了，焦点也就不在任何控件上（和以前一样，不另外挪焦点）
+    await window.keyboard.press('Shift+Tab')
+    expect(await where()).toMatch(/^card:/)
+    await window.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+    expect(await where()).toBe('BODY')
+
+    // 焦点在那一句的重播上（用键盘走到的）按 Esc：关掉，焦点还在那个按钮上
+    await window.mouse.click(word.x, word.y)
+    await expect(card).toHaveCount(1)
+    await replay.focus()
+    await window.keyboard.press('Tab')
+    await window.keyboard.press('Shift+Tab')
+    expect(await where()).toBe('row3:sentence-replay')
+    await window.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+    expect(await where()).toBe('row3:sentence-replay')
   })
 })
 

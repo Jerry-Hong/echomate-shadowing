@@ -5,6 +5,7 @@ import {
   expect,
   loadVideo,
   openTranscriptInfo,
+  pressByKeyboard,
   playToEndOf,
   shoot,
   test,
@@ -292,7 +293,10 @@ test.describe('「遮盖选项」浮层', () => {
     await openVideo(window)
     await clickWord(window, 'graduated')
     await expect(window.getByTestId('lookup-card')).toBeVisible()
-    await openTranscriptInfo(window)
+    // 用键盘打开：鼠标点入口就是点在卡片外面，卡片会先关
+    await pressByKeyboard(window, 'mask-options')
+    await expect(window.getByTestId('transcript-info')).toBeVisible()
+    await expect(window.getByTestId('lookup-card')).toBeVisible()
 
     await window.keyboard.press('Escape')
     await expect(window.getByTestId('transcript-info')).toHaveCount(0)

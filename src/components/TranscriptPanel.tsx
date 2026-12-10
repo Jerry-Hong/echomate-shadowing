@@ -597,11 +597,11 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
   const onMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return
     const target = e.target as HTMLElement
-    // 句尾的重播按钮、查词卡片（它浮在字幕上、DOM 上在这个容器里）照常用：卡片里的字要能选能复制
+    // 句尾的重播按钮、查词卡片（它浮在窗口上、DOM 上仍在这个容器里）照常用：卡片里的字要能选能复制
     if (target.closest('button, .ep-lookup')) return
     /*
-      卡片外面那一层露出来的只有卡片左边那条白：点在上面不是点在底下被盖住的句子上，什么都不做。
-      也不让它开始原生拖选——从这里拖出去会选中旁边句子的字
+      卡片外面那一层露出来的只有卡片左边那条白和指向被查的词的小三角：点在上面不是点在底下
+      被盖住的句子上，什么都不做。也不让它开始原生拖选——从这里拖出去会选中旁边句子的字
     */
     if (target.closest('.ep-lookup-float')) {
       e.preventDefault()
@@ -654,13 +654,21 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
       dragEnd.current = null
       setDragSpan(null)
     }
+    /*
+      按在字幕文字上、最后什么都没查成（松手在标点 / 空白上、选区碰到了被遮的词）：
+      这一下就是"点在卡片外面"，关掉开着的卡片。点外面关卡片的那一处（LookupCard）
+      不管字幕文字——按下那一刻还不知道是不是在查另一个词，查另一个词时卡片要直接换过去
+    */
+    const missed = () => {
+      if (useLookupStore.getState().status !== 'idle') closeLookup()
+    }
     const onUp = (ev: MouseEvent) => {
       onMove(ev)
       stop()
-      if (!picked) return
+      if (!picked) return missed()
       if (isMasked(index)) {
         const hidden = maskPlan[index]
-        for (let k = picked.first; k <= picked.last; k++) if (hidden?.has(k)) return
+        for (let k = picked.first; k <= picked.last; k++) if (hidden?.has(k)) return missed()
       }
       const span = spanOf(picked)
       lookUp(text.slice(span.start, span.end), index, span)
@@ -915,8 +923,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
                 {/*
                   查词结果**浮在被查的那一句正下方**（放不下就正上方），盖住旁边几句（设计稿 Lookup）。
                   查的位置和结果在同一处，「收藏」不用再去另一列的底下找。
-                  DOM 上仍紧跟在那一句后面：Tab、读屏的顺序和以前一样；但它是绝对定位的，
-                  不占字幕流的位置——开关、变高都不推动任何一句（摆法见 LookupCard 的 placeFloating）。
+                  DOM 上仍紧跟在那一句后面：Tab、读屏的顺序和以前一样；但它是 fixed 定位的，
+                  不占字幕流的位置、也不被字幕栏裁切——开关、变高都不推动任何一句（摆法见 LookupCard 的 placeFloating）。
                 */}
                 {lookupOpen && lookupIndex === i && <LookupCard docked={false} />}
               </Fragment>

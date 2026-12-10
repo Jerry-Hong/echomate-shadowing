@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { neighborsOf } from '@shared/explain-context'
 import type { AiExplainInput, LookupKind } from '@shared/types'
 import { DictBlock, SpeakIconButton, dictIpa, showsPron, wrapIpa } from './CardBody'
@@ -12,92 +12,218 @@ import { usePlayerStore } from '../store/player'
 import { useSpeechStore } from '../store/speech'
 import { useUiStore } from '../store/ui'
 
-/** 卡片和被查的那一句之间留的缝 */
-const FLOAT_GAP = 4
-/** 卡片离字幕栏可视区上下边缘至少留这么多 */
-const FLOAT_EDGE = 8
+/** 卡片和被查的那一句之间留的缝（小三角就长在这道缝里，尖儿离那一句还有两三像素） */
+const FLOAT_GAP = 10
+/** 卡片离窗口底边至少留这么多 */
+const FLOAT_BOTTOM = 16
+/** 摆在上方时，卡片离顶栏导航那条双线至少留这么多 */
+const FLOAT_TOP = 8
+/** 卡片最高这么高：再高就是一整屏的字，读的人找不到自己查的是什么了 */
+const FLOAT_MAX = 560
 /**
- * 挑上下时按"至少这么高"来比，而不是按刚打开那一刻的高度。
+ * 挑上下时"下面够不够"的线：下面有这么多就放下面，不够而上面更大才放上面。
  *
- * 刚打开时卡片里往往只有一行「查词典…」，按它比几乎总是"下面放得下"；
- * 释义一到卡片长到两三百像素，已经摆在下面的卡片又不许翻上去（那也是在手底下挪东西），
- * 结果就是一张很矮、一出来就要内滚的卡片。按一张带释义的普通卡片的高度预留，
- * 绝大多数词在第一次就挑对了边。
+ * 不按刚打开那一刻的高度比：那时卡片里往往只有一行「查词典…」，按它比几乎总是"下面放得下"，
+ * 释义一到、讲解一长，已经摆在下面的卡片又不许翻上去（那也是在手底下挪东西），
+ * 结果就是一张很矮、一出来就要内滚的卡片。按一张带释义的普通卡片的高度预留。
  */
 const FLOAT_RESERVE = 360
+/** 小三角离卡片左右边至少这么远：词贴着栏边时三角不跑到卡片的角上去 */
+const ARROW_INSET = 14
+/** 卡片左边那条白（.ep-lookup-float 的内边距），三角的横坐标要扣掉它才落在卡片里 */
+const FLOAT_STRIP = 16
+
+/**
+ * 小三角要对准的横坐标（窗口坐标）：被查的那个词的中点。
+ * 整句时对准那一句开头附近（整句的高亮从句首铺到句尾，中点可能在第三行的中间）。
+ * 词组折了行就对第一行那一段的中点。找不到高亮（不该发生）就对这一句文字的开头。
+ */
+function anchorX(row: HTMLElement, sentence: boolean): number {
+  const hit = row.querySelector<HTMLElement>('[data-testid="lookup-hit"]')
+  const first = hit?.getClientRects()[0] ?? row.querySelector('[data-testid="sentence-text"]')?.getClientRects()[0]
+  if (!first) return row.getBoundingClientRect().left + 24
+  return sentence || !hit ? first.left + Math.min(24, first.width / 2) : first.left + first.width / 2
+}
+
+/** 被查的那一段（没有就是整句）还有没有一点露在字幕栏的可视区里 */
+function anchorVisible(row: HTMLElement, viewTop: number, viewBottom: number): boolean {
+  const hit = row.querySelector<HTMLElement>('[data-testid="lookup-hit"]')
+  const rects = hit ? [...hit.getClientRects()] : [row.getBoundingClientRect()]
+  return rects.some((r) => r.bottom > viewTop + 1 && r.top < viewBottom - 1)
+}
 
 /**
  * 把字幕里的查词卡片摆到那一句的正下方或正上方，返回收尾函数。
  *
- * 卡片（连同包着它的 `.ep-lookup-float`）仍是那一句后面的兄弟节点（DOM 顺序、Tab 顺序、
- * 读屏顺序都和以前一样），只是外层 `position: absolute`，相对字幕的滚动容器定位——所以它跟着字幕一起滚，
- * 那一句滚出可视区时它也跟着出去；它不占字幕流的位置，任何一句都不会被推动。
+ * 卡片（连同包着它的 `.ep-lookup-float`）在 DOM 上**仍是那一句后面的兄弟节点**——
+ * Tab 顺序、读屏顺序和以前一样（那一句的重播 → 卡片里的控件 → 下一句），不用另外管焦点。
+ * 只是外层 `position: fixed`：按窗口坐标摆，**不受字幕栏 overflow 的裁切**，
+ * 可以伸出字幕栏、盖住下面的提示和搜索框（用户原话：「一个是高度不够」）。
+ * fixed 只会被有 transform / filter / contain 的祖先截住，字幕栏往上的祖先一个都没有
+ * （e2e 里有一条用例沿着祖先链逐个查，加了就会红）。
  *
  * 规则：
- *   1. 那一句下面到可视区底边放得下 → 贴在下面；
- *   2. 放不下、上面放得下 → 贴在那一句上面（底边对着那一句的顶）；
- *   3. 都放不下 → 放在空间大的一边，限高，卡片自己里面滚（标题行 sticky，关闭一直够得着）。
+ *   1. 默认在那一句下面，一直可以长到离窗口底边 16px；
+ *   2. 下面不到 {@link FLOAT_RESERVE} 而上面更大 → 放上面（底边对着那一句的顶），
+ *      上面最高长到顶栏导航那条双线下面，不盖顶栏；
+ *   3. 限高 = min(那一边的空间, 560px)，超出在卡片里滚（标题行 sticky，关闭一直够得着）。
  *
  * ⚠️ **上下只在这一次挑定**（换了词会重新调用）。之后释义到了、讲解长出来，
- * 卡片在自己那一边变高，放不下就内滚——限高本来就是"那一边到可视区边缘"的全部空间，
- * 所以长高不用再算。已经摆在下面的卡片因为变高翻到上面，同样是在用户手底下挪东西。
- * 字幕栏尺寸变了（窗口缩放、那一句折行变了）时按挑定的那一边重算位置和限高。
+ * 卡片在自己那一边变高，放不下就内滚。已经摆在下面的卡片因为变高翻到上面，同样是在用户手底下挪东西。
  *
- * 不监听字幕滚动：用户滚走之后卡片跟着那一句走，不追着可视区重摆。
+ * 跟着字幕走：字幕栏一滚（用户自己滚、视频播到下一句的自动跟随），按那一句的新位置挪卡片
+ * （只改 transform，不改 top/left，不触发别的元素重排）。**被查的那个词滚出字幕栏可视区就关掉卡片**
+ * （`onLost`）：fixed 的卡片不会被字幕栏裁掉，留着的话它会飘在字幕栏外面、指着一个看不见的词。
+ * 窗口缩放、那一句折行变了：按挑定的那一边重算位置、宽度和限高。
  */
-function placeFloating(float: HTMLElement, card: HTMLElement, body: HTMLElement, row: HTMLElement): () => void {
+function placeFloating(
+  float: HTMLElement,
+  card: HTMLElement,
+  arrow: HTMLElement,
+  body: HTMLElement,
+  row: HTMLElement,
+  sentence: boolean,
+  onLost: () => void,
+): () => void {
   let side: 'below' | 'above' | null = null
 
-  const place = () => {
+  /** @param follow 是不是字幕滚动 / 尺寸变化带来的重摆（第一次摆的时候不关：那一句就是用户刚点的） */
+  const place = (follow: boolean) => {
+    // 播放页藏起来了（切到了生词本 / 复习）：量不出位置，也不算"滚走了"，回来时再摆
+    if (body.offsetParent === null || body.clientHeight === 0) return
     const box = body.getBoundingClientRect()
     const viewTop = box.top + body.clientTop
     const viewBottom = viewTop + body.clientHeight
+    if (follow && !anchorVisible(row, viewTop, viewBottom)) {
+      onLost()
+      return
+    }
+
     const r = row.getBoundingClientRect()
-    const below = viewBottom - r.bottom - FLOAT_GAP - FLOAT_EDGE
-    const above = r.top - viewTop - FLOAT_GAP - FLOAT_EDGE
+    // 顶栏（报头 + 导航双线）的底：上方的卡片不越过它
+    const ceiling = (document.querySelector('[data-testid="topbar"]')?.getBoundingClientRect().bottom ?? 0) + FLOAT_TOP
+    const floor = document.documentElement.clientHeight - FLOAT_BOTTOM
+    const below = floor - (r.bottom + FLOAT_GAP)
+    const above = r.top - FLOAT_GAP - ceiling
 
-    if (side === null) {
-      // 量自然高度：先把上一次的限高拿掉（同一张卡片换了词时会带着）
-      card.style.maxHeight = 'none'
-      const need = Math.max(card.offsetHeight, FLOAT_RESERVE)
-      side = below >= need ? 'below' : above >= need ? 'above' : below >= above ? 'below' : 'above'
-    }
+    if (side === null) side = below >= FLOAT_RESERVE || below >= above ? 'below' : 'above'
 
-    // 那一句在滚动内容里的位置（和滚了多少无关）：卡片相对滚动容器定位，跟着内容走
-    const toContent = (y: number) => y - viewTop + body.scrollTop
-    if (side === 'below') {
-      float.style.top = `${toContent(r.bottom + FLOAT_GAP)}px`
-      float.style.transform = ''
-    } else {
-      // 底边对着那一句的顶：往上长，靠近那一句的那条边不动
-      float.style.top = `${toContent(r.top - FLOAT_GAP)}px`
-      float.style.transform = 'translateY(-100%)'
-    }
-    /*
-      限高就是那一边到可视区边缘的全部空间，不设下限：设了下限的话，最矮的窗口里
-      卡片会伸出可视区被裁掉——摆在上方时裁掉的正是标题行和关闭按钮。
-      标题行是 sticky 的，再矮也先露出它。
+    // 宽度和左右位置跟字幕栏那一列对齐（不含滚动条），和以前绝对定位时一样
+    const left = box.left + body.clientLeft
+    const width = body.clientWidth
+    float.style.left = `${left}px`
+    float.style.width = `${width}px`
+    const y = side === 'below' ? r.bottom + FLOAT_GAP : r.top - FLOAT_GAP
+    // 摆在上方时底边对着那一句的顶：往上长，靠近那一句的那条边不动
+    float.style.transform = `translate3d(0, ${y}px, 0)${side === 'above' ? ' translateY(-100%)' : ''}`
+    card.style.maxHeight = `${Math.min(Math.max(side === 'below' ? below : above, 0), FLOAT_MAX)}px`
 
-      ⚠️ 只在卡片贴着的那条边（下方贴那一句的底、上方贴那一句的顶）还在可视区里时才重算限高。
-      卡片锚在那一句上、不追可视区：那一句已经滚出去了再缩放窗口，量出来的"那一边的空间"
-      是负的，夹成 0 之后卡片只剩一条边框，滚回来也不恢复（不监听滚动）。
-      这时留着上一次的限高——那是那一句在可视区里时量的，滚回来时正合适。
-      （挑边那一次那一句就不在可视区里——比如键盘查的是滚走了的当前句——就先不限高，
-      宁可滚回来时卡片长一点，也不给一条什么都看不见的边框。）
-    */
-    const edge = side === 'below' ? r.bottom : r.top
-    if (edge >= viewTop && edge <= viewBottom) {
-      card.style.maxHeight = `${Math.max(side === 'below' ? below : above, 0)}px`
-    }
+    // 小三角：对准被查的词，夹在卡片左右两边往里一点
+    const x = anchorX(row, sentence) - left
+    arrow.style.left = `${Math.min(Math.max(x, FLOAT_STRIP + ARROW_INSET), width - ARROW_INSET)}px`
+
     card.dataset.placement = side
+    float.dataset.placement = side
   }
 
-  place()
-  // 字幕栏变高变矮（窗口缩放）、那一句折行变了（窗口变宽变窄）：按挑定的那一边重摆
-  const ro = new ResizeObserver(place)
+  place(false)
+  const follow = () => place(true)
+  /*
+    滚动时同步挪：scroll 事件本来就是一帧一次，挪的是 fixed 元素的 transform，不引起字幕重排。
+    不用 requestAnimationFrame 再推一帧——那样卡片会比字幕慢一帧，滚快了看得出在追
+  */
+  body.addEventListener('scroll', follow, { passive: true })
+  window.addEventListener('resize', follow)
+  // 字幕栏变高变矮、那一句折行变了（窗口变宽变窄）：按挑定的那一边重摆
+  const ro = new ResizeObserver(follow)
   ro.observe(body)
   ro.observe(row)
-  return () => ro.disconnect()
+  return () => {
+    body.removeEventListener('scroll', follow)
+    window.removeEventListener('resize', follow)
+    ro.disconnect()
+  }
+}
+
+/**
+ * 按在卡片右边那条被字幕栏滚动条压着的地方时，不让字幕翻页。
+ *
+ * 字幕栏的滚动条是浮在内容上的那种（macOS 的 overlay scrollbar），右边 15px 宽、整条都接点击，
+ * 而且画在它里面所有后代的上面——卡片 DOM 上在字幕栏里，fixed 也盖不过它。
+ * 点在卡片最右边那一条（卡片的右内边距，空白）上，其实是点在滚动条的轨道上：字幕往下翻一页，
+ * 被查的那一句翻出可视区，卡片跟着就关了——看着点的是卡片里面，结果卡片没了、字幕也跳了。
+ * preventDefault 拦不住滚动条，改 overflow 也拦不住已经开始的翻页，只能翻一下就拨回去：
+ * 按下到松手之后一小会儿（翻页是平滑滚动，松手时可能还没滚完），字幕一滚就拨回按下时的位置。
+ * 代价：压在卡片上的那一段滚动条拖不动（拖卡片外面那一段照常）——那一段本来就被卡片挡着看不清。
+ * 拨回发生在 scroll 事件里、画下一帧之前，看不到跳动；卡片跟随的那个 scroll 监听在它后面跑，量到的是拨回之后的位置。
+ */
+function holdScroll(scroller: HTMLElement) {
+  const top = scroller.scrollTop
+  const pin = () => {
+    if (scroller.scrollTop !== top) scroller.scrollTop = top
+  }
+  const release = () => {
+    document.removeEventListener('mouseup', release, true)
+    setTimeout(() => scroller.removeEventListener('scroll', pin, true), 400)
+  }
+  scroller.addEventListener('scroll', pin, true)
+  document.addEventListener('mouseup', release, true)
+}
+
+/**
+ * 字幕里那张卡片怎么关：除了关闭按钮和 Esc，**在卡片外面按下鼠标也关**（用户原话：「点击外部无法直接关掉」）。
+ *
+ * 和两个小浮层（usePopoverDismiss）同一个思路：用 mousedown 不用 click，按下那一刻就关，
+ * 那一下本身照常生效（点的是「继续」就照常继续）；卡片是浮着的，关掉不改变任何布局，第二下不会点偏。
+ *
+ * 和小浮层不一样的几处：
+ *   · 点在字幕里的**文字**上不在这里关：那可能是在查另一个词——卡片直接换过去，不是先关再要点第二下。
+ *     这一下最后没查成（点在标点、空白、被遮的词上）由字幕栏在松手时关（TranscriptPanel 的 onUp）。
+ *   · 点在小浮层（播放选项 / 遮盖选项）里不关：那是盖在卡片上面的一层，在它里面操作不是"点卡片外面"。
+ *   · 设置、确认框、上手引导的介绍这些模态层开着时一概不管：点的是它们里面的东西。
+ *   · 窗口失焦**只在焦点进了视频（iframe）时**才关。点视频画面的鼠标事件到不了这个文档，只能这样认；
+ *     切到别的应用（比如去查一下别的词典）回来卡片还在——小浮层收起来无所谓，卡片里可能是读了一半的讲解。
+ * 不处理焦点：按下的那个东西自己拿焦点，和以前点关闭按钮之后一样。
+ */
+function useFloatingDismiss(enabled: boolean, floatRef: RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => {
+    if (!enabled) return
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Element | null
+      if (!target || !(target instanceof Element)) return
+      const float = floatRef.current
+      if (float?.contains(target)) return
+      /*
+        也按坐标认一次：字幕栏的滚动条是浮在内容上的那种（macOS 的 overlay scrollbar），
+        它压在卡片最右边十来个像素上，点在那儿 target 是字幕栏、不是卡片——看着点的是卡片，卡片却关了
+      */
+      const box = float?.getBoundingClientRect()
+      if (box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
+        const scroller = float?.parentElement
+        if (scroller && target === scroller) holdScroll(scroller)
+        return
+      }
+      if (target.closest('[data-testid="sentence-text"], .ep-options')) return
+      if (useUiStore.getState().settingsOpen) return
+      if (target.closest('[aria-modal="true"], .modal-backdrop, [data-testid="today-panel"]')) return
+      close()
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const onBlur = () => {
+      if (timer) clearTimeout(timer)
+      // 等这一下在 iframe 里落定再看焦点去了哪；播放页 50ms 后会把焦点要回来，这里赶在它前面
+      timer = setTimeout(() => {
+        if (document.activeElement instanceof HTMLIFrameElement) close()
+      }, 0)
+    }
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      if (timer) clearTimeout(timer)
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [enabled, floatRef, close])
 }
 
 const KIND_LABEL: Record<LookupKind, string> = {
@@ -122,6 +248,9 @@ const KIND_LABEL: Record<LookupKind, string> = {
  * 讲解一段段长出来又推一次，还会把自己滚进可视区——字幕在手底下移动，
  * 单击查词之后紧跟的第二下（双击一句 = 从这句播放）落到了别的句子上。
  * 现在打开、关闭、变高变矮，字幕里任何一句都不动，也不触发滚动。
+ *
+ * 它浮在窗口这一层（fixed），不被字幕栏的可视区限高；有投影、有指向被查的词的小三角，
+ * 看得出是浮着的；点卡片外面就关（见 {@link useFloatingDismiss}）。
  *
  * ## 它有什么
  *
@@ -191,23 +320,28 @@ export function LookupCard({ docked }: { docked: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   /** 字幕里那一张外面包的一层（见下面 return 处的说明）。搜索框上方那张没有 */
   const floatRef = useRef<HTMLDivElement>(null)
+  /** 指向被查的词的小三角，挂在外面那一层上（卡片自己限高内滚，伸出去的部分会被它裁掉） */
+  const arrowRef = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (open && docked) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [open, docked, term, contextIndex, dictLoading, aiConfigured, explainStatus])
 
   /*
     字幕里那一张的位置：画出来之前就摆好（layout effect，不会先在错的地方闪一帧）。
-    换了一个词 / 一句（pending 换了）重新挑上下；之后只跟着字幕栏的尺寸重算位置和限高。
+    换了一个词 / 一句（pending 换了）重新挑上下；之后跟着字幕滚动、窗口尺寸重摆。
   */
   useLayoutEffect(() => {
     if (!open || docked || !pending) return
     const card = ref.current
     const float = floatRef.current
+    const arrow = arrowRef.current
     const body = float?.parentElement
     const row = body?.querySelector<HTMLElement>(`[data-testid="sentence"][data-index="${contextIndex}"]`)
-    if (!card || !float || !body || !row) return
-    return placeFloating(float, card, body, row)
-  }, [open, docked, pending, contextIndex])
+    if (!card || !float || !arrow || !body || !row) return
+    return placeFloating(float, card, arrow, body, row, pending.kind === 'sentence', close)
+  }, [open, docked, pending, contextIndex, close])
+
+  useFloatingDismiss(open && !docked, floatRef, close)
 
   if (!open || !pending) return null
 
@@ -457,17 +591,20 @@ export function LookupCard({ docked }: { docked: boolean }) {
   if (docked) return card
 
   /*
-    字幕里那一张外面再包一层，由它浮起来（定位、层级都在它身上），它左边 16px 是一条白：
+    字幕里那一张外面再包一层，由它浮起来（fixed 定位、层级都在它身上），它左边 16px 是一条白：
     被盖住的句子如果是当前句，它左边那条 2px 的墨色竖线会从卡片旁边露出来，像是"卡片底下那一句在播"。
 
     ⚠️ 这条白必须是**真的元素**，不能是卡片的影子：影子不接点击，点在那条白上
     其实点到的是底下被盖住的那一句——双击就播放了一句用户看不见的句子。
     也不能是卡片里的伪元素：卡片自己限高内滚（overflow），伸出卡片的部分会被裁掉。
-    TranscriptPanel 把这一层和卡片一样当成"不是句子"，单击、双击都不理。
+    小三角同理挂在这一层上。TranscriptPanel 把这一层和卡片一样当成"不是句子"，单击、双击都不理；
+    点外面关卡片（useFloatingDismiss）也把这一层整个算作卡片里面。
   */
   return (
     <div ref={floatRef} className="ep-lookup-float" data-testid="lookup-float">
       {card}
+      {/* 纯装饰：读屏从 dialog 的名字就知道查的是哪个词 */}
+      <span ref={arrowRef} className="ep-lookup-arrow" data-testid="lookup-arrow" aria-hidden="true" />
     </div>
   )
 }

@@ -965,8 +965,10 @@
   padding: 16px 18px;
   border: 1px solid var(--text);
   background: var(--surface);
+  /* 和查词卡片同一套投影：看得出浮在字幕上面 */
+  box-shadow: var(--shadow-float);
   /*
-    「遮盖选项」「播放选项」浮层淡入一次：白底墨线没有影子，硬切时看不清边界。
+    「遮盖选项」「播放选项」浮层淡入一次：硬切时看不清边界。
     不位移不缩放（播放选项要量自己的位置），里面的开关和分段第一帧就能点；关闭是立刻的
   */
   animation: mo-appear var(--mo-fast) var(--mo-out);
@@ -1270,19 +1272,22 @@
 /*
   字幕里的查词卡片：浮在被查的那一句正下方（放不下就正上方），盖住旁边的几句，
   **不占字幕流的位置**——打开、关闭、内容变长变短，字幕里任何一句都不动。
-  浮起来的是外面那一层 .ep-lookup-float（top / transform 由 LookupCard 的 placeFloating 写），
-  限高和上下（data-placement）写在卡片自己身上。
+  浮起来的是外面那一层 .ep-lookup-float：fixed 定位，left / width / transform 由
+  LookupCard 的 placeFloating 按窗口坐标写；限高和上下（data-placement）写在卡片自己身上。
+  fixed 不受字幕栏 overflow 的裁切，卡片可以伸出字幕栏、盖住下面的提示和搜索框。
 
-  外观和「播放选项」「遮盖选项」两个浮层一套：白底、1px 墨线、没有影子。
-  和它们不同的是**没有淡入**：查词卡片是点下去那一帧就在、关掉那一帧就没（见 .ep-hit）。
+  外观和「播放选项」「遮盖选项」两个浮层一套：白底、1px 墨线、同一个投影（--shadow-float），
+  另外多一个指向被查的词的小三角。和它们不同的是**没有淡入**：查词卡片是点下去那一帧就在、
+  关掉那一帧就没（见 .ep-hit）。
 */
 .ep-lookup-float {
-  position: absolute;
+  position: fixed;
+  top: 0;
   left: 0;
-  right: 0;
-  /* 盖得住后面的句子：被遮的词的色块、当前句的样式都是定位过的，不给层级会从卡片上透出来。
-     比两个选项浮层（30）低一档：它们从头部垂下来时盖在卡片上面 */
+  /* 盖得住后面的句子和字幕栏下面的提示、搜索框：被遮的词的色块、当前句的样式都是定位过的，
+     不给层级会从卡片上透出来。比两个选项浮层（30）低一档：它们从头部垂下来时盖在卡片上面 */
   z-index: 20;
+  box-sizing: border-box;
   /*
     左边 16px 是这一层自己的白（不画线）：被盖住的句子如果是当前句，它左边那条 2px 的墨色竖线
     会从卡片旁边露出来，像是"卡片底下那一句在播"。用的是这一层的内边距而不是影子——
@@ -1298,6 +1303,36 @@
   overflow-y: auto;
   /* 卡片里滚到头了不接着滚字幕：滚的是讲解，不该把底下的句子带走 */
   overscroll-behavior: contain;
+  box-shadow: var(--shadow-float);
+}
+
+/*
+  指向被查的词的小三角：一个转了 45° 的小方块，两条边是墨线、里面白，
+  中心压在卡片的上（或下）边框上——露在外面的半个是三角，压在卡片里的半个用白盖掉那一段边框，
+  三角和卡片的边框连成一条线。横坐标（left）由 placeFloating 写：对准被查的词的中点。
+  挂在外面那一层上而不是卡片里：卡片限高内滚，伸出卡片的部分会被裁掉。
+*/
+.ep-lookup-arrow {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border: 1px solid var(--text);
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+  background: var(--surface);
+  /* 中心落在卡片 1px 上边框的正中（0.5px）：先把自己的中心挪到 left / top 那一点上再转 */
+  transform: translate(-50%, calc(-50% + 0.5px)) rotate(45deg);
+}
+
+/* 卡片在那一句上方：三角在卡片底边上，尖朝下 */
+.ep-lookup-float[data-placement='above'] .ep-lookup-arrow {
+  top: auto;
+  bottom: 0;
+  border-color: transparent var(--text) var(--text) transparent;
+  transform: translate(-50%, calc(50% - 0.5px)) rotate(45deg);
 }
 
 /*
