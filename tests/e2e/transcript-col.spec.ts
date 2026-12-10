@@ -273,8 +273,9 @@ test.describe('「遮盖选项」浮层', () => {
     await openVideo(window)
     const pop = window.getByTestId('transcript-info')
 
+    // 点视频那一块（还没开始播，上面盖着封面）
     await openTranscriptInfo(window)
-    await window.getByTestId('player-stage').click()
+    await window.getByTestId('play-cover').click()
     await expect(pop).toHaveCount(0)
 
     await openTranscriptInfo(window)

@@ -50,6 +50,73 @@ async function bounds(window: Page, index: number) {
   }
 }
 
+/**
+ * 还没开始播时，播放器上盖着我们自己的封面（PlayCover）：画面正中本来是 YouTube 的红色播放键，
+ * 而要用户按的是 Space。点封面和按 Space 是同一件事；播过之后这次打开期间不再出现。
+ */
+test.describe('还没开始播时的封面', () => {
+  test('打开视频：封面盖住整个播放器，写着按 Space；点它就播当前句', { tag: '@smoke' }, async ({ window }) => {
+    await open(window)
+    const cover = window.getByTestId('play-cover')
+    await expect(cover).toBeVisible()
+    await expect(cover).toContainText('Space')
+    await expect(cover).toContainText('播放这一句')
+    const geo = await window.evaluate(() => {
+      const r = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect()
+      const [c, w] = [r('play-cover'), r('player-status')]
+      const mid = document.elementFromPoint(w.left + w.width / 2, w.top + w.height / 2)
+      return {
+        same: Math.abs(c.width - w.width) < 1 && Math.abs(c.height - w.height) < 1,
+        onTop: !!mid?.closest('[data-testid="play-cover"]'),
+      }
+    })
+    expect(geo).toEqual({ same: true, onTop: true })
+
+    await cover.click()
+    await expect(bar(window)).toHaveAttribute('data-phase', 'playing')
+    await expect(bar(window)).toHaveAttribute('data-index', '0')
+    await expect(cover).toHaveCount(0)
+  })
+
+  test('按 Space 开始也一样；之后停在句末、暂停、切页回来都不再盖', async ({ window }) => {
+    await open(window)
+    const cover = window.getByTestId('play-cover')
+    await expect(cover).toBeVisible()
+    await window.keyboard.press('Space')
+    await expect(playing(window)).toBeVisible()
+    await expect(cover).toHaveCount(0)
+
+    // 停在句末
+    const b = await bounds(window, 0)
+    await seekTo(window, b.end - 600)
+    await expect(window.locator('[data-testid="shadow-bar"][data-paused="true"]')).toBeVisible({ timeout: 8000 })
+    await expect(cover).toHaveCount(0)
+
+    // 切到生词本再回来
+    await window.getByTestId('tab-vocab').click()
+    await window.getByTestId('tab-play').click()
+    await expect(bar(window)).toBeVisible()
+    await expect(cover).toHaveCount(0)
+  })
+
+  test('字幕还没好时不盖：那时用原生控件先看一遍', async ({ window }) => {
+    await loadVideo(window, URL)
+    // 字幕就绪之前的任何一刻，封面都不该在；就绪之后才出现
+    const seen = await window.evaluate(async () => {
+      const t = document.querySelector('[data-testid="transcript"]')
+      const ready = () => t?.getAttribute('data-status') === 'ready'
+      let early = false
+      for (let i = 0; i < 100 && !ready(); i++) {
+        if (document.querySelector('[data-testid="play-cover"]')) early = true
+        await new Promise((r) => setTimeout(r, 20))
+      }
+      return early
+    })
+    expect(seen).toBe(false)
+    await expect(window.getByTestId('play-cover')).toBeVisible()
+  })
+})
+
 test.describe('字幕就绪就是跟读', () => {
   test('没有「跟读模式」和「自动跟读」开关，跟读控制直接在视频下面', async ({ window }) => {
     await open(window)

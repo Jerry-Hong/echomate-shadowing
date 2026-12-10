@@ -398,6 +398,13 @@ test.describe('打开和关闭', () => {
   test('点视频时收起；加载新视频时也收起', async ({ window }) => {
     await open(window)
 
+    // 还没开始播：视频上盖着封面，点它（收起浮层，同时开始播）
+    await openPlayOptions(window)
+    await window.getByTestId('play-cover').click()
+    await expect(options(window)).toHaveCount(0)
+
+    // 播起来之后封面不在了，点到的是视频画面本身
+    await expect(window.getByTestId('play-cover')).toHaveCount(0)
     await openPlayOptions(window)
     await window.getByTestId('fake-player-frame').click()
     await expect(options(window)).toHaveCount(0)

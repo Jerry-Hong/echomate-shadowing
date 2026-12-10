@@ -272,7 +272,7 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
    */
   test('第一步：视频上盖着封面，点它就播第一句；播起来封面就没了，之后不再出现', async ({ window }) => {
     await enterGuide(window, 'granted')
-    const cover = window.getByTestId('guide-cover')
+    const cover = window.getByTestId('play-cover')
     await expect(cover).toBeVisible()
     await expect(cover).toContainText('播放第一句')
     await expect(cover).toContainText('Space')
@@ -280,11 +280,11 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
     // 盖住了整个视频外框（包括播放器正中）
     const geo = await window.evaluate(() => {
       const r = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect()
-      const [c, w] = [r('guide-cover'), r('player-status')]
+      const [c, w] = [r('play-cover'), r('player-status')]
       const mid = document.elementFromPoint(w.left + w.width / 2, w.top + w.height / 2)
       return {
         same: Math.abs(c.width - w.width) < 1 && Math.abs(c.height - w.height) < 1,
-        onTop: !!mid?.closest('[data-testid="guide-cover"]'),
+        onTop: !!mid?.closest('[data-testid="play-cover"]'),
       }
     })
     expect(geo).toEqual({ same: true, onTop: true })
@@ -299,12 +299,13 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
     await expect(cover).toHaveCount(0)
   })
 
-  test('平时打开视频（不在引导里）没有这层封面', async ({ window }) => {
+  test('跳过引导之后封面还在，说法换成平时的「播放这一句」', async ({ window }) => {
     await enterGuide(window, 'granted')
+    await expect(window.getByTestId('play-cover')).toContainText('播放第一句')
     await window.getByTestId('guide-skip').click()
     await expect(banner(window)).toHaveCount(0)
     await expect(bar(window)).toHaveAttribute('data-phase', 'waiting')
-    await expect(window.getByTestId('guide-cover')).toHaveCount(0)
+    await expect(window.getByTestId('play-cover')).toContainText('播放这一句')
   })
 
   test('引导期间顶栏、字幕栏、视频画面都点不到', async ({ window }) => {

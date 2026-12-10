@@ -1343,3 +1343,73 @@
 .ep-dict-search input:focus {
   border-bottom-color: var(--text);
 }
+
+/* ───────────────────────── 还没开始播时盖在视频上的封面（PlayCover） ───────────────────────── */
+
+/*
+  盖住整个播放器（包括 YouTube 自己的红色播放键）。缩略图压暗，中间是我们的说法。
+  没有任何过渡：出现和消失都是立刻的，视频这一列不参与动效。
+*/
+.play-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--text);
+  color: var(--surface);
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.play-cover-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.35;
+}
+
+.play-cover-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.play-cover-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border: 2px solid var(--surface);
+  border-radius: 3px;
+}
+
+.play-cover:hover .play-cover-play {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.play-cover-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.play-cover-text .ep-kbd {
+  opacity: 1;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 7px;
+}
