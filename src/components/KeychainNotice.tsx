@@ -49,13 +49,31 @@ export function KeychainNotice({
    * "点了没反应"——说明和「继续」都在下面看不见的地方。
    * `nearest`：本来就看得全时一动不动。
    *
-   * 等一帧再滚：查词卡片在同一轮里也会把自己对进可视区（LookupCard），而卡片比那一栏还高时
-   * 它对的是卡片的顶——后滚的那个说了算，所以让这一块排在后面。
+   * 等一帧再滚：搜索框上方那张查词卡片在同一轮里也会把自己对进可视区（LookupCard），
+   * 而卡片比那一栏还高时它对的是卡片的顶——后滚的那个说了算，所以让这一块排在后面。
+   *
+   * ⚠️ 在字幕里那张浮着的查词卡片里时**只滚卡片自己**：`scrollIntoView` 会连字幕栏一起滚，
+   * 那正是浮层要避免的"字幕在手底下移动"。卡片本来就摆在可视区里、限高内滚，滚它就够了。
    */
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!hasActions) return
-    const raf = requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'nearest' }))
+    const raf = requestAnimationFrame(() => {
+      const el = ref.current
+      if (!el) return
+      const card = el.closest<HTMLElement>('.ep-lookup[data-floating]')
+      if (!card) {
+        el.scrollIntoView({ block: 'nearest' })
+        return
+      }
+      const box = card.getBoundingClientRect()
+      const r = el.getBoundingClientRect()
+      // 卡片顶上那一行标题是 sticky 的，会盖住滚上去的东西：可用的顶边在它下面
+      const head = card.querySelector<HTMLElement>('.ep-lookup-head')?.offsetHeight ?? 0
+      const overflow = r.bottom - box.bottom
+      // 露出底边，但不把它自己的顶滚到标题行下面去（说明比卡片还高时先看开头）
+      if (overflow > 0) card.scrollTop += Math.min(overflow, r.top - box.top - head)
+    })
     return () => cancelAnimationFrame(raf)
   }, [hasActions])
 

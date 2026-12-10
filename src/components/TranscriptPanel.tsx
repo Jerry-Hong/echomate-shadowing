@@ -597,7 +597,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
   const onMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return
     const target = e.target as HTMLElement
-    // 句尾的重播按钮、查词卡片（它也在字幕流里）照常用：卡片里的字要能选能复制
+    // 句尾的重播按钮、查词卡片（它浮在字幕上、DOM 上在这个容器里）照常用：卡片里的字要能选能复制
     if (target.closest('button, .ep-lookup')) return
 
     e.preventDefault()
@@ -611,7 +611,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
 
     /**
      * 连击的第二下（双击）不开始新的选择：它属于"双击一句"，由 `onDoubleClick` 处理。
-     * 不拦的话，第一下弹出的卡片可能让列表滚了一下，第二下落在另一个词上又查一次。
+     * 不拦的话，第二下落在同一个词上又查一次（那个词已经在查，lookUp 会跳过）、
+     * 落在旁边的词上就换成查它——用户要的是播放。
      */
     if (e.detail >= 2) return
     clickUnit.current = index
@@ -669,7 +670,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
    * 单击仍然是立刻查词（不为了等"会不会是双击"而拖延），所以双击的第一下会先弹出卡片——
    * 这里把它收掉：用户要的是播放，不是查词。
    *
-   * 认的是**第一下按在哪一句**：第一下弹出的卡片可能让列表滚动，第二下落在别处也不改主意。
+   * 认的是**第一下按在哪一句**：卡片浮在字幕上、不推动任何一句，第二下本来就落在同一处；
+   * 万一第二下落在了卡片上（卡片盖住的是别的句子，不会是这一句），也不改主意。
    */
   const onDoubleClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('button, .ep-lookup')) return
@@ -903,8 +905,10 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
                   </button>
                 </div>
                 {/*
-                  查词结果**紧贴在被查的那一句下面**，在字幕流里（设计稿 Lookup）。
+                  查词结果**浮在被查的那一句正下方**（放不下就正上方），盖住旁边几句（设计稿 Lookup）。
                   查的位置和结果在同一处，「收藏」不用再去另一列的底下找。
+                  DOM 上仍紧跟在那一句后面：Tab、读屏的顺序和以前一样；但它是绝对定位的，
+                  不占字幕流的位置——开关、变高都不推动任何一句（摆法见 LookupCard 的 placeFloating）。
                 */}
                 {lookupOpen && lookupIndex === i && <LookupCard docked={false} />}
               </Fragment>

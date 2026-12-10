@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { neighborsOf } from '@shared/explain-context'
 import type { AiExplainInput, LookupKind } from '@shared/types'
 import { DictBlock, SpeakIconButton, dictIpa, showsPron, wrapIpa } from './CardBody'
@@ -12,6 +12,84 @@ import { usePlayerStore } from '../store/player'
 import { useSpeechStore } from '../store/speech'
 import { useUiStore } from '../store/ui'
 
+/** 卡片和被查的那一句之间留的缝 */
+const FLOAT_GAP = 4
+/** 卡片离字幕栏可视区上下边缘至少留这么多 */
+const FLOAT_EDGE = 8
+/**
+ * 挑上下时按"至少这么高"来比，而不是按刚打开那一刻的高度。
+ *
+ * 刚打开时卡片里往往只有一行「查词典…」，按它比几乎总是"下面放得下"；
+ * 释义一到卡片长到两三百像素，已经摆在下面的卡片又不许翻上去（那也是在手底下挪东西），
+ * 结果就是一张很矮、一出来就要内滚的卡片。按一张带释义的普通卡片的高度预留，
+ * 绝大多数词在第一次就挑对了边。
+ */
+const FLOAT_RESERVE = 360
+
+/**
+ * 把字幕里的查词卡片摆到那一句的正下方或正上方，返回收尾函数。
+ *
+ * 卡片仍是那一句后面的兄弟节点（DOM 顺序、Tab 顺序、读屏顺序都和以前一样），
+ * 只是 `position: absolute`，相对字幕的滚动容器定位——所以它跟着字幕一起滚，
+ * 那一句滚出可视区时它也跟着出去；它不占字幕流的位置，任何一句都不会被推动。
+ *
+ * 规则：
+ *   1. 那一句下面到可视区底边放得下 → 贴在下面；
+ *   2. 放不下、上面放得下 → 贴在那一句上面（底边对着那一句的顶）；
+ *   3. 都放不下 → 放在空间大的一边，限高，卡片自己里面滚（标题行 sticky，关闭一直够得着）。
+ *
+ * ⚠️ **上下只在这一次挑定**（换了词会重新调用）。之后释义到了、讲解长出来，
+ * 卡片在自己那一边变高，放不下就内滚——限高本来就是"那一边到可视区边缘"的全部空间，
+ * 所以长高不用再算。已经摆在下面的卡片因为变高翻到上面，同样是在用户手底下挪东西。
+ * 字幕栏尺寸变了（窗口缩放、那一句折行变了）时按挑定的那一边重算位置和限高。
+ *
+ * 不监听字幕滚动：用户滚走之后卡片跟着那一句走，不追着可视区重摆。
+ */
+function placeFloating(card: HTMLElement, body: HTMLElement, row: HTMLElement): () => void {
+  let side: 'below' | 'above' | null = null
+
+  const place = () => {
+    const box = body.getBoundingClientRect()
+    const viewTop = box.top + body.clientTop
+    const viewBottom = viewTop + body.clientHeight
+    const r = row.getBoundingClientRect()
+    const below = viewBottom - r.bottom - FLOAT_GAP - FLOAT_EDGE
+    const above = r.top - viewTop - FLOAT_GAP - FLOAT_EDGE
+
+    if (side === null) {
+      // 量自然高度：先把上一次的限高拿掉（同一张卡片换了词时会带着）
+      card.style.maxHeight = 'none'
+      const need = Math.max(card.offsetHeight, FLOAT_RESERVE)
+      side = below >= need ? 'below' : above >= need ? 'above' : below >= above ? 'below' : 'above'
+    }
+
+    // 那一句在滚动内容里的位置（和滚了多少无关）：卡片相对滚动容器定位，跟着内容走
+    const toContent = (y: number) => y - viewTop + body.scrollTop
+    if (side === 'below') {
+      card.style.top = `${toContent(r.bottom + FLOAT_GAP)}px`
+      card.style.transform = ''
+    } else {
+      // 底边对着那一句的顶：往上长，靠近那一句的那条边不动
+      card.style.top = `${toContent(r.top - FLOAT_GAP)}px`
+      card.style.transform = 'translateY(-100%)'
+    }
+    /*
+      限高就是那一边到可视区边缘的全部空间，不设下限：设了下限的话，最矮的窗口里
+      卡片会伸出可视区被裁掉——摆在上方时裁掉的正是标题行和关闭按钮。
+      标题行是 sticky 的，再矮也先露出它。
+    */
+    card.style.maxHeight = `${Math.max(side === 'below' ? below : above, 0)}px`
+    card.dataset.placement = side
+  }
+
+  place()
+  // 字幕栏变高变矮（窗口缩放）、那一句折行变了（窗口变宽变窄）：按挑定的那一边重摆
+  const ro = new ResizeObserver(place)
+  ro.observe(body)
+  ro.observe(row)
+  return () => ro.disconnect()
+}
+
 const KIND_LABEL: Record<LookupKind, string> = {
   word: '单词',
   phrase: '词组',
@@ -23,11 +101,17 @@ const KIND_LABEL: Record<LookupKind, string> = {
  *
  * ## 它在哪儿
  *
- * **紧贴在被查的那一句下面**，在字幕流里（`docked={false}`，由 TranscriptPanel 摆放）。
- * v2.1 它在另一列的最底下，离划词的位置七百多像素，「收藏」按钮在窗口外面
- * （评估报告 E2）。搜索框里查的词不来自任何一句，卡片就显示在搜索框上方
- * （`docked={true}`，由 PlayPage 摆放）。两处是同一个组件、同一份状态，
+ * **浮在被查的那一句正下方**，盖在后面几句上面（`docked={false}`，由 TranscriptPanel 摆放，
+ * 摆法见下面的 {@link placeFloating}）。v2.1 它在另一列的最底下，离划词的位置七百多像素，
+ * 「收藏」按钮在窗口外面（评估报告 E2）。搜索框里查的词不来自任何一句，卡片就显示在
+ * 搜索框上方（`docked={true}`，由 PlayPage 摆放）。两处是同一个组件、同一份状态，
  * 同一时刻只有一处会画出来。
+ *
+ * 字幕里那一张**不占字幕流的位置**（用户原话：「选字弹窗会改变高度，这样会导致有时候
+ * 双击位置会改变」）。以前它插在字幕流里：一打开就把后面的句子往下推，词典结果到了、
+ * 讲解一段段长出来又推一次，还会把自己滚进可视区——字幕在手底下移动，
+ * 单击查词之后紧跟的第二下（双击一句 = 从这句播放）落到了别的句子上。
+ * 现在打开、关闭、变高变矮，字幕里任何一句都不动，也不触发滚动。
  *
  * ## 它有什么
  *
@@ -88,14 +172,29 @@ export function LookupCard({ docked }: { docked: boolean }) {
   }, [open, settingsOpen])
 
   /**
-   * 卡片出现（或换了一个词）时，保证它整张都在字幕栏的可视区里：
-   * 点的是可视区最底下那一句时，卡片会长在看不见的地方，「收藏」又到窗口外面去了。
-   * `nearest`：已经看得全就一动不动。释义到了、讲解开始了卡片会变高，那时再对一次。
+   * 搜索框上方那一张（docked）：出现、变高时保证它整张看得见。
+   * 它在自己那一栏里，滚的是那一栏，不碰字幕。`nearest`：已经看得全就一动不动。
+   *
+   * ⚠️ 字幕里那一张**不许**这样做：把自己滚进可视区就是在用户手底下挪字幕（见文件头）。
+   * 它靠摆在上方 / 下方、限高内滚来保证看得见（placeFloating）。
    */
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (open) ref.current?.scrollIntoView({ block: 'nearest' })
-  }, [open, term, contextIndex, dictLoading, aiConfigured, explainStatus])
+    if (open && docked) ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [open, docked, term, contextIndex, dictLoading, aiConfigured, explainStatus])
+
+  /*
+    字幕里那一张的位置：画出来之前就摆好（layout effect，不会先在错的地方闪一帧）。
+    换了一个词 / 一句（pending 换了）重新挑上下；之后只跟着字幕栏的尺寸重算位置和限高。
+  */
+  useLayoutEffect(() => {
+    if (!open || docked || !pending) return
+    const card = ref.current
+    const body = card?.parentElement
+    const row = body?.querySelector<HTMLElement>(`[data-testid="sentence"][data-index="${contextIndex}"]`)
+    if (!card || !body || !row) return
+    return placeFloating(card, body, row)
+  }, [open, docked, pending, contextIndex])
 
   if (!open || !pending) return null
 
@@ -177,6 +276,8 @@ export function LookupCard({ docked }: { docked: boolean }) {
       data-testid="lookup-card"
       data-status={status}
       data-docked={docked}
+      /* 字幕里那一张是浮层；摆在那一句的上方还是下方由 placeFloating 挂在 data-placement 上 */
+      data-floating={!docked || undefined}
       /* 配没配 AI 服务，问到了才有值（'' = 还在问） */
       data-ai-configured={aiConfigured ?? ''}
     >
