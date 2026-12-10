@@ -10,6 +10,8 @@ import { registerStudyIpc } from './ipc/study'
 import { registerVideosIpc } from './ipc/videos'
 import { registerVocabIpc } from './ipc/vocab'
 import { registerYtDlpIpc, ytDlpProgressSink } from './ipc/ytdlp'
+import { registerYouTubeIpc } from './ipc/youtube'
+import type { YouTubeLogin } from './services/youtube-embed'
 import { openDb, type Db } from './services/db'
 import type { DictService } from './services/dict-service'
 import type { ExplainRunner } from './services/explain-runner'
@@ -41,6 +43,8 @@ let mainWindow: BrowserWindow | null = null
 let studyLifecycle: StudyLifecycle | null = null
 /** v2.1-M3-3：在飞的流式解词。窗口没了要掐掉（见 createWindow） */
 let explainRunner: ExplainRunner | null = null
+/** 「登录 YouTube」的小窗口（播放页的按钮和菜单栏共用这一个，同一时间只开一个） */
+let youtubeLogin: YouTubeLogin | null = null
 
 function registerIpc(): { dictService: DictService } {
   // API key 只在主进程里存在：加密文件放 userData，渲染进程拿不到它。
@@ -90,6 +94,8 @@ function registerIpc(): { dictService: DictService } {
   registerOnboardingIpc(() => db)
   // 用到时才出现的提示看过没有；没有麦克风权限时的「打开系统设置」
   registerExtrasIpc(() => db)
+  // 嵌入播放器报「不让在这里播」时看清是谁不让；「登录 YouTube」窗口
+  youtubeLogin = registerYouTubeIpc(() => mainWindow)
 
   ipcMain.handle('app:ping', () => 'pong')
 
@@ -274,7 +280,7 @@ function createWindow(): void {
     菜单栏跟着窗口装：「设置…」和「重新看一遍上手引导」都是发给这个窗口的。
     不装的话用的是 Electron 的默认菜单（英文，还带着开发者工具）。
   */
-  installAppMenu(menuCommandSink(() => mainWindow))
+  installAppMenu(menuCommandSink(() => mainWindow), () => youtubeLogin?.open())
   win.on('ready-to-show', () => win.show())
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null

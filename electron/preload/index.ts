@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { isMenuCommand, type MenuCommand } from '../../shared/menu'
 import type { MicAccess } from '@shared/mic'
 import type { TipId, TipsSeen } from '@shared/tips'
+import type { EmbedDiagnosis } from '@shared/youtube-embed'
 import type {
   AiExplainInput,
   AiExplainPush,
@@ -407,6 +408,24 @@ const api = {
     ipcRenderer.invoke('system:openMicSettings'),
   /** 系统那一侧给没给过麦克风权限（问的是 macOS 隐私设置，不会弹授权框） */
   micAccess: (): Promise<MicAccess> => ipcRenderer.invoke('system:micAccess'),
+
+  /**
+   * 嵌入播放器报 101 / 150（不让在这里播）时问主进程：YouTube 的 iframe 里画的是
+   * "要求登录确认不是机器人"（`sign-in`）、"作者禁止嵌入"（`blocked`），还是看不出来（`unknown`）。
+   * 主进程会稍等重看几次，最多一秒半左右才回（见 electron/main/services/youtube-embed.ts）。
+   */
+  diagnoseYouTubeEmbed: (): Promise<EmbedDiagnosis> => ipcRenderer.invoke('youtube:diagnose-embed'),
+  /** 「登录 YouTube」：开登录窗口；已经开着就拿到前面（`opened: false`） */
+  openYouTubeLogin: (): Promise<{ opened: boolean }> => ipcRenderer.invoke('youtube:open-login'),
+  /**
+   * 登录窗口关了（登录完自动关的，或者用户自己关的）。播放页据此重新加载视频。
+   * 和别的推送一样**返回退订函数**。
+   */
+  onYouTubeLoginClosed: (fn: () => void): (() => void) => {
+    const handler = () => fn()
+    ipcRenderer.on('youtube:login-closed', handler)
+    return () => ipcRenderer.removeListener('youtube:login-closed', handler)
+  },
 
   /**
    * 菜单栏点了「设置…」（⌘,）或「重新看一遍上手引导」。主进程推过来，响不响应由界面判断。

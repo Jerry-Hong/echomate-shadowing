@@ -1,3 +1,4 @@
+import { explainPlayerError } from '@shared/youtube-embed'
 import type { PlayerAdapter, PlayerAdapterOptions, PlayerStatus } from './types'
 
 /** 真实实现：YouTube IFrame Player API（不下载视频，TDD §1） */
@@ -46,21 +47,12 @@ function loadIframeApi(): Promise<void> {
   return apiPromise
 }
 
-/** YouTube 的错误码转成人能看懂的话（TDD §10：禁止嵌入要给明确提示） */
-function describeError(code: number): string {
-  switch (code) {
-    case 2:
-      return '视频 ID 无效'
-    case 5:
-      return '该视频无法用 HTML5 播放器播放'
-    case 100:
-      return '视频不存在或已被删除'
-    case 101:
-    case 150:
-      return '该视频的作者禁止在外部网站嵌入播放，换一个视频试试'
-    default:
-      return `播放器错误（代码 ${code}）`
-  }
+/**
+ * YouTube 的错误码转成人能看懂的话（TDD §10：禁止嵌入要给明确提示）。
+ * 101 / 150 先问主进程 iframe 里画的是什么，再决定怎么说（shared/youtube-embed.ts）。
+ */
+function diagnose() {
+  return window.api.diagnoseYouTubeEmbed()
 }
 
 export class YouTubeAdapter implements PlayerAdapter {
@@ -161,11 +153,18 @@ export class YouTubeAdapter implements PlayerAdapter {
           onApiChange: () => this.turnOffCaptions(),
           // 我们自己设的、用户在原生齿轮里选的，都从这里报上来
           onPlaybackRateChange: (e) => this.opts.onRate(e.data),
+          /*
+            101 / 150 要先问主进程（最多一秒半左右）：这段时间里状态留在加载中，
+            不先报一句可能说错的话再改口。等回来时播放器已经被拆掉（换了视频）就什么都不报，
+            和拆掉之后播放器不再发任何事件是一个样子。
+          */
           onError: (e) => {
-            const message = describeError(e.data)
-            this.opts.onStatus('error')
-            this.opts.onError(message)
-            reject(new Error(message))
+            void explainPlayerError(e.data, diagnose).then((info) => {
+              if (this.destroyed) return
+              this.opts.onStatus('error')
+              this.opts.onError(info.message, info)
+              reject(new Error(info.message))
+            })
           },
         },
       })

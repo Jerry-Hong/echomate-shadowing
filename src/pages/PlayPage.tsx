@@ -44,6 +44,7 @@ export function PlayPage() {
   const status = usePlayerStore((s) => s.status)
   const currentMs = usePlayerStore((s) => s.currentMs)
   const error = usePlayerStore((s) => s.error)
+  const signInNeeded = usePlayerStore((s) => s.signInNeeded)
   const load = usePlayerStore((s) => s.load)
   const teardown = usePlayerStore((s) => s.teardown)
   const fetchCaptions = useCaptionsStore((s) => s.fetch)
@@ -116,6 +117,32 @@ export function PlayPage() {
       await loaded
     },
     [load, fetchCaptions],
+  )
+
+  /**
+   * 「登录 YouTube」的窗口关了（登录完自动关的，或者用户自己关的）：**只重建播放器**，重新加载当前视频。
+   *
+   * 只在播放器正处在出错状态时做：放得好好的视频（比如从菜单栏登录的）不该被打断。
+   * 字幕不重抓——它不走嵌入播放器，登录与否和它无关；`load()` 会把跟读的句子边界清空，
+   * 字幕已经在手上的话原样推回去，和 `openVideo` 里"播放器、字幕各自就位"是同一个结果。
+   */
+  useEffect(
+    () =>
+      window.api.onYouTubeLoginClosed(() => {
+        const p = usePlayerStore.getState()
+        const stage = stageRef.current
+        if (!p.videoId || p.status !== 'error' || !stage) return
+        const caps = useCaptionsStore.getState()
+        const target = sameVideo(caps.url, `https://www.youtube.com/watch?v=${p.videoId}`)
+          ? caps.url
+          : `https://www.youtube.com/watch?v=${p.videoId}`
+        const loaded = load(target, stage)
+        if (caps.status === 'ready' && caps.videoId === p.videoId && caps.units.length > 0) {
+          usePlayerStore.getState().setUnits(caps.units)
+        }
+        void loaded
+      }),
+    [load],
   )
 
   /**
@@ -446,9 +473,20 @@ export function PlayPage() {
       <div className="ep-play" data-testid="play-body" hidden={atHome}>
         <div className="ep-play-main" data-testid="play-main">
           {!atHome && error && (
-            <p className="alert" data-testid="player-error" role="alert">
-              {error}
-            </p>
+            <div className="alert ep-player-alert" data-testid="player-error" role="alert">
+              <p>{error}</p>
+              {/* YouTube 要求确认不是机器人：登录之后嵌入播放器带上登录状态就能放（窗口关掉时自动重新加载） */}
+              {signInNeeded && (
+                <button
+                  type="button"
+                  className="ep-btn"
+                  data-testid="youtube-sign-in"
+                  onClick={() => void window.api.openYouTubeLogin()}
+                >
+                  登录 YouTube
+                </button>
+              )}
+            </div>
           )}
 
           <section

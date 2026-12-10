@@ -11,8 +11,13 @@ vi.mock('electron', () => ({ app: {}, Menu: {} }))
 
 type Item = MenuItemConstructorOptions
 
-function build(isPackaged: boolean, devtools = false, sent: MenuCommand[] = []): Item[] {
-  return buildMenuTemplate({ isPackaged, devtools, send: (cmd) => sent.push(cmd) })
+function build(isPackaged: boolean, devtools = false, sent: MenuCommand[] = [], logins: string[] = []): Item[] {
+  return buildMenuTemplate({
+    isPackaged,
+    devtools,
+    send: (cmd) => sent.push(cmd),
+    openYouTubeLogin: () => logins.push('open'),
+  })
 }
 
 const sub = (menu: Item): Item[] => menu.submenu as Item[]
@@ -29,12 +34,13 @@ describe('菜单栏模板', () => {
     expect(build(false).map((m) => m.label)).toEqual(['EchoMate', '编辑', '显示', '窗口', '帮助'])
   })
 
-  it('应用菜单：关于、设置…、隐藏三项、退出，按设计的顺序和分隔', () => {
+  it('应用菜单：关于、设置…、登录 YouTube…、隐藏三项、退出，按设计的顺序和分隔', () => {
     const app = sub(build(true)[0])
     expect(labels(app)).toEqual([
       '关于 EchoMate',
       '—',
       '设置…',
+      '登录 YouTube…',
       '—',
       '隐藏 EchoMate',
       '隐藏其他',
@@ -55,6 +61,16 @@ describe('菜单栏模板', () => {
     expect(item.id).toBe('settings')
     ;(item.click as () => void)()
     expect(sent).toEqual(['open-settings'])
+  })
+
+  it('登录 YouTube… 直接让主进程开登录窗口，不经过界面', () => {
+    const sent: MenuCommand[] = []
+    const logins: string[] = []
+    const item = find(build(true, false, sent, logins), '登录 YouTube…')
+    expect(item.id).toBe('youtube-login')
+    ;(item.click as () => void)()
+    expect(logins).toEqual(['open'])
+    expect(sent).toEqual([])
   })
 
   it('编辑菜单：撤销到全选都用 role（输入框里的 ⌘C / ⌘V / ⌘A / ⌘Z 靠它们）', () => {

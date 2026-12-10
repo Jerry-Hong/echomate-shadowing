@@ -120,6 +120,11 @@ interface PlayerState {
   currentMs: number
   durationMs: number
   error: string | null
+  /**
+   * 这个错误是"YouTube 要求登录确认不是机器人"：错误旁边给「登录 YouTube」按钮。
+   * 只跟着 `error` 走：清掉错误时一起清掉。
+   */
+  signInNeeded: boolean
 
   /**
    * 跟读单元的边界。由字幕 store 抓到字幕后推进来——
@@ -712,6 +717,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     currentMs: 0,
     durationMs: 0,
     error: null,
+    signInNeeded: false,
     units: [],
     shadowIndex: -1,
     autoAdvanced: false,
@@ -923,7 +929,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     async load(url, container) {
       const videoId = parseVideoId(url)
       if (!videoId) {
-        set({ error: '这不像一个 YouTube 视频链接，检查一下再试', status: 'error' })
+        set({ error: '这不像一个 YouTube 视频链接，检查一下再试', signInNeeded: false, status: 'error' })
         return
       }
 
@@ -944,6 +950,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({
         videoId,
         error: null,
+        signInNeeded: false,
         status: 'loading',
         currentMs: 0,
         durationMs: 0,
@@ -960,7 +967,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       adapter = createAdapter({
         container,
         onStatus,
-        onError: (message) => set({ error: message, status: 'error' }),
+        onError: (message, info) =>
+          set({ error: message, signInNeeded: info?.needsSignIn ?? false, status: 'error' }),
         onRate,
       })
 
@@ -1160,6 +1168,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         currentMs: 0,
         durationMs: 0,
         error: null,
+        signInNeeded: false,
         units: [],
         shadowIndex: -1,
         autoAdvanced: false,

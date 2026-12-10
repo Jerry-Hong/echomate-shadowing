@@ -162,7 +162,13 @@ export function classifyYtDlpError(stderr: string): CaptionsError {
    * **绝不对它自动重试**——重试只会让限流续命。现在这条路径本来就没有重试
    * （`YtDlpCaptionsSource.run` 一次 execFile，失败即抛），保持。
    */
-  if (/http error 429|too many requests|not a bot/.test(s)) {
+  /*
+   * 2026-12-10 又见到第三种说法（yt-dlp 2026.12.06，真机）：
+   *   ERROR: [youtube] xx: Sign in to confirm you're human. This helps protect our community from bots.
+   * 它同样以 "Sign in to confirm" 开头，不认的话会掉进下面的 VIDEO_RESTRICTED，
+   * 告诉用户"这个视频要登录后才能看"——又是方向全错。按 "you're human" 和 "from bots" 两处认。
+   */
+  if (/http error 429|too many requests|not a bot|confirm you\S{0,2}re human|confirm you are human|from bots/.test(s)) {
     return new CaptionsError('YT_RATE_LIMITED', RATE_LIMITED_MESSAGE)
   }
 

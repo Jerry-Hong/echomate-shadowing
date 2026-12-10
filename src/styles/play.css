@@ -446,6 +446,27 @@
   margin: 0;
 }
 
+/*
+  播放器的错误：一句话，"YouTube 要求登录"那一种后面跟一颗「登录 YouTube」。
+  按钮压到 32px（和 extras.css 里说明的按钮一样），放在字的右边；窄了就掉到下一行。
+*/
+.ep-player-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.ep-player-alert > p {
+  flex: 1 1 24em;
+  margin: 0;
+}
+
+.ep-player-alert > .ep-btn {
+  height: 32px;
+  padding: 0 12px;
+}
+
 .ep-play-side {
   flex: 1 1 400px;
   max-width: 520px;

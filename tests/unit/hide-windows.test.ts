@@ -27,6 +27,13 @@ describe('不显示窗口的补丁', () => {
     expect(out.indexOf('setActivationPolicy("accessory")')).toBeLessThan(out.indexOf('electron.app.whenReady()'))
   })
 
+  it('之后造出来的每个窗口（比如登录 YouTube 那个）也不显示：show / showInactive / focus 换成空函数', () => {
+    const out: string = patchHidden(BUILT)
+    const prelude = out.slice(0, out.indexOf('electron.app.whenReady()'))
+    expect(prelude).toContain('"browser-window-created"')
+    for (const m of ['show', 'showInactive', 'focus']) expect(prelude).toContain(`__w.${m} = __n`)
+  })
+
   it('打两次和打一次一样', () => {
     const once: string = patchHidden(BUILT)
     expect(patchHidden(once)).toBe(once)

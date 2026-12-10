@@ -219,7 +219,12 @@ describe('classifyYtDlpError', () => {
         '弯撇号',
         'ERROR: [youtube] abc123: Sign in to confirm you’re not a bot. This helps protect our community.',
       ],
-    ])('"not a bot"（%s）→ YT_RATE_LIMITED，而不是 VIDEO_RESTRICTED', (_label, stderr) => {
+      [
+        '2026-12 的新说法 you’re human',
+        "ERROR: [youtube] RcGyVTAoXEU: Sign in to confirm you're human. This helps protect our community from bots. Use --cookies-from-browser or --cookies for the authentication.",
+      ],
+      ['you are human', 'ERROR: [youtube] xx: Sign in to confirm you are human.'],
+    ])('"not a bot" / "you’re human"（%s）→ YT_RATE_LIMITED，而不是 VIDEO_RESTRICTED', (_label, stderr) => {
       expect(classifyYtDlpError(stderr).code).toBe('YT_RATE_LIMITED')
     })
 

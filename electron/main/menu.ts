@@ -8,6 +8,11 @@ export interface MenuOptions {
   devtools: boolean
   /** 点了要交给渲染进程的那几项。菜单本身不判断响不响应 */
   send(cmd: MenuCommand): void
+  /**
+   * 「登录 YouTube…」：主进程自己开登录窗口，不经过渲染进程（和播放页错误旁边那颗按钮是同一个窗口）。
+   * 放菜单里是给"还没撞上错误、想先登录"的人：登录之后嵌入播放器就带着登录状态。
+   */
+  openYouTubeLogin(): void
 }
 
 /**
@@ -19,7 +24,7 @@ export interface MenuOptions {
  * 「设置…」和「重新看一遍上手引导」一直可点：它们能不能响应取决于渲染进程此刻的状态
  * （引导在不在走、有没有确认框盖着），菜单这边实时同步做不到，所以交给渲染进程去判断。
  */
-export function buildMenuTemplate({ isPackaged, devtools, send }: MenuOptions): MenuItemConstructorOptions[] {
+export function buildMenuTemplate({ isPackaged, devtools, send, openYouTubeLogin }: MenuOptions): MenuItemConstructorOptions[] {
   const showDev = !isPackaged || devtools
 
   return [
@@ -29,6 +34,7 @@ export function buildMenuTemplate({ isPackaged, devtools, send }: MenuOptions): 
         { role: 'about', label: '关于 EchoMate' },
         { type: 'separator' },
         { id: 'settings', label: '设置…', accelerator: 'CommandOrControl+,', click: () => send('open-settings') },
+        { id: 'youtube-login', label: '登录 YouTube…', click: () => openYouTubeLogin() },
         { type: 'separator' },
         { role: 'hide', label: '隐藏 EchoMate', accelerator: 'Command+H' },
         { role: 'hideOthers', label: '隐藏其他', accelerator: 'Command+Alt+H' },
@@ -83,11 +89,16 @@ export function buildMenuTemplate({ isPackaged, devtools, send }: MenuOptions): 
 }
 
 /** 装上菜单栏。窗口创建时调用，重复调用只是换一份同样的菜单 */
-export function installAppMenu(send: (cmd: MenuCommand) => void, env: NodeJS.ProcessEnv = process.env): void {
+export function installAppMenu(
+  send: (cmd: MenuCommand) => void,
+  openYouTubeLogin: () => void,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
   const template = buildMenuTemplate({
     isPackaged: app.isPackaged,
     devtools: env.SHADOW_DEVTOOLS === '1',
     send,
+    openYouTubeLogin,
   })
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }

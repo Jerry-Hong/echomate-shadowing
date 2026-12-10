@@ -1,3 +1,4 @@
+import { explainPlayerError } from '@shared/youtube-embed'
 import type { PlayerAdapter, PlayerAdapterOptions } from './types'
 
 /**
@@ -64,6 +65,21 @@ export class FakeAdapter implements PlayerAdapter {
     box.addEventListener('fake-pause', () => this.pause())
     /** 再一条：模拟用户在**原生齿轮**里改了速度（detail 是倍速，可以是 1.5 这种三档之外的值） */
     box.addEventListener('fake-rate', (e) => this.setRate(Number((e as CustomEvent).detail)))
+    /**
+     * 再一条：模拟 YouTube 播放器报错（detail 是错误码，比如 150）。
+     * 后面走的是和真实适配器**同一条**路：101 / 150 先问主进程 iframe 里画的是什么
+     * （youtube:diagnose-embed），再决定怎么说。主进程看的是页面里真有的 frame——
+     * 用例要造"要求登录"或"作者禁止"，就把这个假画面的 iframe 换成伪造的 YouTube 页面。
+     */
+    box.addEventListener('fake-error', (e) => {
+      const code = Number((e as CustomEvent).detail)
+      void explainPlayerError(code, () => window.api.diagnoseYouTubeEmbed()).then((info) => {
+        if (this.box !== box) return
+        this.pause()
+        this.opts.onStatus('error')
+        this.opts.onError(info.message, info)
+      })
+    })
     this.opts.container.replaceChildren(box)
 
     this.opts.onStatus('ready')

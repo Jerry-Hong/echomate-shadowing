@@ -20,7 +20,11 @@ export interface PlayerAdapterOptions {
   /** 播放器挂载的 DOM 节点 */
   container: HTMLElement
   onStatus(status: PlayerStatus): void
-  onError(message: string): void
+  /**
+   * 播放器报错。`needsSignIn` 为真时错误旁边给「登录 YouTube」按钮
+   * （YouTube 要求确认不是机器人，见 shared/youtube-embed.ts）。
+   */
+  onError(message: string, info?: { needsSignIn: boolean }): void
   /**
    * 播放速度变了。我们自己 `setRate` 之后会报，**用户在原生齿轮里改了也会报**——
    * 跟读控制下面的「速度」要跟着变，所以不能只记我们自己设过的值。
