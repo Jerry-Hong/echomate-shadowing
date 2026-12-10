@@ -408,6 +408,52 @@ test.describe('登录窗口里的通行密钥', () => {
     expect(errors).toEqual([])
   })
 
+  test('网页自己现建的空白 iframe 绕不过去；网页问"有没有通行密钥"答没有', async ({ app, window }) => {
+    await expect(window.getByTestId('topbar')).toBeVisible()
+    await fakeHttps(app, SIGN_IN_PAGE, PASSKEY_ROUTES)
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('youtube-login')?.click())
+    await waitLoginWindow(app)
+    await expect.poll(async () => (await loginFramesPasskey(app)).length).toBe(2)
+    const loginEval = (js: string) =>
+      app.evaluate(({ BrowserWindow }, code) => {
+        const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('https://accounts.google.com/'))
+        return w?.webContents.executeJavaScript(code)
+      }, js)
+    /** 和 PROBE_PASSKEY 一样，只是请求由 call(publicKeyOptions) 发出 */
+    const probeVia = (call: string) => `(() => {
+      const ac = new AbortController()
+      const opts = { publicKey: { challenge: new Uint8Array(32), timeout: 60000 }, signal: ac.signal }
+      const req = Promise.resolve().then(() => ${call})
+        .then(() => 'resolved', (e) => (String(e.message).includes('通行密钥') ? 'blocked' : 'other:' + e.name))
+      return Promise.race([req, new Promise((r) => setTimeout(() => r('pending'), 1500))]).then((x) => { ac.abort(); return x })
+    })()`
+    const blank = `(() => { const f = document.createElement('iframe'); document.body.appendChild(f); return f })()`
+
+    // 不修的话这几种都一直挂着（核实时实测过）
+    // 1. 从空白 iframe 里直接发
+    expect(await loginEval(probeVia(`${blank}.contentWindow.navigator.credentials.get(opts)`))).toBe('blocked')
+    // 2. 从空白 iframe 里拿出原始的 get，回到页面本身调用
+    expect(
+      await loginEval(probeVia(`${blank}.contentWindow.CredentialsContainer.prototype.get.call(navigator.credentials, opts)`)),
+    ).toBe('blocked')
+    // 3. 经 contentDocument 拿
+    expect(await loginEval(probeVia(`${blank}.contentDocument.defaultView.navigator.credentials.get(opts)`))).toBe('blocked')
+    // 4. 用 innerHTML 插进去，过一会儿再用 frames[n] 拿（不经过 contentWindow）
+    expect(
+      await loginEval(`(async () => {
+        const box = document.createElement('div'); box.innerHTML = '<iframe></iframe>'; document.body.appendChild(box)
+        await new Promise((r) => setTimeout(r, 0))
+        const fw = window.frames[window.frames.length - 1]
+        return ${probeVia('fw.navigator.credentials.get(opts)')}
+      })()`),
+    ).toBe('blocked')
+
+    // 网页问"能不能用输入框自动填充式通行密钥"：答不能（Google 就不必先发一个再被取消）
+    expect(await loginEval('PublicKeyCredential.isConditionalMediationAvailable()')).toBe(false)
+    expect(await loginEval('PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()')).toBe(false)
+    await closeLoginWindow(app)
+  })
+
   test('窗口标题是那句提示，Google 页面的 <title> 盖不掉', async ({ app, window }) => {
     await fakeHttps(app, SIGN_IN_PAGE, PASSKEY_ROUTES)
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('youtube-login')?.click())
@@ -437,6 +483,8 @@ test.describe('登录窗口里的通行密钥', () => {
     expect(embed).toBeTruthy()
     const inEmbed = await embed!.evaluate((js) => (0, eval)(js) as Promise<string>, PROBE_PASSKEY)
     expect(inEmbed).not.toBe('blocked')
+    // 主窗口的 credentials.get、"有没有通行密钥"的回答都还是浏览器自己的
+    expect(await window.evaluate(() => String(PublicKeyCredential.isConditionalMediationAvailable))).toContain('[native code]')
     // 主窗口的 credentials.get 还是浏览器自己的那个
     expect(await window.evaluate(() => String(navigator.credentials.get))).toContain('[native code]')
     await closeLoginWindow(app)

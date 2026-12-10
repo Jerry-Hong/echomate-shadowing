@@ -91,6 +91,53 @@ describe('登录小窗里不让用通行密钥', () => {
     await expect(credentials.get({ password: true })).resolves.toBe('browser-get')
   })
 
+  it('告诉网页"这里没有通行密钥"：自动填充式可用 → false；能力表里通行密钥相关的几项 → false，别的不动', async () => {
+    const { w } = fakeWindow()
+    const PublicKeyCredential = {
+      isConditionalMediationAvailable: () => Promise.resolve(true),
+      getClientCapabilities: () =>
+        Promise.resolve({ conditionalGet: true, passkeyPlatformAuthenticator: true, hybridTransport: true, relatedOrigins: true }),
+    }
+    ;(w as unknown as Record<string, unknown>).PublicKeyCredential = PublicKeyCredential
+    blockPasskeys(w)
+    await expect(PublicKeyCredential.isConditionalMediationAvailable()).resolves.toBe(false)
+    const caps = await PublicKeyCredential.getClientCapabilities()
+    expect(caps).toMatchObject({ conditionalGet: false, passkeyPlatformAuthenticator: false, hybridTransport: false })
+    expect(caps.relatedOrigins).toBe(true)
+  })
+
+  it('网页现建的空白 iframe：读 contentWindow / contentDocument 交出去之前，里面也装上拦截（只装一次）', async () => {
+    const parent = fakeWindow()
+    const child = fakeWindow()
+    let crossOrigin = false
+    class FakeIFrame {
+      get contentWindow() {
+        if (crossOrigin) return { get navigator(): never { throw new Error('SecurityError') } }
+        return child.w
+      }
+      get contentDocument() {
+        return { defaultView: child.w }
+      }
+    }
+    ;(parent.w as unknown as Record<string, unknown>).HTMLIFrameElement = FakeIFrame
+    blockPasskeys(parent.w)
+    // 装之前子窗口里是原来的
+    const rawGet = child.proto.get
+    const frame = new FakeIFrame()
+    const cw = frame.contentWindow as unknown as typeof child.w
+    expect((await rejection(cw.navigator.credentials.get(passkeyGet))).name).toBe('NotAllowedError')
+    expect(child.proto.get).not.toBe(rawGet)
+    // 反复读不会一层层再包
+    const wrapped = child.proto.get
+    void frame.contentWindow
+    void frame.contentDocument
+    expect(child.proto.get).toBe(wrapped)
+    expect(child.calls).toEqual([])
+    // 跨源的：读不到里面的 navigator，不抛错、照样把窗口交出去
+    crossOrigin = true
+    expect(() => frame.contentWindow).not.toThrow()
+  })
+
   it('小窗标题带着提示，而且短', () => {
     expect(YOUTUBE_LOGIN_TITLE).toContain('登录 YouTube')
     expect(YOUTUBE_LOGIN_TITLE).toContain('通行密钥')
