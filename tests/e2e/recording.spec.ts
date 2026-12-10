@@ -640,7 +640,8 @@ test.describe('手动录音', () => {
     await yourTurn(window)
     await window.keyboard.press('Enter')
     await expect(bar(window)).toHaveAttribute('data-rec', 'recording')
-    await window.waitForTimeout(1500)
+    // 机器忙时麦克风真正开始收音会比界面变红晚几百毫秒：多录一会儿，下面「大于 1 秒」才不会卡在边上
+    await window.waitForTimeout(2200)
     await window.keyboard.press('Enter')
 
     await expect(bar(window)).toHaveAttribute('data-rec', 'idle')
