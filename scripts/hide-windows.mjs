@@ -22,7 +22,8 @@ import { fileURLToPath } from 'node:url'
 export const MARK = '__E2E_HIDDEN__'
 const SHOW = 'win.on("ready-to-show", () => win.show());'
 const PRELUDE =
-  'try { const { app: __a } = require("electron"); __a.setActivationPolicy && __a.setActivationPolicy("accessory"); ' +
+  // 产物是 ES 模块，没有 require：直接用它自己 import 进来的 app（打成 CommonJS 时叫 electron.app）
+  'try { const __a = typeof electron !== "undefined" ? electron.app : app; __a.setActivationPolicy && __a.setActivationPolicy("accessory"); ' +
   '__a.dock && __a.dock.hide(); __a.commandLine.appendSwitch("disable-renderer-backgrounding"); ' +
   '__a.commandLine.appendSwitch("disable-background-timer-throttling"); ' +
   '__a.commandLine.appendSwitch("disable-backgrounding-occluded-windows"); ' +
