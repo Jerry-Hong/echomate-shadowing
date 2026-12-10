@@ -72,21 +72,33 @@ export class YouTubeAdapter implements PlayerAdapter {
    * 这个视频上已经把 YouTube 自带的字幕关过一次了没有。
    *
    * 应用右边有自己的字幕栏（还能遮盖），视频上再叠一层字幕既重复又会把遮盖的词露出来。
-   * YouTube 会按用户账号 / 上次的选择自动开字幕，嵌入参数关不掉，只能等字幕模块
-   * 加载出来（onApiChange）再卸掉。每个视频只关一次：之后用户自己点「CC」打开，不再跟他抢。
+   * 嵌入播放器会把"字幕开着"记在 iframe 自己的 localStorage 里
+   * （`yt-player-caption-persistence`，实测全新 profile 第一次播放就写成 true），
+   * 之后每个视频都自动开——cc_load_policy:0 管不住它，只能等字幕模块加载出来
+   * （onApiChange）再关。每个视频只关一次：之后用户自己点「CC」打开，不再跟他抢。
    */
   private captionsOff = false
 
+  /**
+   * 关掉自带字幕。必须用 `setOption('captions', 'track', {})`，**不能用 `unloadModule('captions')`**：
+   * 实测在 onApiChange 那一刻调 unloadModule 毫无作用（字幕照样出来，CC 键仍是按下的），
+   * 而 setOption 在同一时刻调就关得住，换视频、重播、拖进度都不会再开回来，
+   * 还顺手把上面那个 localStorage 记成 false。
+   *
+   * ⚠️ 外层拿到的 getOptions / getOption 是 iframe 推过来的缓存，setOption 之后不会更新，
+   * 所以这里没法"关完再读一遍确认"——确认靠 player-live.spec.ts 进 iframe 里看。
+   */
   private turnOffCaptions(): void {
     if (this.captionsOff) return
-    // unloadModule / getOptions 不在公开类型里，但 IFrame API 一直有
+    // getOptions / setOption 的模块参数不在公开类型里，但 IFrame API 一直有
     const p = this.player as unknown as {
       getOptions?: () => string[]
-      unloadModule?: (name: string) => void
+      setOption?: (module: string, option: string, value: unknown) => void
     } | null
     try {
+      // 模块还没加载时没有可关的，等下一次 onApiChange
       if (!p?.getOptions?.().includes('captions')) return
-      p.unloadModule?.('captions')
+      p.setOption?.('captions', 'track', {})
       this.captionsOff = true
     } catch {
       // 关不掉只是多一层字幕，不值得让播放出错
@@ -122,7 +134,7 @@ export class YouTubeAdapter implements PlayerAdapter {
             不能在焦点落进 iframe 时被播放器另作解释。
           */
           controls: 1,
-          // 0 = 不主动开字幕（用户账号里设了"总是显示字幕"时仍会开，那种靠 turnOffCaptions 关）
+          // 0 = 不主动开字幕。光靠它不够：播放器记住的"上次开着"照样会开，那种靠 turnOffCaptions 关
           cc_load_policy: 0,
           disablekb: 1,
           modestbranding: 1,
