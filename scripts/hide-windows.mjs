@@ -12,6 +12,7 @@
  *   1. 把 `win.on('ready-to-show', () => win.show())` 换成一个空回调——窗口一直是隐藏的；
  *   2. 在 `app.whenReady()` 前面把应用设成 accessory（不进 Dock、不激活），并关掉后台节流，
  *      不然隐藏窗口里的定时器和动画会被降频，截图和用例都会慢、会偶发超时。
+ *      同一处把整个应用静音（mute-audio）：联网用例会真的播 YouTube，看不见的窗口不该出声。
  * 找不到要换的那一行就报错退出，不静默放过：那说明 electron/main/index.ts 改了写法，补丁得跟着改。
  */
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -24,7 +25,8 @@ const PRELUDE =
   'try { const { app: __a } = require("electron"); __a.setActivationPolicy && __a.setActivationPolicy("accessory"); ' +
   '__a.dock && __a.dock.hide(); __a.commandLine.appendSwitch("disable-renderer-backgrounding"); ' +
   '__a.commandLine.appendSwitch("disable-background-timer-throttling"); ' +
-  '__a.commandLine.appendSwitch("disable-backgrounding-occluded-windows"); } catch {}\n'
+  '__a.commandLine.appendSwitch("disable-backgrounding-occluded-windows"); ' +
+  '__a.commandLine.appendSwitch("mute-audio"); } catch {}\n'
 
 /** 打补丁（纯函数，单元测试直接验）。已经打过的原样返回 */
 export function patchHidden(src) {
