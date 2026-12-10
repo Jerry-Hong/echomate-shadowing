@@ -1270,28 +1270,34 @@
 /*
   字幕里的查词卡片：浮在被查的那一句正下方（放不下就正上方），盖住旁边的几句，
   **不占字幕流的位置**——打开、关闭、内容变长变短，字幕里任何一句都不动。
-  上下和 top / max-height 由 LookupCard 的 placeFloating 量好写在行内样式上。
+  浮起来的是外面那一层 .ep-lookup-float（top / transform 由 LookupCard 的 placeFloating 写），
+  限高和上下（data-placement）写在卡片自己身上。
 
   外观和「播放选项」「遮盖选项」两个浮层一套：白底、1px 墨线、没有影子。
   和它们不同的是**没有淡入**：查词卡片是点下去那一帧就在、关掉那一帧就没（见 .ep-hit）。
 */
-.ep-lookup[data-floating] {
+.ep-lookup-float {
   position: absolute;
-  left: 16px;
+  left: 0;
   right: 0;
   /* 盖得住后面的句子：被遮的词的色块、当前句的样式都是定位过的，不给层级会从卡片上透出来。
      比两个选项浮层（30）低一档：它们从头部垂下来时盖在卡片上面 */
   z-index: 20;
+  /*
+    左边 16px 是这一层自己的白（不画线）：被盖住的句子如果是当前句，它左边那条 2px 的墨色竖线
+    会从卡片旁边露出来，像是"卡片底下那一句在播"。用的是这一层的内边距而不是影子——
+    影子不接点击，点在那条白上会点穿到底下被盖住的句子（双击就播放了它）
+  */
+  padding-left: 16px;
+  background: var(--surface);
+}
+
+.ep-lookup[data-floating] {
   margin: 0;
   box-sizing: border-box;
   overflow-y: auto;
   /* 卡片里滚到头了不接着滚字幕：滚的是讲解，不该把底下的句子带走 */
   overscroll-behavior: contain;
-  /*
-    左边 16px 的空白也盖上（不画线、不响应点击，只是白）：被盖住的句子如果是当前句，
-    它左边那条 2px 的墨色竖线会从卡片旁边露出来，像是"卡片底下那一句在播"。
-  */
-  box-shadow: -17px 0 0 var(--surface);
 }
 
 /*

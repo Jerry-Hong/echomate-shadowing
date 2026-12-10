@@ -599,6 +599,14 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
     const target = e.target as HTMLElement
     // 句尾的重播按钮、查词卡片（它浮在字幕上、DOM 上在这个容器里）照常用：卡片里的字要能选能复制
     if (target.closest('button, .ep-lookup')) return
+    /*
+      卡片外面那一层露出来的只有卡片左边那条白：点在上面不是点在底下被盖住的句子上，什么都不做。
+      也不让它开始原生拖选——从这里拖出去会选中旁边句子的字
+    */
+    if (target.closest('.ep-lookup-float')) {
+      e.preventDefault()
+      return
+    }
 
     e.preventDefault()
     window.getSelection()?.removeAllRanges()
@@ -674,7 +682,7 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
    * 万一第二下落在了卡片上（卡片盖住的是别的句子，不会是这一句），也不改主意。
    */
   const onDoubleClick = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('button, .ep-lookup')) return
+    if ((e.target as HTMLElement).closest('button, .ep-lookup-float, .ep-lookup')) return
     const index = clickUnit.current
     if (index < 0 || !units[index]) return
     closeLookup()

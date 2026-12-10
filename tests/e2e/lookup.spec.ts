@@ -505,18 +505,22 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
     const card = window.getByTestId('lookup-card')
     await expect(card).toHaveAttribute('data-docked', 'false')
     await expect(card).toHaveAttribute('data-placement', 'below')
-    // DOM 上：卡片仍紧跟在那一句后面（Tab、读屏顺序不变），后一个兄弟是下一句
-    const around = await card.evaluate((el) => [
-      el.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent,
-      (el.nextElementSibling as HTMLElement | null)?.dataset.testid,
-      (el.parentElement as HTMLElement).dataset.testid,
-    ])
-    expect(around).toEqual(['I never graduated from college.', 'sentence', 'transcript-body'])
+    // DOM 上：卡片（连同外面浮起来的那一层）仍紧跟在那一句后面（Tab、读屏顺序不变），后一个兄弟是下一句
+    const around = await card.evaluate((el) => {
+      const float = el.parentElement!
+      return [
+        float.dataset.testid,
+        float.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent,
+        (float.nextElementSibling as HTMLElement | null)?.dataset.testid,
+        (float.parentElement as HTMLElement).dataset.testid,
+      ]
+    })
+    expect(around).toEqual(['lookup-float', 'I never graduated from college.', 'sentence', 'transcript-body'])
 
     // 屏幕上：就在那一句的正下方，中间只隔几个像素
     const geo = await card.evaluate((el) => {
-      const row = el.previousElementSibling!.getBoundingClientRect()
-      const next = el.nextElementSibling!.getBoundingClientRect()
+      const row = el.parentElement!.previousElementSibling!.getBoundingClientRect()
+      const next = el.parentElement!.nextElementSibling!.getBoundingClientRect()
       const r = el.getBoundingClientRect()
       return { gap: r.top - row.bottom, nextTop: next.top, rowBottom: row.bottom, cardBottom: r.bottom }
     })
@@ -525,7 +529,7 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
     // 不占字幕流的位置：下一句没有被推到卡片下面，而是紧接着那一句、被卡片盖着
     expect(geo.nextTop - geo.rowBottom).toBeLessThan(2)
     expect(geo.nextTop).toBeLessThan(geo.cardBottom)
-    expect(await card.evaluate((el) => getComputedStyle(el).position)).toBe('absolute')
+    expect(await window.getByTestId('lookup-float').evaluate((el) => getComputedStyle(el).position)).toBe('absolute')
 
     expect(
       await card.evaluate((el) => {
@@ -678,7 +682,7 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
     await expect(window.getByTestId('lookup-hit')).toHaveCount(1)
     const above = await window
       .getByTestId('lookup-card')
-      .evaluate((el) => el.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent)
+      .evaluate((el) => el.parentElement!.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent)
     expect(above).toBe('I never graduated from college.')
   })
 
@@ -812,7 +816,7 @@ test.describe('查词 · 单击即查，卡片贴着那一句', () => {
     await expect(window.getByTestId('lookup-hit')).toHaveText('stories')
     const above = await window
       .getByTestId('lookup-card')
-      .evaluate((el) => el.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent)
+      .evaluate((el) => el.parentElement!.previousElementSibling?.querySelector('[data-testid="sentence-text"]')?.textContent)
     expect(above).toBe('Today I want to tell you three stories from my life.')
   })
 
@@ -947,9 +951,9 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
   /** 卡片、那一句、字幕栏可视区三个矩形，同一刻量 */
   async function cardGeometry(page: Page) {
     return page.getByTestId('lookup-card').evaluate((card) => {
-      const body = card.parentElement!
+      const body = card.parentElement!.parentElement!
       const b = body.getBoundingClientRect()
-      const row = card.previousElementSibling!.getBoundingClientRect()
+      const row = card.parentElement!.previousElementSibling!.getBoundingClientRect()
       const c = card.getBoundingClientRect()
       return {
         placement: (card as HTMLElement).dataset.placement,
@@ -1127,8 +1131,74 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
     await expect(window.getByTestId('lookup-term')).toHaveText(other.word)
     const above = await window
       .getByTestId('lookup-card')
-      .evaluate((el) => (el.previousElementSibling as HTMLElement).dataset.index)
+      .evaluate((el) => (el.parentElement!.previousElementSibling as HTMLElement).dataset.index)
     expect(above).toBe('5')
+  })
+
+  test('卡片左边那条白也是卡片：在上面双击不会播放底下被盖住的那一句', async ({ window }) => {
+    await loadTranscript(window)
+    const word = await placeSentence(window, 6, 0.2)
+    await window.mouse.click(word.x, word.y)
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    const g = await cardGeometry(window)
+
+    // 卡片左边、被盖住的第 7 句那一行的高度上：卡片左边框往左 8px
+    const strip = await window.getByTestId('lookup-card').evaluate((card) => {
+      const c = card.getBoundingClientRect()
+      const row = card.closest('[data-testid="transcript-body"]')!.querySelectorAll('[data-testid="sentence"]')[7]
+      const r = row.getBoundingClientRect()
+      return { x: c.left - 8, y: Math.min(r.top + r.height / 2, c.bottom - 4) }
+    })
+    expect(strip.y).toBeGreaterThan(g.top)
+    // 这一点底下按坐标数是第 7 句，但点到的是浮起来的那一层，不是句子
+    expect(
+      await window.evaluate(([x, y]) => {
+        const el = document.elementFromPoint(x, y)
+        return [!!el?.closest('[data-testid="lookup-float"]'), !!el?.closest('[data-testid="sentence"]')]
+      }, [strip.x, strip.y]),
+    ).toEqual([true, false])
+
+    const playing = await window.getByTestId('shadow-bar').getAttribute('data-index')
+    await window.mouse.dblclick(strip.x, strip.y)
+    await window.waitForTimeout(300)
+    // 没有换句播放，卡片也还在
+    expect(await window.getByTestId('shadow-bar').getAttribute('data-index')).toBe(playing)
+    expect(playing).not.toBe('7')
+    await expect(window.getByTestId('lookup-card')).toBeVisible()
+  })
+
+  test('那一句滚出可视区后字幕栏变了尺寸：卡片不被压成一条，滚回来还是原来的样子', async ({ window }) => {
+    await loadTranscript(window)
+    const word = await placeSentence(window, 10, 'bottom')
+    await window.mouse.click(word.x, word.y)
+    await expect(window.getByTestId('lookup-card')).toHaveAttribute('data-status', 'ready')
+    const card = window.getByTestId('lookup-card')
+    await expect(card).toHaveAttribute('data-placement', 'above')
+    const before = await card.evaluate((el) => ({ h: (el as HTMLElement).offsetHeight, max: (el as HTMLElement).style.maxHeight }))
+
+    // 把那一句（连同卡片）往上滚出可视区，再让字幕栏变一下尺寸（等同于缩放窗口）
+    const body = window.getByTestId('transcript-body')
+    await body.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }))
+    const out = await body.evaluate((el) => {
+      const row = el.querySelectorAll('[data-testid="sentence"]')[10].getBoundingClientRect()
+      return row.top < el.getBoundingClientRect().top
+    })
+    test.skip(!out, '字幕不够长，那一句滚不出可视区')
+    await body.evaluate((el) => {
+      el.style.flexBasis = '0px'
+      el.style.maxHeight = `${el.clientHeight - 40}px`
+    })
+    await window.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    expect(await card.evaluate((el) => (el as HTMLElement).style.maxHeight), '那一句不在可视区里时不重算限高').toBe(before.max)
+
+    // 恢复尺寸、滚回那一句：卡片还是原来那么高
+    await body.evaluate((el) => {
+      el.style.flexBasis = ''
+      el.style.maxHeight = ''
+    })
+    await placeSentence(window, 10, 'bottom')
+    await window.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    expect(await card.evaluate((el) => (el as HTMLElement).offsetHeight)).toBe(before.h)
   })
 })
 

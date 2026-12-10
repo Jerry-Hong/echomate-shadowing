@@ -29,8 +29,8 @@ const FLOAT_RESERVE = 360
 /**
  * 把字幕里的查词卡片摆到那一句的正下方或正上方，返回收尾函数。
  *
- * 卡片仍是那一句后面的兄弟节点（DOM 顺序、Tab 顺序、读屏顺序都和以前一样），
- * 只是 `position: absolute`，相对字幕的滚动容器定位——所以它跟着字幕一起滚，
+ * 卡片（连同包着它的 `.ep-lookup-float`）仍是那一句后面的兄弟节点（DOM 顺序、Tab 顺序、
+ * 读屏顺序都和以前一样），只是外层 `position: absolute`，相对字幕的滚动容器定位——所以它跟着字幕一起滚，
  * 那一句滚出可视区时它也跟着出去；它不占字幕流的位置，任何一句都不会被推动。
  *
  * 规则：
@@ -45,7 +45,7 @@ const FLOAT_RESERVE = 360
  *
  * 不监听字幕滚动：用户滚走之后卡片跟着那一句走，不追着可视区重摆。
  */
-function placeFloating(card: HTMLElement, body: HTMLElement, row: HTMLElement): () => void {
+function placeFloating(float: HTMLElement, card: HTMLElement, body: HTMLElement, row: HTMLElement): () => void {
   let side: 'below' | 'above' | null = null
 
   const place = () => {
@@ -66,19 +66,29 @@ function placeFloating(card: HTMLElement, body: HTMLElement, row: HTMLElement): 
     // 那一句在滚动内容里的位置（和滚了多少无关）：卡片相对滚动容器定位，跟着内容走
     const toContent = (y: number) => y - viewTop + body.scrollTop
     if (side === 'below') {
-      card.style.top = `${toContent(r.bottom + FLOAT_GAP)}px`
-      card.style.transform = ''
+      float.style.top = `${toContent(r.bottom + FLOAT_GAP)}px`
+      float.style.transform = ''
     } else {
       // 底边对着那一句的顶：往上长，靠近那一句的那条边不动
-      card.style.top = `${toContent(r.top - FLOAT_GAP)}px`
-      card.style.transform = 'translateY(-100%)'
+      float.style.top = `${toContent(r.top - FLOAT_GAP)}px`
+      float.style.transform = 'translateY(-100%)'
     }
     /*
       限高就是那一边到可视区边缘的全部空间，不设下限：设了下限的话，最矮的窗口里
       卡片会伸出可视区被裁掉——摆在上方时裁掉的正是标题行和关闭按钮。
       标题行是 sticky 的，再矮也先露出它。
+
+      ⚠️ 只在卡片贴着的那条边（下方贴那一句的底、上方贴那一句的顶）还在可视区里时才重算限高。
+      卡片锚在那一句上、不追可视区：那一句已经滚出去了再缩放窗口，量出来的"那一边的空间"
+      是负的，夹成 0 之后卡片只剩一条边框，滚回来也不恢复（不监听滚动）。
+      这时留着上一次的限高——那是那一句在可视区里时量的，滚回来时正合适。
+      （挑边那一次那一句就不在可视区里——比如键盘查的是滚走了的当前句——就先不限高，
+      宁可滚回来时卡片长一点，也不给一条什么都看不见的边框。）
     */
-    card.style.maxHeight = `${Math.max(side === 'below' ? below : above, 0)}px`
+    const edge = side === 'below' ? r.bottom : r.top
+    if (edge >= viewTop && edge <= viewBottom) {
+      card.style.maxHeight = `${Math.max(side === 'below' ? below : above, 0)}px`
+    }
     card.dataset.placement = side
   }
 
@@ -179,6 +189,8 @@ export function LookupCard({ docked }: { docked: boolean }) {
    * 它靠摆在上方 / 下方、限高内滚来保证看得见（placeFloating）。
    */
   const ref = useRef<HTMLDivElement>(null)
+  /** 字幕里那一张外面包的一层（见下面 return 处的说明）。搜索框上方那张没有 */
+  const floatRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (open && docked) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [open, docked, term, contextIndex, dictLoading, aiConfigured, explainStatus])
@@ -190,10 +202,11 @@ export function LookupCard({ docked }: { docked: boolean }) {
   useLayoutEffect(() => {
     if (!open || docked || !pending) return
     const card = ref.current
-    const body = card?.parentElement
+    const float = floatRef.current
+    const body = float?.parentElement
     const row = body?.querySelector<HTMLElement>(`[data-testid="sentence"][data-index="${contextIndex}"]`)
-    if (!card || !body || !row) return
-    return placeFloating(card, body, row)
+    if (!card || !float || !body || !row) return
+    return placeFloating(float, card, body, row)
   }, [open, docked, pending, contextIndex])
 
   if (!open || !pending) return null
@@ -267,7 +280,7 @@ export function LookupCard({ docked }: { docked: boolean }) {
   /** 有东西可存：词典里有内容，或者有一篇跑完的讲解。和 store 的 save() 同一条判据 */
   const canSave = (!!dict && dict.entries.length > 0) || explainSaves
 
-  return (
+  const card = (
     <div
       ref={ref}
       className="ep-lookup"
@@ -438,6 +451,23 @@ export function LookupCard({ docked }: { docked: boolean }) {
 
       {/* 讲解：在卡片里往下展开 */}
       <ExplainBlock currentVideoId={videoId} onStart={runExplain} />
+    </div>
+  )
+
+  if (docked) return card
+
+  /*
+    字幕里那一张外面再包一层，由它浮起来（定位、层级都在它身上），它左边 16px 是一条白：
+    被盖住的句子如果是当前句，它左边那条 2px 的墨色竖线会从卡片旁边露出来，像是"卡片底下那一句在播"。
+
+    ⚠️ 这条白必须是**真的元素**，不能是卡片的影子：影子不接点击，点在那条白上
+    其实点到的是底下被盖住的那一句——双击就播放了一句用户看不见的句子。
+    也不能是卡片里的伪元素：卡片自己限高内滚（overflow），伸出卡片的部分会被裁掉。
+    TranscriptPanel 把这一层和卡片一样当成"不是句子"，单击、双击都不理。
+  */
+  return (
+    <div ref={floatRef} className="ep-lookup-float" data-testid="lookup-float">
+      {card}
     </div>
   )
 }
