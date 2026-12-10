@@ -252,6 +252,57 @@ test.describe('查词', () => {
  * 另外两份字幕替身是自动字幕，通篇没有一个句号，根本复现不出来——
  * 所以这组用带标点的那份。
  */
+test.describe('查词 · 标题行', () => {
+  /**
+   * 词长、音标也长的时候（confession /kən'feʃən/），一行放不下：
+   * 音标和朗读按钮整体折到下一行，不许叠在一起，也不许把关闭按钮挤走。
+   */
+  test('长词：音标和朗读按钮不叠在一起，关闭按钮还在右上角', async ({ window }) => {
+    await loadTranscript(window)
+    await selectFirstWord(window)
+    await expect(window.getByTestId('lookup-ipa')).not.toBeEmpty()
+
+    for (const [word, ipa] of [
+      ['confession', "/kən'feʃən/"],
+      ['internationalization', '/ˌɪntərˌnæʃənəlaɪˈzeɪʃən/'],
+    ]) {
+      const geo = await window.evaluate(
+        ([w, i]) => {
+          document.querySelector('[data-testid="lookup-term"]')!.textContent = w
+          document.querySelector('[data-testid="lookup-ipa"]')!.textContent = i
+          const r = (id: string) =>
+            document.querySelector(`[data-testid="lookup-card"] [data-testid="${id}"]`)!.getBoundingClientRect()
+          const ipaEl = document.querySelector('[data-testid="lookup-ipa"]') as HTMLElement
+          const [term, ipaBox, speak, close, card] = [
+            r('lookup-term'),
+            r('lookup-ipa'),
+            r('speak'),
+            r('lookup-close'),
+            document.querySelector('[data-testid="lookup-card"]')!.getBoundingClientRect(),
+          ]
+          const overlap = (a: DOMRect, b: DOMRect) =>
+            a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+          return {
+            ipaClipped: ipaEl.scrollWidth > ipaEl.clientWidth + 1,
+            ipaOverSpeak: overlap(ipaBox, speak),
+            termOverIpa: overlap(term, ipaBox),
+            closeTopRight: close.top - card.top < 40 && card.right - close.right < 40,
+            inside: ipaBox.right <= card.right && speak.right <= card.right,
+          }
+        },
+        [word, ipa],
+      )
+      expect(geo, word).toEqual({
+        ipaClipped: false,
+        ipaOverSpeak: false,
+        termOverIpa: false,
+        closeTopRight: true,
+        inside: true,
+      })
+    }
+  })
+})
+
 test.describe('查词 · 选区差一点也要认得出来', () => {
   test.use({ fixtureCaptions: PUNCTUATED_CAPTIONS_FIXTURE })
 

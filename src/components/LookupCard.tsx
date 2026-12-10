@@ -181,6 +181,11 @@ export function LookupCard({ docked }: { docked: boolean }) {
       data-ai-configured={aiConfigured ?? ''}
     >
       <div className="ep-lookup-head">
+        {/*
+          词、音标、朗读是一组：一行放不下时音标和朗读整体折到第二行，
+          不和别的挤在一起；类型和关闭始终在右上角。
+        */}
+        <div className="ep-lookup-main">
         {/* 整句太长，放不进 24px 的标题位：小一号、允许折行 */}
         <strong className="ep-lookup-term" data-testid="lookup-term" data-kind={kind}>
           {term}
@@ -203,7 +208,7 @@ export function LookupCard({ docked }: { docked: boolean }) {
           `stories` 读 stories 不读 story。查不到的词、整句也照样能读——朗读不依赖词典。
         */}
         <SpeakIconButton text={term} />
-        <span className="ep-lookup-gap" />
+        </div>
         <span className="ep-lookup-kind" data-testid="lookup-kind">
           {KIND_LABEL[kind]}
         </span>

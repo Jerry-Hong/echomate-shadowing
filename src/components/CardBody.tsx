@@ -63,14 +63,15 @@ export function SpeakButton({ text, label = '朗读' }: { text: string; label?: 
   return (
     <button
       type="button"
-      className="badge"
+      className="badge speak-btn"
       data-testid="speak"
       data-speaking={speaking}
       title="系统朗读（离线）"
       disabled={voice !== 'ready'}
       onClick={() => speak(text)}
     >
-      🔊 {speaking ? '朗读中…' : label}
+      <Icon name="volume-2" size={14} />
+      {speaking ? '朗读中…' : label}
     </button>
   )
 }
@@ -114,7 +115,8 @@ function PronLine({
 }) {
   return (
     <p className="pron" data-testid="lookup-pron" data-source={source ?? ''}>
-      <SpeakButton text={toSpeak} />
+      {/* 和查词卡片标题行里的是同一个图标按钮：全应用的"读这个词"长一个样 */}
+      <SpeakIconButton text={toSpeak} />
       {ipa ? (
         <span className="ipa" data-testid="lookup-ipa">
           {wrapIpa(ipa)}

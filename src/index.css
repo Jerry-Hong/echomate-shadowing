@@ -384,6 +384,34 @@ h1 {
   font-size: 11px;
 }
 
+/* 带字的朗读按钮（「朗读整句」）：图标和查词卡片里的同一个，方角、墨线，和别的次要按钮一套 */
+.pron .badge.speak-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--text);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.pron .badge.speak-btn:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+
+.pron .badge.speak-btn[data-speaking='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+
+.pron .badge.speak-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .dict {
   margin: 0 0 14px;
 }
