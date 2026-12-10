@@ -28,11 +28,13 @@ export interface StarterGroup {
 }
 
 /**
- * 首次启动引导用来上手的那个视频：Grit（「入门」组的第一个）。
- * 6 分钟、语速慢、有人工字幕——第一句就短，适合"听一句、说一句"。
+ * 首次启动引导用来上手的那个视频：How to Make Stress Your Friend（「进阶」组的第一个）。
+ * 有人工字幕，第一句是完整的一句短话「I have a confession to make.」（约 2.7 秒），
+ * 说完停一秒半才接下一句——"听一句、说一句"的第一句正好断在句号上。
+ * 原来用的 Grit 第一条字幕是半句（"When I was 27 years old,"），一上来就断在逗号上。
  * 放在 shared：渲染层用它开引导，主进程用它认出"库里只有引导自己放进去的那一个"。
  */
-export const GUIDE_VIDEO_ID = 'H14bBuluwB8'
+export const GUIDE_VIDEO_ID = 'RcGyVTAoXEU'
 
 export const STARTER_GROUPS: StarterGroup[] = [
   {

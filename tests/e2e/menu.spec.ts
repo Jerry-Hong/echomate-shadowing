@@ -13,7 +13,7 @@ import { expect, goHome, installFakeMic, loadVideo, openPlayOptions, playToEndOf
 const URL = 'https://www.youtube.com/watch?v=UF8uR6Z6KLc'
 const VIDEO = 'UF8uR6Z6KLc'
 /** 引导的示例视频（src/onboarding/store.ts） */
-const SAMPLE = 'H14bBuluwB8'
+const SAMPLE = 'RcGyVTAoXEU'
 
 /** 点一下菜单项（按 id 找） */
 async function clickMenu(app: ElectronApplication, id: 'settings' | 'replay-onboarding'): Promise<void> {

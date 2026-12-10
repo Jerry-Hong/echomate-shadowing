@@ -488,7 +488,7 @@ describe('空间满了的说明', () => {
 })
 
 describe('重看引导时示例视频的录音只在内存里（sandbox）', () => {
-  const SAMPLE = 'H14bBuluwB8'
+  const SAMPLE = 'RcGyVTAoXEU'
   const mine = { unitIndex: 0, bytes: 90156, durationMs: 2816, ...META, createdAt: 1 }
 
   it('不落盘、不碰用户原有的那条；回听读到的是内存里这一条', async () => {

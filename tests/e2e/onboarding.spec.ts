@@ -21,8 +21,8 @@ import {
  */
 
 const ROOT = resolve(import.meta.dirname, '../..')
-/** 引导用来上手的示例视频（Grit，见 src/onboarding/store.ts） */
-const SAMPLE = 'H14bBuluwB8'
+/** 引导用来上手的示例视频（见 src/onboarding/store.ts） */
+const SAMPLE = 'RcGyVTAoXEU'
 
 const cover = (w: Page) => w.getByTestId('onboarding')
 const banner = (w: Page) => w.getByTestId('guide-banner')

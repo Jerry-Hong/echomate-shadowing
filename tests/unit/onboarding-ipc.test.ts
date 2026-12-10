@@ -96,7 +96,7 @@ describe('引导走完了没有', () => {
     })
 
     it('只有引导自己放进去的示例视频：那是没走完就退出，下次还要出', () => {
-      addVideo('H14bBuluwB8')
+      addVideo('RcGyVTAoXEU')
       expect(onboardingPending(db, {})).toBe(true)
       expect(doneRow()).toBeUndefined()
     })
@@ -149,7 +149,7 @@ describe('半路中断的重看引导', () => {
 
   it('记着"示例视频是这一趟加的"：拿掉示例视频，别的视频不动，那一行也抹掉', () => {
     addVideo('dQw4w9WgXcQ')
-    addVideo('H14bBuluwB8')
+    addVideo('RcGyVTAoXEU')
     registerOnboardingIpc(() => db)
     handlers.get('onboarding:replay-sample')!({}, true)
 
@@ -159,9 +159,9 @@ describe('半路中断的重看引导', () => {
   })
 
   it('没记着（示例视频本来就在库里、或者重看正常结束了）：什么都不动', () => {
-    addVideo('H14bBuluwB8')
+    addVideo('RcGyVTAoXEU')
     cleanUpInterruptedReplay(db, dir)
-    expect(videoIds()).toEqual(['H14bBuluwB8'])
+    expect(videoIds()).toEqual(['RcGyVTAoXEU'])
   })
 
   it('库没起来：不抛', () => {
