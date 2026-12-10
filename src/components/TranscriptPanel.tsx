@@ -8,6 +8,7 @@ import { CaptionsProgress } from './CaptionsProgress'
 import { Icon } from './Icon'
 import { KeychainNotice } from './KeychainNotice'
 import { LookupCard } from './LookupCard'
+import { inLookupFloat } from './lookupFloatZone'
 import { MaskControls } from './MaskControls'
 import { Switch } from './Switch'
 import { useCaptionsStore } from '../store/captions'
@@ -607,6 +608,14 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
       e.preventDefault()
       return
     }
+    /*
+      卡片和那一句之间那道放小三角的缝、卡片右边压着字幕栏滚动条的那一条：底下按元素算是句子 / 字幕栏，
+      看着却是卡片。和点外面关卡片那边同一个判断（inLookupFloat），一样什么都不做
+    */
+    if (inLookupFloat(e.clientX, e.clientY)) {
+      e.preventDefault()
+      return
+    }
 
     e.preventDefault()
     window.getSelection()?.removeAllRanges()
@@ -660,7 +669,9 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
       不管字幕文字——按下那一刻还不知道是不是在查另一个词，查另一个词时卡片要直接换过去
     */
     const missed = () => {
-      if (useLookupStore.getState().status !== 'idle') closeLookup()
+      // 只关字幕里那一张：搜索框上方那张（docked，contextIndex < 0）不跟"点外面就关"，和以前一样留着
+      const { status, contextIndex } = useLookupStore.getState()
+      if (status !== 'idle' && contextIndex >= 0) closeLookup()
     }
     const onUp = (ev: MouseEvent) => {
       onMove(ev)
@@ -691,6 +702,8 @@ export function TranscriptPanel({ onChangeVideo }: { onChangeVideo: () => void }
    */
   const onDoubleClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('button, .ep-lookup-float, .ep-lookup')) return
+    // 卡片和那一句之间的缝也算卡片（见 onMouseDown）：在那儿双击不播放
+    if (inLookupFloat(e.clientX, e.clientY)) return
     const index = clickUnit.current
     if (index < 0 || !units[index]) return
     closeLookup()

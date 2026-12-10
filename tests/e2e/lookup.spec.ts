@@ -979,6 +979,54 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
   }
 
   /**
+   * 第 i 句文字里第一个空格的正中间：点在一句的文字上、但没点中任何词。
+   * 卡片开着时被查的词单独包成一段高亮，第一个文字节点可能就是那个词，所以找第一个带空格的文字节点
+   */
+  async function spaceIn(page: Page, i: number) {
+    return page.getByTestId('transcript-body').evaluate((body, index) => {
+      const text = body.querySelectorAll('[data-testid="sentence"]')[index].querySelector('[data-testid="sentence-text"]')!
+      const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
+      let node = walker.nextNode()!
+      while (!(node.textContent ?? '').includes(' ')) node = walker.nextNode()!
+      const k = (node.textContent ?? '').indexOf(' ')
+      const range = document.createRange()
+      range.setStart(node, k)
+      range.setEnd(node, k + 1)
+      const r = range.getClientRects()[0]
+      const x = r.left + r.width / 2
+      const y = r.top + r.height / 2
+      // 自证：这一点按下去，落在的确实是那一句的文字上（字幕栏的单击处理会接到它）
+      const hit = document.elementFromPoint(x, y)?.closest('[data-testid="sentence"]') as HTMLElement | null
+      if (hit?.dataset.index !== String(index) || !document.elementFromPoint(x, y)?.closest('[data-testid="sentence-text"]')) {
+        throw new Error(`第 ${index} 句的空格 (${x}, ${y}) 上不是这一句的文字`)
+      }
+      return { x, y }
+    }, i)
+  }
+
+  /**
+   * 第 i 句那一行里一块不在文字、按钮上的空白（从那一行的右边往左找），而且落点确实在字幕栏里——
+   * 不在字幕栏里的点碰不到字幕栏自己的单击处理，那就什么都没验
+   */
+  async function blankIn(page: Page, i: number) {
+    return page.getByTestId('transcript-body').evaluate((body, index) => {
+      const row = body.querySelectorAll<HTMLElement>('[data-testid="sentence"]')[index]
+      const r = row.getBoundingClientRect()
+      // 中线、最后一行文字、行尾的内边距：哪一条上先找到空白用哪个
+      for (const y of [r.top + r.height / 2, r.bottom - 12, r.bottom - 3, r.top + 3]) {
+        for (let x = r.right - 2; x > r.left; x -= 4) {
+          const el = document.elementFromPoint(x, y)
+          if (!el || !body.contains(el)) continue
+          if (el.closest('[data-testid="sentence-text"], button, [data-testid="lookup-float"]')) continue
+          if (el.closest('[data-testid="sentence"]') !== row) continue
+          return { x, y }
+        }
+      }
+      throw new Error(`第 ${index} 句那一行里找不到空白`)
+    }, i)
+  }
+
+  /**
    * 点「AI 讲解」，**不经过 Playwright 的 click()**：click() 会先把按钮滚进视野，
    * 卡片限高时按钮在卡片里面的滚动区里，它可能顺手去滚别的东西——
    * 那是测试工具在动，不是应用。这里只验应用自己动没动，所以直接派发点击。
@@ -1088,6 +1136,22 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
         g.left + 20,
         g.bottom - 6,
       ]),
+    ).toBe(true)
+
+    // 左边那条白只在字幕栏可视区里：伸出字幕栏的那一段旁边是别的界面，看得见、点得到，不被白条切掉
+    const strip = (await window.getByTestId('lookup-strip').boundingBox())!
+    expect(strip.height).toBeGreaterThan(0)
+    expect(strip.y).toBeGreaterThanOrEqual(g.viewTop - 0.5)
+    expect(strip.y + strip.height).toBeLessThanOrEqual(g.viewBottom + 0.5)
+    const outsideY = g.bottom > g.viewBottom ? g.bottom - 6 : g.top + 6
+    expect(
+      await window.evaluate(
+        ([x, y]) => {
+          const el = document.elementFromPoint(x, y)
+          return !!el && !el.closest('[data-testid="lookup-float"]')
+        },
+        [g.left - 8, outsideY],
+      ),
     ).toBe(true)
     expect(await transcriptLayout(window)).toEqual(before)
 
@@ -1321,9 +1385,20 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
       await window.waitForTimeout(200)
       await expect(card).toHaveCount(1)
 
-      // 被查那一句左边的空白（不在文字上）：关掉，也不查任何东西
-      const row = (await window.getByTestId('sentence').nth(6).boundingBox())!
-      await window.mouse.click(row.x + 3, row.y + row.height / 2)
+      // 卡片和那一句之间那道放小三角的缝：离三角远一点、紧挨着三角，都算卡片，不关；双击也不播放
+      const playing = await window.getByTestId('shadow-bar').getAttribute('data-index')
+      const gapY = (g.rowBottom + g.top) / 2
+      for (const x of [g.left + 40, g.arrowX + 12]) {
+        await window.mouse.click(x, gapY)
+        await window.mouse.dblclick(x, gapY)
+      }
+      await window.waitForTimeout(300)
+      await expect(card).toHaveCount(1)
+      expect(await window.getByTestId('shadow-bar').getAttribute('data-index')).toBe(playing)
+
+      // 被查那一句那一行里的空白（不在文字上、确实在字幕栏里）：关掉，也不查任何东西
+      const blank = await blankIn(window, 6)
+      await window.mouse.click(blank.x, blank.y)
       await expect(card).toHaveCount(0)
       await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
       await window.waitForTimeout(300)
@@ -1332,19 +1407,7 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
       // 点在一句的文字上、但没点中词（两个词中间的空格）：也是点在外面
       await window.mouse.click(word.x, word.y)
       await expect(card).toHaveCount(1)
-      const gap = await window.getByTestId('sentence').nth(6).evaluate((row) => {
-        const text = row.querySelector('[data-testid="sentence-text"]')!
-        // 卡片开着时被查的词单独包成一段高亮，第一个文字节点可能就是那个词：找第一个带空格的节点
-        const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
-        let node = walker.nextNode()!
-        while (!(node.textContent ?? '').includes(' ')) node = walker.nextNode()!
-        const i = (node.textContent ?? '').indexOf(' ')
-        const range = document.createRange()
-        range.setStart(node, i)
-        range.setEnd(node, i + 1)
-        const r = range.getClientRects()[0]
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
-      })
+      const gap = await spaceIn(window, 6)
       await window.mouse.click(gap.x, gap.y)
       await expect(card).toHaveCount(0)
       await expect(window.getByTestId('lookup-hit')).toHaveCount(0)
@@ -1446,6 +1509,22 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
         await window.waitForTimeout(200)
         await expect(window.getByTestId('lookup-card')).toHaveCount(1)
       })
+
+      test('点设置外面的遮罩关掉设置：卡片还在，焦点回到「去设置」', async ({ window }) => {
+        await loadTranscript(window)
+        await clickWord(window, 'graduated')
+        await window.getByTestId('lookup-ai-settings').click()
+        await expect(window.getByTestId('settings-panel')).toBeVisible()
+        // 遮罩上、设置面板外面的一点（自证落点是遮罩本身）
+        expect(
+          await window.evaluate(() => document.elementFromPoint(8, 500)?.getAttribute('data-testid')),
+        ).toBe('settings-backdrop')
+        await window.mouse.click(8, 500)
+        await expect(window.getByTestId('settings-panel')).toHaveCount(0)
+        await window.waitForTimeout(200)
+        await expect(window.getByTestId('lookup-card')).toHaveCount(1)
+        await expect(window.getByTestId('lookup-ai-settings')).toBeFocused()
+      })
     })
 
     test('搜索框上方那一张（docked）：点外面不关', async ({ window }) => {
@@ -1456,11 +1535,19 @@ test.describe('查词 · 卡片浮在字幕上，字幕一动不动', () => {
       const card = window.getByTestId('lookup-card')
       await expect(card).toHaveAttribute('data-docked', 'true')
 
-      const row = (await window.getByTestId('sentence').nth(1).boundingBox())!
-      await window.mouse.click(row.x + 3, row.y + row.height / 2)
+      // 字幕里一句的文字上、但没点中词（空格）：这一下会走到字幕栏"什么都没查成"那条路，
+      // 那条路只关字幕里的卡片，不关这一张
+      const space = await spaceIn(window, 1)
+      await window.mouse.click(space.x, space.y)
+      await window.waitForTimeout(200)
+      await expect(card).toHaveCount(1)
+      // 字幕栏那一行里的空白、顶栏
+      const blank = await blankIn(window, 1)
+      await window.mouse.click(blank.x, blank.y)
       await window.getByTestId('app-brand').click()
       await window.waitForTimeout(200)
       await expect(card).toHaveCount(1)
+      await expect(card).toHaveAttribute('data-docked', 'true')
     })
   })
 

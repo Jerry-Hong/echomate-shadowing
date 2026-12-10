@@ -1289,11 +1289,28 @@
   z-index: 20;
   box-sizing: border-box;
   /*
-    左边 16px 是这一层自己的白（不画线）：被盖住的句子如果是当前句，它左边那条 2px 的墨色竖线
-    会从卡片旁边露出来，像是"卡片底下那一句在播"。用的是这一层的内边距而不是影子——
-    影子不接点击，点在那条白上会点穿到底下被盖住的句子（双击就播放了它）
+    左边让出 16px 给那条白（.ep-lookup-strip）。这一层自己透明、不接点击：
+    卡片伸出字幕栏时，左边那 16px 旁边是别的界面（「换一个视频」、搜索框），要照常看得见、点得到。
+    接点击的只有卡片、白条和小三角
   */
   padding-left: 16px;
+  pointer-events: none;
+}
+
+.ep-lookup-float > * {
+  pointer-events: auto;
+}
+
+/*
+  卡片左边那条白（不画线）：被盖住的句子如果是当前句，它左边那条 2px 的墨色竖线
+  会从卡片旁边露出来，像是"卡片底下那一句在播"。是真元素而不是影子——
+  影子不接点击，点在那条白上会点穿到底下被盖住的句子（双击就播放了它）。
+  只画在和字幕栏可视区重叠的那一段：top / bottom / height 由 placeFloating 写
+*/
+.ep-lookup-strip {
+  position: absolute;
+  left: 0;
+  width: 16px;
   background: var(--surface);
 }
 

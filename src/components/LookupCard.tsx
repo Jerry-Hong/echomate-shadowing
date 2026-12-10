@@ -5,6 +5,7 @@ import { DictBlock, SpeakIconButton, dictIpa, showsPron, wrapIpa } from './CardB
 import { ExplainBlock } from './ExplainBlock'
 import { Icon } from './Icon'
 import { VocabCleanupNotice } from './VocabCleanupNotice'
+import { FLOAT_GAP, inLookupFloat } from './lookupFloatZone'
 import { useCaptionsStore } from '../store/captions'
 import { useExplainStore } from '../store/explain'
 import { useLookupStore } from '../store/lookup'
@@ -12,8 +13,6 @@ import { usePlayerStore } from '../store/player'
 import { useSpeechStore } from '../store/speech'
 import { useUiStore } from '../store/ui'
 
-/** 卡片和被查的那一句之间留的缝（小三角就长在这道缝里，尖儿离那一句还有两三像素） */
-const FLOAT_GAP = 10
 /** 卡片离窗口底边至少留这么多 */
 const FLOAT_BOTTOM = 16
 /** 摆在上方时，卡片离顶栏导航那条双线至少留这么多 */
@@ -30,7 +29,7 @@ const FLOAT_MAX = 560
 const FLOAT_RESERVE = 360
 /** 小三角离卡片左右边至少这么远：词贴着栏边时三角不跑到卡片的角上去 */
 const ARROW_INSET = 14
-/** 卡片左边那条白（.ep-lookup-float 的内边距），三角的横坐标要扣掉它才落在卡片里 */
+/** 卡片左边让出的那 16px（.ep-lookup-float 的内边距，那条白画在这里），三角的横坐标要扣掉它才落在卡片里 */
 const FLOAT_STRIP = 16
 
 /**
@@ -80,6 +79,7 @@ function placeFloating(
   float: HTMLElement,
   card: HTMLElement,
   arrow: HTMLElement,
+  strip: HTMLElement,
   body: HTMLElement,
   row: HTMLElement,
   sentence: boolean,
@@ -121,6 +121,25 @@ function placeFloating(
     // 小三角：对准被查的词，夹在卡片左右两边往里一点
     const x = anchorX(row, sentence) - left
     arrow.style.left = `${Math.min(Math.max(x, FLOAT_STRIP + ARROW_INSET), width - ARROW_INSET)}px`
+
+    /*
+      左边那条白只画在卡片和字幕栏可视区重叠的那一段：它是为了盖住被压着的句子左边那条当前句竖线、
+      不让点击穿到底下的句子——这两件事都只发生在字幕栏里。卡片伸出字幕栏时，伸出去那一段旁边是
+      别的界面（自动字幕提示里的「换一个视频」、搜索框、字幕头），白条画过去会切掉它们一块、还挡住点击。
+      用"从靠那一句的那条边量起"的偏移 + CSS 的 min(100% - 偏移, 到可视区边的距离)：
+      卡片内容长高时 100% 跟着变，不用在这里量卡片有多高（滚动时少一次强制重排）。
+    */
+    if (side === 'below') {
+      const skip = Math.max(0, viewTop - y)
+      strip.style.top = `${skip}px`
+      strip.style.bottom = 'auto'
+      strip.style.height = `max(0px, min(calc(100% - ${skip}px), ${viewBottom - y - skip}px))`
+    } else {
+      const skip = Math.max(0, y - viewBottom)
+      strip.style.top = 'auto'
+      strip.style.bottom = `${skip}px`
+      strip.style.height = `max(0px, min(calc(100% - ${skip}px), ${y - skip - viewTop}px))`
+    }
 
     card.dataset.placement = side
     float.dataset.placement = side
@@ -194,18 +213,17 @@ function useFloatingDismiss(enabled: boolean, floatRef: RefObject<HTMLElement | 
       const float = floatRef.current
       if (float?.contains(target)) return
       /*
-        也按坐标认一次：字幕栏的滚动条是浮在内容上的那种（macOS 的 overlay scrollbar），
-        它压在卡片最右边十来个像素上，点在那儿 target 是字幕栏、不是卡片——看着点的是卡片，卡片却关了
+        也按坐标认一次（见 inLookupFloat）：卡片和那一句之间那道放小三角的缝算卡片；
+        卡片最右边压着字幕栏的浮动滚动条，点在那儿 target 是字幕栏——看着点的是卡片，卡片却关了
       */
-      const box = float?.getBoundingClientRect()
-      if (box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
+      if (inLookupFloat(e.clientX, e.clientY)) {
         const scroller = float?.parentElement
         if (scroller && target === scroller) holdScroll(scroller)
         return
       }
       if (target.closest('[data-testid="sentence-text"], .ep-options')) return
       if (useUiStore.getState().settingsOpen) return
-      if (target.closest('[aria-modal="true"], .modal-backdrop, [data-testid="today-panel"]')) return
+      if (target.closest('[aria-modal="true"], .modal-backdrop, .settings-backdrop, [data-testid="today-panel"]')) return
       close()
     }
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -216,11 +234,17 @@ function useFloatingDismiss(enabled: boolean, floatRef: RefObject<HTMLElement | 
         if (document.activeElement instanceof HTMLIFrameElement) close()
       }, 0)
     }
-    document.addEventListener('mousedown', onDown)
+    /*
+      捕获阶段：赶在 React 的处理之前看。设置、确认框的遮罩都在 React 的 onMouseDown 里关掉自己，
+      冒泡到 document 时 settingsOpen 已经是 false、遮罩也卸了——点遮罩关设置会被误当成"点卡片外面"，
+      卡片跟着关掉，「去设置」没了，设置关上后焦点无处可回，掉到 body 上。
+      这里只读不拦（不 stopPropagation、不 preventDefault），那一下照常交给它本来的处理。
+    */
+    document.addEventListener('mousedown', onDown, true)
     window.addEventListener('blur', onBlur)
     return () => {
       if (timer) clearTimeout(timer)
-      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('mousedown', onDown, true)
       window.removeEventListener('blur', onBlur)
     }
   }, [enabled, floatRef, close])
@@ -322,6 +346,8 @@ export function LookupCard({ docked }: { docked: boolean }) {
   const floatRef = useRef<HTMLDivElement>(null)
   /** 指向被查的词的小三角，挂在外面那一层上（卡片自己限高内滚，伸出去的部分会被它裁掉） */
   const arrowRef = useRef<HTMLSpanElement>(null)
+  /** 卡片左边那条白（只画在和字幕栏可视区重叠的那一段，见 placeFloating） */
+  const stripRef = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (open && docked) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [open, docked, term, contextIndex, dictLoading, aiConfigured, explainStatus])
@@ -335,10 +361,11 @@ export function LookupCard({ docked }: { docked: boolean }) {
     const card = ref.current
     const float = floatRef.current
     const arrow = arrowRef.current
+    const strip = stripRef.current
     const body = float?.parentElement
     const row = body?.querySelector<HTMLElement>(`[data-testid="sentence"][data-index="${contextIndex}"]`)
-    if (!card || !float || !arrow || !body || !row) return
-    return placeFloating(float, card, arrow, body, row, pending.kind === 'sentence', close)
+    if (!card || !float || !arrow || !strip || !body || !row) return
+    return placeFloating(float, card, arrow, strip, body, row, pending.kind === 'sentence', close)
   }, [open, docked, pending, contextIndex, close])
 
   useFloatingDismiss(open && !docked, floatRef, close)
@@ -591,17 +618,20 @@ export function LookupCard({ docked }: { docked: boolean }) {
   if (docked) return card
 
   /*
-    字幕里那一张外面再包一层，由它浮起来（fixed 定位、层级都在它身上），它左边 16px 是一条白：
+    字幕里那一张外面再包一层，由它浮起来（fixed 定位、层级都在它身上），它左边让出 16px 画一条白：
     被盖住的句子如果是当前句，它左边那条 2px 的墨色竖线会从卡片旁边露出来，像是"卡片底下那一句在播"。
 
     ⚠️ 这条白必须是**真的元素**，不能是卡片的影子：影子不接点击，点在那条白上
     其实点到的是底下被盖住的那一句——双击就播放了一句用户看不见的句子。
     也不能是卡片里的伪元素：卡片自己限高内滚（overflow），伸出卡片的部分会被裁掉。
+    但它**只画在字幕栏可视区里那一段**（placeFloating 量）：卡片伸出字幕栏时，旁边那 16px 是别的界面，
+    外面这一层本身透明、不接点击（pointer-events: none），点得到旁边的按钮。
     小三角同理挂在这一层上。TranscriptPanel 把这一层和卡片一样当成"不是句子"，单击、双击都不理；
-    点外面关卡片（useFloatingDismiss）也把这一层整个算作卡片里面。
+    点外面关卡片（useFloatingDismiss）也把白条、小三角算作卡片里面。
   */
   return (
     <div ref={floatRef} className="ep-lookup-float" data-testid="lookup-float">
+      <span ref={stripRef} className="ep-lookup-strip" data-testid="lookup-strip" aria-hidden="true" />
       {card}
       {/* 纯装饰：读屏从 dialog 的名字就知道查的是哪个词 */}
       <span ref={arrowRef} className="ep-lookup-arrow" data-testid="lookup-arrow" aria-hidden="true" />
