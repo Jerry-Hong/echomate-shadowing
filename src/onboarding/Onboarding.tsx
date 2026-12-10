@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../components/Icon'
 import { COVER_FADE_MS, prefersReducedMotion } from '../hooks/motion'
 import conceptArt from '../assets/onboarding/concept-b.png'
 import { useCaptionsStore } from '../store/captions'
 import { usePlayerStore } from '../store/player'
+import { useUiStore } from '../store/ui'
 import { GUIDE_VIDEO_ID, micTestLevel, useOnboardingStore, type SampleStatus } from './store'
 
 /**
@@ -39,6 +40,13 @@ function Frame({
     记住挂上来时是第几步，换了才算"翻过页"。
   */
   const [firstStep] = useState(stepNo)
+  /*
+    第一屏的进场（设计稿 OnbMotion）：标题、线稿、三步、按钮依次出来。
+    启动画面还盖着时先按住不播（wait），它开始揭开的那一刻才放（go）——不然用户一帧都看不到。
+    只有打开应用看到的这一屏有；按钮从第一帧起就点得动，动效不拦操作。
+  */
+  const splashLeft = useUiStore((s) => s.splashLeft)
+  const enter = screen === 'intro' && stepNo === firstStep ? (splashLeft ? 'go' : 'wait') : undefined
 
   return (
     <div
@@ -55,7 +63,7 @@ function Frame({
       // 「要跳过吗」开着时，这一屏也要让出去
       inert={confirming || leaving}
     >
-      <main className="ob-main">
+      <main className="ob-main" data-enter={enter}>
         {/* 原生标题栏是藏起来的，顶栏又被这一屏盖住了——这一行同时负责"能拖动窗口" */}
         <div className="ob-masthead">
           <span className="ob-step" data-testid="onboarding-step">
@@ -67,7 +75,7 @@ function Frame({
           </button>
         </div>
 
-        {/* 按第几步给 key：翻页时正文重挂载、淡入一次；麦克风那一屏换结果时不动（只有右栏淡入） */}
+        {/* 按第几步给 key：翻页时正文重挂载、从右边滑进来一次；麦克风那一屏换结果时不动（只有右栏淡入） */}
         <div className="ob-body" key={stepNo} data-swapped={stepNo !== firstStep || undefined}>
           {children}
         </div>
@@ -133,13 +141,17 @@ const TEST_BARS = 13
  * 「说句话试试」：十三根竖条跟着麦克风的音量跳。新的音量从右边进来。
  * 自己定时去读，不进 store——一秒变十几次。
  */
-function MicMeter() {
+function MicMeter({ onLevel }: { onLevel(level: number): void }) {
   const [levels, setLevels] = useState<number[]>(() => Array(TEST_BARS).fill(0))
 
   useEffect(() => {
-    const timer = setInterval(() => setLevels((prev) => [...prev.slice(1), micTestLevel()]), 90)
+    const timer = setInterval(() => {
+      const v = micTestLevel()
+      onLevel(v)
+      setLevels((prev) => [...prev.slice(1), v])
+    }, 90)
     return () => clearInterval(timer)
-  }, [])
+  }, [onLevel])
 
   return (
     <div
@@ -152,6 +164,33 @@ function MicMeter() {
       {levels.map((v, i) => (
         <span key={i} style={{ height: `${Math.round(8 + v * 40)}px` }} />
       ))}
+    </div>
+  )
+}
+
+/** 连着几次读数过线才算"听到了"：一次过线可能只是碰了一下桌子 */
+const HEARD_LEVEL = 0.2
+const HEARD_SAMPLES = 3
+
+/**
+ * 试音那一块：小标题、竖条、说明。第一次真的听到声音时，小标题从「说句话试试」
+ * 换成绿色的「听到了，收音正常」——用户不用自己判断竖条算不算在动。换了就不再换回去。
+ */
+function MicTest() {
+  const [heard, setHeard] = useState(false)
+  const streak = useRef(0)
+  const onLevel = useCallback((v: number) => {
+    streak.current = v >= HEARD_LEVEL ? streak.current + 1 : 0
+    if (streak.current >= HEARD_SAMPLES) setHeard(true)
+  }, [])
+
+  return (
+    <div className="ob-mic-test">
+      <span className="ep-label" data-testid="onboarding-mic-heard" data-heard={heard} role="status">
+        {heard ? '听到了，收音正常' : '说句话试试'}
+      </span>
+      <MicMeter onLevel={onLevel} />
+      <span className="ob-mic-test-note">看到竖条跟着你的声音跳动，就说明收得到音。这里只是试音，没有在录。</span>
     </div>
   )
 }
@@ -461,13 +500,7 @@ export function Onboarding() {
             <span className="ob-mic-state ok" data-testid="onboarding-mic-state" data-mic="granted" role="status">
               <Icon name="check" /> 麦克风可以用了
             </span>
-            <div className="ob-mic-test">
-              <span className="ep-label">说句话试试</span>
-              <MicMeter />
-              <span className="ob-mic-test-note">
-                看到竖条跟着你的声音跳动，就说明收得到音。这里只是试音，没有在录。
-              </span>
-            </div>
+            <MicTest />
           </div>
         </div>
       </Frame>

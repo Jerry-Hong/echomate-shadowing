@@ -491,6 +491,75 @@ test.describe('上手引导：在真实的跟读界面上，每一步等用户�
   })
 })
 
+/**
+ * 上手流程的进场动效（设计稿 OnbMotion）。只验"挂上了、用的是哪一个、不拦操作"，不验看起来顺不顺。
+ */
+test.describe('上手流程的动效', () => {
+  test.use({ onboarded: false })
+
+  const anim = (w: Page, sel: string) =>
+    w.locator(sel).first().evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return `${cs.animationName} ${cs.animationDuration} ${cs.animationDelay}`
+    })
+
+  test('第一屏：标题、线稿、三步、按钮依次进场；动效没播完按钮也点得动', async ({ window }) => {
+    await expect(cover(window)).toHaveAttribute('data-screen', 'intro')
+    await expect(window.locator('.ob-main')).toHaveAttribute('data-enter', 'go')
+    expect(await anim(window, '.ob-title')).toBe('mo-rise 0.56s 0s')
+    expect(await anim(window, '.ob-art')).toBe('mo-draw 1s 0.15s')
+    expect(await anim(window, '.ob-step-item:nth-child(1)')).toBe('mo-rise 0.56s 0.6s')
+    expect(await anim(window, '.ob-step-item:nth-child(3)')).toBe('mo-rise 0.56s 0.9s')
+    expect(await anim(window, '.ob-primary')).toBe('mo-appear 0.56s 1.2s')
+
+    // 不等动效：立刻点「下一步」就翻页
+    await window.getByTestId('onboarding-next').click()
+    await expect(cover(window)).toHaveAttribute('data-screen', 'mic')
+    // 第二屏不带第一屏的进场；它有自己的：三条理由依次浮上来，「允许」外圈扩散两下
+    await expect(window.locator('.ob-main')).not.toHaveAttribute('data-enter')
+    expect(await anim(window, '.ob-fact:nth-child(1)')).toBe('mo-rise 0.32s 0.14s')
+    expect(await anim(window, '.ob-fact:nth-child(3)')).toBe('mo-rise 0.32s 0.28s')
+    expect(await anim(window, '.ob-mock .allow')).toBe('ob-pulse 0.9s 0.7s')
+    await expect(window.locator('.ob-title')).toHaveCSS('opacity', '1')
+  })
+
+  test('「减少动态效果」：时长全是 0，直接到终态', async ({ window }) => {
+    await window.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await anim(window, '.ob-title')).toBe('mo-rise 0s 0s')
+    expect(await anim(window, '.ob-art')).toBe('mo-draw 0s 0s')
+    await expect(window.locator('.ob-art')).toHaveCSS('opacity', '1')
+  })
+
+  test('试音：第一次真的听到声音，小标题从「说句话试试」换成「听到了」', async ({ window }) => {
+    await window.getByTestId('onboarding-next').click()
+    await installFakeMic(window)
+    await window.getByTestId('onboarding-mic-allow').click()
+    const heard = window.getByTestId('onboarding-mic-heard')
+    // 假麦克风是一段持续的 440Hz
+    await expect(heard).toHaveAttribute('data-heard', 'true')
+    await expect(heard).toHaveText('听到了，收音正常')
+  })
+
+  test('引导：横幅浮上来，被指的按钮外圈扩散两下；走完时标题分三段依次亮', async ({ window }) => {
+    await enterGuide(window, 'later')
+    expect(await anim(window, '[data-testid="guide-banner"]')).toBe('mo-rise 0.32s 0s')
+    expect(await anim(window, '.ob-target')).toBe('ob-ring 0.9s 0s')
+    expect(await window.locator('.ob-target').evaluate((el) => getComputedStyle(el).animationIterationCount)).toBe('2')
+
+    await window.keyboard.press('Space')
+    await finishFirstSentence(window)
+    await expect(banner(window)).toHaveAttribute('data-step', 'speak')
+    await window.keyboard.press('Space')
+    await expect(banner(window)).toHaveAttribute('data-step', 'finish')
+
+    const title = window.getByTestId('guide-done-title')
+    await expect(title).toHaveText('就是这样：听一句，读一句，回放对比。')
+    await expect(title.locator('.ob-lit')).toHaveText(['听一句，', '读一句，', '回放对比。'])
+    expect(await anim(window, '[data-testid="guide-done-title"] .ob-lit:nth-of-type(3)')).toBe('mo-swap 0.2s 0.63s')
+    await expect(window.getByTestId('guide-finish-stay')).toBeEnabled()
+  })
+})
+
 test.describe('跳过', () => {
   test.use({ onboarded: false })
 

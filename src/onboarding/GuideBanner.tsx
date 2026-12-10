@@ -1,6 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useOnboardingStore } from './store'
 import type { GuideView } from './useGuide'
+
+/** 停着不动多久再提醒一次，以及提醒的标记留多久（两下扩散播完） */
+export const NUDGE_AFTER_MS = 6000
+const NUDGE_CLEAR_MS = 2000
 
 /**
  * 上手引导的横幅（设计稿 Guide1～5）：墨色实底的一条，紧贴在跟读按钮下面，
@@ -74,17 +78,45 @@ export function GuideBanner({ guide }: { guide: GuideView }) {
     })
   }
 
+  /*
+    停着不动 6 秒：被指的那个按钮外圈再扩散一次（设计稿 OnbMotion）。每一步只提醒这一次，之后不再催。
+    直接改属性，不进 state：这只是一次性的样式，不值得重渲染。
+  */
+  useEffect(() => {
+    if (guide.step === 'finish' || guide.target === null) return
+    let off: ReturnType<typeof setTimeout> | null = null
+    const on = setTimeout(() => {
+      const target = ref.current?.parentElement?.querySelector<HTMLElement>('.ob-target')
+      if (!target) return
+      target.setAttribute('data-nudge', '')
+      off = setTimeout(() => target.removeAttribute('data-nudge'), NUDGE_CLEAR_MS)
+    }, NUDGE_AFTER_MS)
+    return () => {
+      clearTimeout(on)
+      if (off) clearTimeout(off)
+      ref.current?.parentElement?.querySelector('[data-nudge]')?.removeAttribute('data-nudge')
+    }
+  }, [guide.step, guide.target])
+
   if (guide.step === 'finish') {
+    // 「就是这样：听一句，读一句，回放对比。」冒号后面的三段依次亮起来，把刚才做的事复述一遍
+    const parts = guide.copy.title.split(/(?<=[：，])/)
     return (
       <div className="ob-banner ob-banner-done" role="status" data-testid="guide-banner" data-step="finish">
         <span className="ob-banner-label">{guide.copy.label}</span>
-        {/* 完成这一步没有小三角：文字换一下。之前锁住的按钮是立刻全部可用的，不做延迟亮起 */}
-        <strong className="ob-banner-done-title" data-swap>
-          {guide.copy.title}
+        {/* 完成这一步横幅整块浮上来，标题分段依次亮。之前锁住的按钮是立刻全部可用的，不做延迟 */}
+        <strong className="ob-banner-done-title" data-testid="guide-done-title">
+          {parts.map((p, i) =>
+            i === 0 || parts.length < 3 ? (
+              p
+            ) : (
+              <span className="ob-lit" key={i} style={{ '--i': i } as CSSProperties}>
+                {p}
+              </span>
+            ),
+          )}
         </strong>
-        <span className="ob-banner-body" data-swap>
-          {guide.copy.body}
-        </span>
+        <span className="ob-banner-body">{guide.copy.body}</span>
         <div className="ob-banner-actions">
           {replaying ? (
             // 从菜单重看的：人是从别处过来的，只有一条路，回到刚才在练的地方

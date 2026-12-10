@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTipsStore } from '../store/tips'
+import { useUiStore } from '../store/ui'
 
 /** 加载画面最长显示多久（毫秒）。到点无论如何都收掉——不能把用户挡在外面 */
 export const SPLASH_MAX_MS = 3000
@@ -67,6 +68,11 @@ export function Splash() {
 
   // 淡出完就从 DOM 里拿掉。用定时器而不是 transitionend：
   // 「减少动态效果」下没有过渡，transitionend 根本不会来
+  // 开始揭开的那一刻告诉别人（首次介绍的进场动效从这时起播）
+  useEffect(() => {
+    if (phase !== 'show') useUiStore.getState().markSplashLeft()
+  }, [phase])
+
   useEffect(() => {
     if (phase !== 'leaving') return
     const t = setTimeout(() => setPhase('gone'), FADE_MS)

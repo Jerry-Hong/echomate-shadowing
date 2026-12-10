@@ -91,8 +91,85 @@
   翻到下一屏：只有中间的正文淡入一次，报头和底栏原地硬切换字——
   两屏骨架一样，硬切容易以为按钮没反应。第一屏首次出现时不播（那一刻启动画面正在揭开）。
 */
-.ob-body[data-swapped] {
-  animation: mo-appear var(--mo-slow) var(--mo-out);
+.ob-cover:not([data-screen='mic']) .ob-body[data-swapped] {
+  animation: mo-slide var(--mo-obslide) var(--mo-out);
+}
+
+/*
+  ── 上手流程的进场动效（设计稿 OnbMotion）──
+  只在介绍那几屏和上手引导里用。比平时多三样：上浮、依次出现、外圈扩散。
+  都带 backwards：轮到它之前先按在起始状态，播完不留痕迹。按钮从第一帧起就点得动。
+  「减少动态效果」下这些变量全是 0，直接到终态。
+*/
+
+/* 第一屏：启动画面还盖着时先按住（wait），它开始揭开才放（go） */
+.ob-main[data-enter='wait'] :is(.ob-title, .ob-art, .ob-step-item, .ob-primary) {
+  opacity: 0;
+}
+
+.ob-main[data-enter='go'] .ob-title {
+  animation: mo-rise var(--mo-obcalm) var(--mo-out) backwards;
+}
+
+/* 线稿：一段柔边从左扫到右，同时整体淡入。标题一动它就跟上 */
+.ob-main[data-enter='go'] .ob-art {
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 33%, transparent 66%);
+  mask-image: linear-gradient(90deg, #000 0, #000 33%, transparent 66%);
+  -webkit-mask-size: 300% 100%;
+  mask-size: 300% 100%;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation: mo-draw var(--mo-obdraw) var(--mo-inout) calc(var(--mo-obcalmgap) * 1) backwards;
+}
+
+.ob-main[data-enter='go'] .ob-step-item {
+  animation: mo-rise var(--mo-obcalm) var(--mo-out) calc(var(--mo-obcalmgap) * 4) backwards;
+}
+
+.ob-main[data-enter='go'] .ob-step-item:nth-child(2) {
+  animation-delay: calc(var(--mo-obcalmgap) * 5);
+}
+
+.ob-main[data-enter='go'] .ob-step-item:nth-child(3) {
+  animation-delay: calc(var(--mo-obcalmgap) * 6);
+}
+
+.ob-main[data-enter='go'] .ob-primary {
+  animation: mo-appear var(--mo-obcalm) var(--mo-out) calc(var(--mo-obcalmgap) * 8) backwards;
+}
+
+/* 麦克风那一屏：标题滑进来，三条理由依次浮上来，示意框最后淡入，「允许」外圈扩散两下 */
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] :is(.ob-title, .ob-lead) {
+  animation: mo-slide var(--mo-obslide) var(--mo-out) backwards;
+}
+
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] .ob-fact {
+  animation: mo-rise var(--mo-obin) var(--mo-out) calc(var(--mo-obgap) * 2) backwards;
+}
+
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] .ob-fact:nth-child(2) {
+  animation-delay: calc(var(--mo-obgap) * 3);
+}
+
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] .ob-fact:nth-child(3) {
+  animation-delay: calc(var(--mo-obgap) * 4);
+}
+
+.ob-cover[data-screen='mic'] .ob-body[data-swapped] .ob-mock {
+  animation: mo-appear var(--mo-obin) var(--mo-out) calc(var(--mo-obgap) * 5) backwards;
+}
+
+@keyframes ob-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--text) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+
+.ob-cover[data-screen='mic'] .ob-mock .allow {
+  animation: ob-pulse var(--mo-obpulse) var(--mo-out) calc(var(--mo-obgap) * 10) 2;
 }
 
 .ob-title {
@@ -337,6 +414,17 @@
   color: var(--good-strong);
 }
 
+/* 允许之后：对勾从左到右画出来 */
+.ob-mic-state.ok svg {
+  animation: mo-wipe var(--mo-obin) var(--mo-out);
+}
+
+/* 第一次真的听到声音：小标题换成绿色的「听到了」 */
+.ob-mic-test .ep-label[data-heard='true'] {
+  color: var(--good-strong);
+  animation: mo-swap var(--mo-fast) var(--mo-out);
+}
+
 .ob-mic-test {
   display: flex;
   flex-direction: column;
@@ -395,6 +483,48 @@
     0 0 0 6px var(--text);
 }
 
+/*
+  小三角指过来的那一刻，环外面再扩散两下就停：告诉用户"按这个"。
+  同一个按钮连着两步时不重播（类没变）。停着不动 6 秒由 GuideBanner 挂一次 data-nudge，再播一遍，之后不再催。
+*/
+@keyframes ob-ring {
+  from {
+    box-shadow:
+      0 0 0 3px var(--bg),
+      0 0 0 6px var(--text),
+      0 0 0 6px color-mix(in srgb, var(--text) 55%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 3px var(--bg),
+      0 0 0 6px var(--text),
+      0 0 0 18px transparent;
+  }
+}
+
+@keyframes ob-ring-again {
+  from {
+    box-shadow:
+      0 0 0 3px var(--bg),
+      0 0 0 6px var(--text),
+      0 0 0 6px color-mix(in srgb, var(--text) 55%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 3px var(--bg),
+      0 0 0 6px var(--text),
+      0 0 0 18px transparent;
+  }
+}
+
+.ep-btn.ob-target {
+  animation: ob-ring var(--mo-obpulse) var(--mo-out) 2;
+}
+
+.ep-btn.ob-target[data-nudge] {
+  animation-name: ob-ring-again;
+}
+
 /* 键盘焦点框画在环的外面：叠在环上的话，键盘用户看不出焦点在不在这个按钮上 */
 .ep-btn.ob-target:focus-visible {
   outline-offset: 8px;
@@ -408,6 +538,8 @@
 }
 
 .ob-banner {
+  /* 横幅出现时浮上来一次（换步不重挂载，不重播） */
+  animation: mo-rise var(--mo-obin) var(--mo-out);
   position: relative;
   display: flex;
   flex-wrap: wrap;
@@ -508,6 +640,15 @@
 
 .ob-banner-done-title {
   font-size: 20px;
+}
+
+/* 「听一句，读一句，回放对比。」三段依次亮起来（--i 是第几段，由 GuideBanner 写在行内） */
+.ob-banner-done-title .ob-lit {
+  animation: mo-swap var(--mo-slow) var(--mo-out) calc(var(--mo-obgap) * 3 * var(--i)) backwards;
+}
+
+.ob-banner-done .ob-banner-actions {
+  animation: mo-appear var(--mo-obin) var(--mo-out) calc(var(--mo-obgap) * 10) backwards;
 }
 
 .ob-banner-actions {

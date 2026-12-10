@@ -40,6 +40,12 @@ interface UiState {
    * 会同时开着、互相盖住，一下 Esc 也说不清该关谁。
    */
   popover: PlayPopover | null
+  /**
+   * 启动画面开始揭开了没有。首次介绍的进场动效等它：启动画面还盖着的时候播，用户一帧都看不到。
+   * 不显示启动画面时（测试、重看引导）一开始就是 true。
+   */
+  splashLeft: boolean
+  markSplashLeft(): void
   /** 点入口：开着的是它就关掉，否则换成它（另一个随之收起） */
   togglePopover(which: PlayPopover): void
   closePopover(): void
@@ -51,6 +57,8 @@ export const useUiStore = create<UiState>((set) => ({
   settingsOpen: false,
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
+  splashLeft: typeof window !== 'undefined' && window.api?.splash === 'off',
+  markSplashLeft: () => set((s) => (s.splashLeft ? s : { splashLeft: true })),
   popover: null,
   togglePopover: (which) => set((s) => ({ popover: s.popover === which ? null : which })),
   closePopover: () => set((s) => (s.popover === null ? s : { popover: null })),

@@ -1974,6 +1974,19 @@ input[type='range'] {
   --mo-out: cubic-bezier(0.2, 0, 0, 1);
   /* 只给两处位置移动：开关方块、引导小三角 */
   --mo-inout: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /*
+    上手流程专用（首次介绍那几屏 + 跟着示例走的那一遍，设计稿 OnbMotion）。
+    它一辈子只看一两次，比平时多三样：轻微上浮、依次出现（带延迟）、外圈扩散。
+    跟读、查词、复习不许用这几个变量。
+  */
+  --mo-obin: 320ms; /* 一个元素进场 */
+  --mo-obgap: 70ms; /* 依次出现的间隔 */
+  --mo-obcalm: 560ms; /* 第一屏放慢：一个元素进场 */
+  --mo-obcalmgap: 150ms; /* 第一屏放慢：间隔 */
+  --mo-obdraw: 1000ms; /* 第一屏的线稿从左到右显出来 */
+  --mo-obslide: 240ms; /* 换屏 */
+  --mo-obpulse: 900ms; /* 外圈扩散一下 */
 }
 
 /* 「减少动态效果」：时长全部归零，所有动效直接到终态。不用通配选择器加 !important */
@@ -1982,6 +1995,13 @@ input[type='range'] {
     --mo-meter: 0ms;
     --mo-fast: 0ms;
     --mo-slow: 0ms;
+    --mo-obin: 0ms;
+    --mo-obgap: 0ms;
+    --mo-obcalm: 0ms;
+    --mo-obcalmgap: 0ms;
+    --mo-obdraw: 0ms;
+    --mo-obslide: 0ms;
+    --mo-obpulse: 0ms;
   }
 }
 
@@ -1996,6 +2016,31 @@ input[type='range'] {
 @keyframes mo-swap {
   from {
     opacity: 0.35;
+  }
+}
+
+/* 上手流程：浮上来 8px */
+@keyframes mo-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* 上手流程：换屏时从右边滑进 16px */
+@keyframes mo-slide {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+/* 上手流程：线稿从左到右淡着显出来（遮罩的柔边扫过去，同时整体淡入） */
+@keyframes mo-draw {
+  from {
+    opacity: 0;
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
   }
 }
 
