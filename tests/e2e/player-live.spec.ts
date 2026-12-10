@@ -85,6 +85,17 @@ async function nativeCaptions(page: Page): Promise<{ on: boolean; pressed: strin
   })
 }
 
+/**
+ * iframe 里记着的"上次字幕开着没有"（yt-player-caption-persistence 的 data 字段，'true' / 'false'）。
+ * 用来确认每一步开始时处在哪种状态，否则"用户在一个字幕本来就关着的视频上点 CC"这种路径根本说不清走没走到。
+ */
+async function captionMemory(page: Page): Promise<string | null> {
+  return youtubeFrame(page).evaluate(() => {
+    const raw = localStorage.getItem('yt-player-caption-persistence')
+    return raw ? String((JSON.parse(raw) as { data?: unknown }).data) : null
+  })
+}
+
 /** 在 iframe 里点一下 CC 键——就是用户自己点的那一下 */
 async function clickNativeCC(page: Page): Promise<void> {
   await youtubeFrame(page).evaluate(() => {
@@ -112,12 +123,15 @@ async function sampleUntil(page: Page, ms: number) {
 
   "会自动开字幕"的状态不用特意造：嵌入播放器第一次播放就把 yt-player-caption-persistence
   记成 true（实测全新 profile 也是），之后每个视频都自动开——用户报的就是这个。
-  第二个视频之前再让"用户"点一次 CC，把这个记忆坐实成 true，就是用户那边的样子。
+
+  "换视频"这里都是重开同一个 URL：应用换视频总是整个重建播放器（store/player.ts），
+  对字幕来说和换成别的视频走的是同一条路；iframe 里的记忆跨播放器保留，这才是要验的。
 
   替身字幕（Stanford）第一段话从 7.5s 开始，所以一路看到 9.5s：
-  字幕要是开着，这时画面上一定已经有字了（后半段"用户点 CC"那里就是对照）。
+  字幕要是开着，这时画面上一定已经有字了（"用户点 CC"那几步就是对照）。
 */
 test('@live YouTube 自带字幕默认关；用户自己点 CC 打开后不跟他抢', async ({ window }) => {
+  test.setTimeout(240_000)
   const status = window.getByTestId('player-status')
 
   async function openAndPlay() {
@@ -135,6 +149,19 @@ test('@live YouTube 自带字幕默认关；用户自己点 CC 打开后不跟�
     expect(bad, `${when}：自带字幕开着\n${JSON.stringify(bad.slice(0, 3))}`).toEqual([])
   }
 
+  /** 用户点 CC 打开，之后重播、继续播都不能被我们关掉，而且画面上真的出字了 */
+  async function userTurnsOnAndKeeps(when: string) {
+    await clickNativeCC(window)
+    await expect.poll(async () => (await nativeCaptions(window)).on).toBe(true)
+    await replaySentence(window, 0)
+    await expect(status).toHaveAttribute('data-status', 'playing', { timeout: 15_000 })
+    const userOn = await sampleUntil(window, 9500)
+    const turnedOff = userOn.filter((s) => !s.on || s.pressed === 'false')
+    expect(turnedOff, `${when}：用户开的字幕被关掉了\n${JSON.stringify(turnedOff.slice(0, 3))}`).toEqual([])
+    // 对照：同一段时间里字幕开着的话，画面上确实有字——别处"没有字"的断言才有分量
+    expect(userOn.some((s) => s.text !== '')).toBe(true)
+  }
+
   // 1. 打开视频播放：一路上画面上都没有自带字幕
   await openAndPlay()
   expectAllOff(await sampleUntil(window, 9500), '第一次打开')
@@ -144,18 +171,21 @@ test('@live YouTube 自带字幕默认关；用户自己点 CC 打开后不跟�
   await expect(status).toHaveAttribute('data-status', 'playing', { timeout: 15_000 })
   expectAllOff(await sampleUntil(window, 9500), '从句首重播')
 
-  // 3. 用户自己点 CC 打开：之后重播、继续播都不能被我们关掉，而且画面上真的出字了
-  await clickNativeCC(window)
-  await expect.poll(async () => (await nativeCaptions(window)).on).toBe(true)
-  await replaySentence(window, 0)
-  await expect(status).toHaveAttribute('data-status', 'playing', { timeout: 15_000 })
-  const userOn = await sampleUntil(window, 9500)
-  const turnedOff = userOn.filter((s) => !s.on || s.pressed === 'false')
-  expect(turnedOff, `用户开的字幕被关掉了\n${JSON.stringify(turnedOff.slice(0, 3))}`).toEqual([])
-  // 对照：同一段时间里字幕开着的话，画面上确实有字——上面"没有字"的断言才有分量
-  expect(userOn.some((s) => s.text !== '')).toBe(true)
+  // 3. 在我们关过字幕的这个视频上，用户自己点 CC 打开：不跟他抢
+  await userTurnsOnAndKeeps('关过之后用户点 CC')
 
-  // 4. 换一次视频（播放器重建，iframe 记住的是"字幕开着"）：又默认关了
+  // 4. 换一次视频（iframe 记住的是"字幕开着"）：又默认关了，记忆也被改回 false
   await openAndPlay()
   expectAllOff(await sampleUntil(window, 9500), '用户开过 CC 之后再打开视频')
+  expect(await captionMemory(window)).toBe('false')
+
+  /*
+    5. 再换一次视频：这回 iframe 记住的是"关着"，开播时字幕本来就不开。
+    这是最容易抢用户的路径——要是 YouTube 等用户点 CC 才加载字幕模块，
+    那一刻 turnOffCaptions 还没对这个视频关过，会把用户第一次点开的字幕关回去。
+  */
+  await openAndPlay()
+  expect(await captionMemory(window)).toBe('false')
+  expectAllOff(await sampleUntil(window, 3000), '记忆为关时打开视频')
+  await userTurnsOnAndKeeps('记忆为关的视频上用户第一次点 CC')
 })

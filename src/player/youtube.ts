@@ -76,14 +76,21 @@ export class YouTubeAdapter implements PlayerAdapter {
    * （`yt-player-caption-persistence`，实测全新 profile 第一次播放就写成 true），
    * 之后每个视频都自动开——cc_load_policy:0 管不住它，只能等字幕模块加载出来
    * （onApiChange）再关。每个视频只关一次：之后用户自己点「CC」打开，不再跟他抢。
+   *
+   * 有一种担心：字幕关着打开的视频，要是字幕模块等用户点 CC 才加载，那一刻 captionsOff 还是 false，
+   * 就会把用户第一次点开的字幕关回去。实测不会：persistence 已是 false 时打开视频，
+   * 开播不到 0.5s 字幕模块就在了（轨道为空），用户之后点 CC，字幕一直开着、画面上有字。
+   * 这依赖 YouTube 的加载时机，player-live.spec.ts 的第 5 步守着它。
    */
   private captionsOff = false
 
   /**
    * 关掉自带字幕。必须用 `setOption('captions', 'track', {})`，**不能用 `unloadModule('captions')`**：
    * 实测在 onApiChange 那一刻调 unloadModule 毫无作用（字幕照样出来，CC 键仍是按下的），
-   * 而 setOption 在同一时刻调就关得住，换视频、重播、拖进度都不会再开回来，
-   * 还顺手把上面那个 localStorage 记成 false。
+   * 而 setOption 在同一时刻调就关得住，还顺手把上面那个 localStorage 记成 false。
+   * 实测过的只有：开播后一路播、从句首重播（seek + 播放）都不会再开回来；
+   * 换视频时应用会整个重建播放器（store/player.ts 先 destroy 再 createAdapter），新播放器上我们再关一次。
+   * 用户自己拖进度条到别处没测过。
    *
    * ⚠️ 外层拿到的 getOptions / getOption 是 iframe 推过来的缓存，setOption 之后不会更新，
    * 所以这里没法"关完再读一遍确认"——确认靠 player-live.spec.ts 进 iframe 里看。
@@ -112,7 +119,8 @@ export class YouTubeAdapter implements PlayerAdapter {
     await loadIframeApi()
     if (this.destroyed) return
 
-    // 换视频时复用已有 player，避免重建 iframe 的闪烁
+    // 换视频时复用已有 player，避免重建 iframe 的闪烁。
+    // ⚠️ 眼下应用换视频总是重建适配器，走不到这里；这条路上的字幕重置只有单元测试守着，没在真实播放器上跑过
     if (this.player) {
       this.captionsOff = false
       this.player.loadVideoById({ videoId, startSeconds: startMs / 1000 })
