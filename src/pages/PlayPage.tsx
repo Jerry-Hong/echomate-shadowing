@@ -122,7 +122,8 @@ export function PlayPage() {
   /**
    * 「登录 YouTube」的窗口关了（登录完自动关的，或者用户自己关的）：**只重建播放器**，重新加载当前视频。
    *
-   * 只在播放器正处在出错状态时做：放得好好的视频（比如从菜单栏登录的）不该被打断。
+   * 只在播放器报的正是"要求先登录"那个错误时做：放得好好的视频（比如从菜单栏登录的）不该被打断；
+   * 别的错误（比如粘了一个不像 YouTube 的链接）登录也帮不上，重新加载反而会把那句提示冲掉。
    * 字幕不重抓——它不走嵌入播放器，登录与否和它无关；`load()` 会把跟读的句子边界清空，
    * 字幕已经在手上的话原样推回去，和 `openVideo` 里"播放器、字幕各自就位"是同一个结果。
    */
@@ -131,7 +132,7 @@ export function PlayPage() {
       window.api.onYouTubeLoginClosed(() => {
         const p = usePlayerStore.getState()
         const stage = stageRef.current
-        if (!p.videoId || p.status !== 'error' || !stage) return
+        if (!p.videoId || p.status !== 'error' || !p.signInNeeded || !stage) return
         const caps = useCaptionsStore.getState()
         const target = sameVideo(caps.url, `https://www.youtube.com/watch?v=${p.videoId}`)
           ? caps.url
@@ -475,7 +476,7 @@ export function PlayPage() {
           {!atHome && error && (
             <div className="alert ep-player-alert" data-testid="player-error" role="alert">
               <p>{error}</p>
-              {/* YouTube 要求确认不是机器人：登录之后嵌入播放器带上登录状态就能放（窗口关掉时自动重新加载） */}
+              {/* YouTube 要求先登录（多半是要确认不是机器人）：登录之后嵌入播放器带上登录状态就能放（窗口关掉时自动重新加载） */}
               {signInNeeded && (
                 <button
                   type="button"

@@ -18,7 +18,7 @@
 
 /**
  * 主进程看完 iframe 的结论。
- *   · `sign-in`：iframe 里有登录链接——YouTube 要求确认不是机器人；
+ *   · `sign-in`：iframe 里有登录链接——YouTube 要求先登录（眼下多半是要确认不是机器人，见 SIGN_IN_MESSAGE）；
  *   · `blocked`：iframe 读到了，没有登录链接——按原来的说法，作者禁止嵌入；
  *   · `unknown`：没找到 YouTube 的 iframe、读不了、或者超时——**不下结论**。
  */
@@ -38,8 +38,14 @@ export interface PlayerErrorInfo {
   needsSignIn: boolean
 }
 
+/**
+ * 要求登录时那句话。**不咬定是"机器人验证"**：
+ * 登录链接是我们唯一认得出、又不随界面语言变的标志，可年龄限制（"登录以确认你的年龄"）
+ * 这类视频的 iframe 里很可能也有同一个链接——那时说"你被当成了机器人"就说错了。
+ * 所以先说确定的事（YouTube 要求先登录）和确定有用的做法（登录），机器人只作为"常见原因"带一句。
+ */
 export const SIGN_IN_MESSAGE =
-  'YouTube 暂时要求确认你不是机器人，这个视频先放不了。登录 YouTube 后就能播放，也可以过一阵再试。'
+  'YouTube 要求先登录，才能在这里播放这个视频。常见原因是你的网络暂时被 YouTube 当成了机器人。登录 YouTube 后就能播放，也可以过一阵再试。'
 export const EMBED_BLOCKED_MESSAGE = '该视频的作者禁止在外部网站嵌入播放，换一个视频试试'
 
 /** 101 / 150：YouTube 不让在这里播。只有这两个码需要先问主进程 */

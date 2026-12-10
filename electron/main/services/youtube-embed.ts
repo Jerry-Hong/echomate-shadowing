@@ -107,6 +107,11 @@ export interface LoginWindowLike {
   webContents: {
     on(event: 'did-navigate', fn: (e: unknown, url: string) => void): unknown
     on(event: 'will-navigate', fn: (e: { preventDefault(): void }, url: string) => void): unknown
+    /** 服务器让浏览器自动跳（302 这类）。不经过 will-navigate，得单独拦 */
+    on(
+      event: 'will-redirect',
+      fn: (e: { preventDefault(): void; url: string; isMainFrame: boolean }) => void,
+    ): unknown
     setWindowOpenHandler(fn: (d: { url: string }) => { action: 'deny' }): void
   }
 }
@@ -135,7 +140,9 @@ export interface YouTubeLogin {
  *     一走到 youtube.com 本站就自动关掉——用户不用自己找关闭按钮；
  *   · 关掉的时候（不管是自动关的还是用户自己关的）通知一次 onClosed；
  *   · 窗口里的外链（帮助以外的地方）不在这个小窗口里乱开：新窗口一律拒绝，
- *     是 https 的交给系统浏览器；登录流程以外的地址同样交给系统浏览器、这个窗口不跟着走。
+ *     是 https 的交给系统浏览器；登录流程以外的地址同样交给系统浏览器、这个窗口不跟着走——
+ *     点链接（will-navigate）、服务器自动跳转（will-redirect）都拦，万一还是落到了外面就退回登录页。
+ *   · 这个窗口里的网页拿不到麦克风 / 摄像头：权限只给应用自己的页面（services/permissions.ts）。
  */
 export function createYouTubeLogin(deps: YouTubeLoginDeps): YouTubeLogin {
   let win: LoginWindowLike | null = null
@@ -162,15 +169,40 @@ export function createYouTubeLogin(deps: YouTubeLoginDeps): YouTubeLogin {
         external(url)
         return { action: 'deny' }
       })
+      // 点链接、脚本跳转：登录流程以外的地址拦下，交给系统浏览器
       w.webContents.on('will-navigate', (e, url) => {
         if (isLoginFlowUrl(url)) return
         e.preventDefault()
         external(url)
       })
+      /*
+        服务器自动跳转（302）不经过 will-navigate。Google 页面里的外链常常先走 google.com/url?q=… 的中转
+        （第一跳在登录流程以内，上面放行了），再由服务器跳到外部网站——这一跳在这里拦。
+        只管窗口本身那一页：登录页里嵌的 iframe 自己怎么跳不归我们管。
+      */
+      w.webContents.on('will-redirect', (e) => {
+        if (!e.isMainFrame || isLoginFlowUrl(e.url)) return
+        e.preventDefault()
+        external(e.url)
+      })
       w.webContents.on('did-navigate', (_e, url) => {
-        if (isLoginDoneUrl(url) && !w.isDestroyed()) w.close()
+        if (w.isDestroyed()) return
+        if (isLoginDoneUrl(url)) {
+          w.close()
+          return
+        }
+        /*
+          兜底：上面两道都没拦住、还是落到了登录流程以外的网页上（Electron 换了事件、或者别的跳法）。
+          交给系统浏览器，这个窗口回到登录页——它只做登录这一件事。
+        */
+        if (/^https?:\/\//.test(url) && !isLoginFlowUrl(url)) {
+          external(url)
+          w.loadURL(YOUTUBE_LOGIN_URL).catch(() => {})
+        }
       })
       w.loadURL(YOUTUBE_LOGIN_URL).catch((e: unknown) => {
+        // 还没载完就被关掉（主窗口关了、应用退出）也会走到这里：那不算问题，不记
+        if (w.isDestroyed()) return
         // 打不开（断网）时窗口里是空白页：留着让用户自己关，关掉照样会重新加载视频
         console.warn('[youtube-login] 登录页没打开：', e)
       })

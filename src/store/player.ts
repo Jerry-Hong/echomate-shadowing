@@ -121,7 +121,7 @@ interface PlayerState {
   durationMs: number
   error: string | null
   /**
-   * 这个错误是"YouTube 要求登录确认不是机器人"：错误旁边给「登录 YouTube」按钮。
+   * 这个错误是"YouTube 要求先登录"（多半是要确认不是机器人）：错误旁边给「登录 YouTube」按钮。
    * 只跟着 `error` 走：清掉错误时一起清掉。
    */
   signInNeeded: boolean

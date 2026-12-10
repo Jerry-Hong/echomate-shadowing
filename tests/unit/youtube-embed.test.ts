@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createYouTubeLogin,
   diagnoseEmbed,
@@ -27,7 +27,10 @@ import {
 describe('101 / 150 怎么说', () => {
   it.each([101, 150])('%i + iframe 里有登录链接 → 要求登录的说法，带「登录 YouTube」按钮', (code) => {
     expect(describePlayerError(code, 'sign-in')).toEqual({ message: SIGN_IN_MESSAGE, needsSignIn: true })
-    expect(SIGN_IN_MESSAGE).toContain('不是机器人')
+    expect(SIGN_IN_MESSAGE).toContain('要求先登录')
+    // 登录链接也可能出现在年龄限制这类视频上：机器人只能作为"常见原因"，不能咬定
+    expect(SIGN_IN_MESSAGE).toContain('常见原因')
+    expect(SIGN_IN_MESSAGE).not.toContain('确认你不是机器人')
     expect(SIGN_IN_MESSAGE).toContain('登录 YouTube')
   })
 
@@ -236,12 +239,23 @@ class FakeWindow extends EventEmitter implements LoginWindowLike {
     this.loaded.push(url)
     return Promise.resolve()
   }
-  /** 模拟一次主框架跳转：先 will-navigate（可被拦），没拦再 did-navigate */
-  navigate(url: string): boolean {
+  /**
+   * 模拟一次主框架跳转（点链接 / 脚本跳）：先 will-navigate（可被拦），
+   * 服务器要是再自动跳到 `redirects` 里的地址，每一跳只走 will-redirect（**不再**走 will-navigate，和 Electron 一样），
+   * 都没拦才 did-navigate 到最后那个地址。返回最后落到的地址；被拦下是 null。
+   */
+  navigate(url: string, redirects: string[] = []): string | null {
     let prevented = false
     this.wcEvents.emit('will-navigate', { preventDefault: () => (prevented = true) }, url)
-    if (!prevented) this.wcEvents.emit('did-navigate', {}, url)
-    return !prevented
+    if (prevented) return null
+    let at = url
+    for (const next of redirects) {
+      this.wcEvents.emit('will-redirect', { preventDefault: () => (prevented = true), url: next, isMainFrame: true })
+      if (prevented) return null
+      at = next
+    }
+    this.wcEvents.emit('did-navigate', {}, at)
+    return at
   }
 }
 
@@ -308,8 +322,95 @@ describe('登录 YouTube 的窗口', () => {
     const w = windows[0]
     expect(w.openHandler?.({ url: 'https://support.google.com/accounts' })).toEqual({ action: 'deny' })
     expect(w.openHandler?.({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' })
-    expect(w.navigate('https://example.com/phish')).toBe(false)
-    expect(w.navigate('https://accounts.google.com/v3/signin')).toBe(true)
+    expect(w.navigate('https://example.com/phish')).toBeNull()
+    expect(w.navigate('https://accounts.google.com/v3/signin')).toBe('https://accounts.google.com/v3/signin')
     expect(external).toEqual(['https://support.google.com/accounts', 'https://example.com/phish'])
+  })
+
+  it('经 google.com 中转、再由服务器自动跳到外部网站：那一跳拦下，交给系统浏览器', () => {
+    const { login, windows, external } = setup()
+    login.open()
+    const w = windows[0]
+    // 第一跳在登录流程以内（google.com），放行；服务器再 302 到外面——这一跳在 will-redirect 拦
+    expect(w.navigate('https://www.google.com/url?q=https://example.com/x', ['https://example.com/x'])).toBeNull()
+    expect(external).toEqual(['https://example.com/x'])
+    expect(w.destroyed).toBe(false)
+    // 登录流程内部的自动跳转照常放行
+    expect(w.navigate('https://accounts.google.com/ServiceLogin', ['https://accounts.google.com/v3/signin'])).toBe(
+      'https://accounts.google.com/v3/signin',
+    )
+  })
+
+  it('登录页里嵌的 iframe 自己的跳转不管（只管窗口本身那一页）', () => {
+    const { login, windows, external } = setup()
+    login.open()
+    let prevented = false
+    windows[0].wcEvents.emit('will-redirect', {
+      preventDefault: () => (prevented = true),
+      url: 'https://example.com/widget',
+      isMainFrame: false,
+    })
+    expect(prevented).toBe(false)
+    expect(external).toEqual([])
+  })
+
+  it('兜底：还是落到了登录流程以外的网页上 → 交给系统浏览器，窗口回到登录页', () => {
+    const { login, windows, external } = setup()
+    login.open()
+    const w = windows[0]
+    // 直接 did-navigate（绕过了上面两道拦截，比如 Electron 换了事件）
+    w.wcEvents.emit('did-navigate', {}, 'https://example.com/landed')
+    expect(external).toEqual(['https://example.com/landed'])
+    expect(w.loaded).toEqual([YOUTUBE_LOGIN_URL, YOUTUBE_LOGIN_URL])
+    expect(w.destroyed).toBe(false)
+  })
+
+  it('登录页还没载完窗口就被关掉（主窗口关了、应用退出）：不在日志里报"没打开"', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const windows: FakeWindow[] = []
+      const login = createYouTubeLogin({
+        createWindow: () => {
+          const w = new FakeWindow()
+          // 载到一半窗口没了：loadURL 以 ERR_FAILED 失败
+          w.loadURL = (url: string) => {
+            w.loaded.push(url)
+            w.close()
+            return Promise.reject(new Error('ERR_FAILED (-2) loading'))
+          }
+          windows.push(w)
+          return w
+        },
+        openExternal: () => {},
+        onClosed: () => {},
+      })
+      login.open()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('真的打不开（窗口还在）：记一条', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const login = createYouTubeLogin({
+        createWindow: () => {
+          const w = new FakeWindow()
+          w.loadURL = () => Promise.reject(new Error('ERR_INTERNET_DISCONNECTED'))
+          return w
+        },
+        openExternal: () => {},
+        onClosed: () => {},
+      })
+      login.open()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

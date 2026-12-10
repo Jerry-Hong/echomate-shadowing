@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { expect, loadVideo, SCREENSHOT_DIR, test } from './fixtures'
+import { expect, loadVideo, readDb, SCREENSHOT_DIR, test } from './fixtures'
 
 /**
  * 「YouTube 不让在这里播」（错误 101 / 150）分清是谁不让，以及「登录 YouTube」。
@@ -61,6 +61,11 @@ async function fakeHttps(app: ElectronApplication, embed: string): Promise<void>
         if (u.hostname === 'www.youtube.com' && u.pathname.startsWith('/embed/')) return html(pages.embed)
         if (u.hostname === 'accounts.google.com') return html(pages.login)
         if (u.hostname === 'www.youtube.com' && u.pathname === '/') return html(pages.home)
+        // Google 页面里外链的中转：服务器 302 到 q 指的外部地址（登录窗口里要拦住的就是这一跳）
+        if (u.hostname === 'www.google.com' && u.pathname === '/url') {
+          return new Response(null, { status: 302, headers: { location: u.searchParams.get('q') ?? '' } })
+        }
+        if (u.hostname === 'outside.example') return html('<!doctype html><title>outside</title><p>outside</p>')
         return new Response('blocked in test', { status: 404 })
       })
     },
@@ -119,14 +124,14 @@ async function snap(window: Page, name: string): Promise<void> {
 const status = (window: Page) => window.getByTestId('player-status')
 
 test.describe('YouTube 不让在这里播（150）', () => {
-  test('iframe 里有登录链接 → 说"要确认不是机器人"，给「登录 YouTube」按钮', async ({ app, window }) => {
+  test('iframe 里有登录链接 → 说"YouTube 要求先登录"，给「登录 YouTube」按钮', async ({ app, window }) => {
     await fakeHttps(app, SIGN_IN_PAGE)
     await loadVideo(window, VIDEO_URL)
     await showEmbed(window)
     await fakeError(window, 150)
 
     const err = window.getByTestId('player-error')
-    await expect(err).toContainText('YouTube 暂时要求确认你不是机器人')
+    await expect(err).toContainText('YouTube 要求先登录，才能在这里播放这个视频')
     await expect(err).not.toContainText('作者')
     await expect(window.getByTestId('youtube-sign-in')).toHaveText('登录 YouTube')
     await expect(status(window)).toHaveAttribute('data-status', 'error')
@@ -233,5 +238,136 @@ test.describe('登录 YouTube', () => {
     await window.waitForTimeout(300)
     // 还是原来那个播放器（没被重建）
     await expect(window.getByTestId('fake-player')).toHaveAttribute('data-marker', 'same-player')
+  })
+
+  test('登录窗口里经 google.com 中转、被服务器跳到外部网站：窗口不跟着走，交给系统浏览器', async ({ app, window }) => {
+    await fakeHttps(app, SIGN_IN_PAGE)
+    // 不真的开系统浏览器：只记下要开什么
+    await app.evaluate(({ shell }) => {
+      const g = globalThis as unknown as { __opened: string[] }
+      g.__opened = []
+      shell.openExternal = async (u: string) => {
+        g.__opened.push(u)
+      }
+    })
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('youtube-login')?.click())
+    await waitLoginWindow(app)
+
+    // 像用户点了 Google 帮助页里的一个外链：第一跳是 google.com/url（登录流程以内），服务器再 302 到外面
+    await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('https://accounts.google.com/'))
+      void w?.webContents.executeJavaScript(
+        "location.href = 'https://www.google.com/url?q=https://outside.example/page'",
+      )
+    })
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened))
+      .toEqual(['https://outside.example/page'])
+    await window.waitForTimeout(300)
+    // 登录窗口还在登录页上，没有落到外部网站
+    const left = await otherWindows(app)
+    expect(left).toHaveLength(1)
+    expect(left[0].url).toMatch(/^https:\/\/(accounts|www)\.google\.com\//)
+    expect(left[0].url).not.toContain('outside.example')
+    await closeLoginWindow(app)
+  })
+
+  test('登录窗口里的网页拿不到麦克风；应用自己的页面照常拿得到', async ({ app, window }) => {
+    await fakeHttps(app, SIGN_IN_PAGE)
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('youtube-login')?.click())
+    await waitLoginWindow(app)
+    // 只问权限状态（走的是权限检查那一道），不真的开麦克风
+    const query = "navigator.permissions.query({ name: 'microphone' }).then((s) => s.state)"
+    const inLogin = await app.evaluate(({ BrowserWindow }, js) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('https://accounts.google.com/'))
+      return w?.webContents.executeJavaScript(js)
+    }, query)
+    expect(inLogin).toBe('denied')
+    const inApp = await window.evaluate(
+      () => navigator.permissions.query({ name: 'microphone' as PermissionName }).then((s) => s.state),
+    )
+    expect(inApp).toBe('granted')
+    await closeLoginWindow(app)
+  })
+})
+
+/**
+ * 第一次启动的引导里撞上"YouTube 要求先登录"。
+ *
+ * 引导用的示例视频就是 2026-12 真机上被要求登录的那个。原来示例视频一出错引导就回首屏，
+ * 首屏又不显示播放器的错误：用户只看到引导一闪就没了，不知道该去登录。
+ * 现在：要求登录 → 引导结束，但**留在示例视频上**，提示和「登录 YouTube」按钮都看得到；
+ * 别的错误照旧回首屏。
+ */
+test.describe('引导里撞上"YouTube 要求先登录"', () => {
+  test.use({ onboarded: false })
+
+  const cover = (w: Page) => w.getByTestId('onboarding')
+  const banner = (w: Page) => w.getByTestId('guide-banner')
+  const doneInDb = (dir: string) =>
+    readDb(dir, (db) => db.prepare("SELECT 1 FROM settings WHERE key = 'onboarding.doneAt'").get() !== undefined)
+
+  async function toGuide(w: Page): Promise<void> {
+    await expect(w.getByTestId('onboarding-tool')).toHaveAttribute('data-state', 'ready')
+    await w.getByTestId('onboarding-next').click()
+    await w.getByTestId('onboarding-mic-later').click()
+    await expect(cover(w)).toHaveCount(0)
+    await expect(banner(w)).toHaveAttribute('data-step', 'listen')
+  }
+
+  test('上手那一步按下播放报 150、要求登录 → 引导结束，留在示例视频上，提示和按钮都在', async ({
+    app,
+    window,
+    userDataDir,
+  }) => {
+    await fakeHttps(app, SIGN_IN_PAGE)
+    await toGuide(window)
+    await showEmbed(window)
+    await fakeError(window, 150)
+
+    await expect(banner(window)).toHaveCount(0)
+    await expect(window.getByTestId('play-page')).not.toHaveAttribute('data-view', 'home')
+    await expect(window.getByTestId('player-error')).toContainText('YouTube 要求先登录')
+    const btn = window.getByTestId('youtube-sign-in')
+    await expect(btn).toBeVisible()
+    // 界面没被锁着：按钮点得到
+    await expect(window.getByTestId('topbar')).not.toHaveAttribute('inert')
+    await expect(window.getByTestId('player-stage')).not.toHaveAttribute('inert')
+    await expect.poll(() => doneInDb(userDataDir)).toBe(true)
+    await snap(window, 'onboarding-sign-in')
+
+    // 点了能开登录窗口；关掉之后示例视频重新加载
+    await btn.click()
+    await waitLoginWindow(app)
+    await closeLoginWindow(app)
+    await expect(window.getByTestId('player-error')).toHaveCount(0)
+    await expect(status(window)).toHaveAttribute('data-status', 'ready')
+    await expect(status(window)).toHaveAttribute('data-video-id', 'RcGyVTAoXEU')
+  })
+
+  test('介绍还没看完就报了"要求登录" → 介绍照常看完，最后停在示例视频上（不回首屏）', async ({ app, window }) => {
+    await fakeHttps(app, SIGN_IN_PAGE)
+    await expect(window.getByTestId('onboarding-tool')).toHaveAttribute('data-state', 'ready')
+    await showEmbed(window)
+    await fakeError(window, 150)
+    await expect(window.getByTestId('onboarding-tool')).toHaveAttribute('data-state', 'failed')
+    await expect(cover(window)).toHaveAttribute('data-screen', 'intro')
+
+    await window.getByTestId('onboarding-next').click()
+    await window.getByTestId('onboarding-mic-later').click()
+    await expect(cover(window)).toHaveCount(0)
+    await expect(banner(window)).toHaveCount(0)
+    await expect(window.getByTestId('play-page')).not.toHaveAttribute('data-view', 'home')
+    await expect(window.getByTestId('youtube-sign-in')).toBeVisible()
+  })
+
+  test('别的错误（作者禁止嵌入）照旧：引导结束、回首屏', async ({ app, window }) => {
+    await fakeHttps(app, BLOCKED_PAGE)
+    await toGuide(window)
+    await showEmbed(window)
+    await fakeError(window, 150)
+    await expect(banner(window)).toHaveCount(0)
+    await expect(window.getByTestId('play-page')).toHaveAttribute('data-view', 'home')
+    await expect(window.getByTestId('youtube-sign-in')).toHaveCount(0)
   })
 })

@@ -65,6 +65,12 @@ interface OnboardingState {
   step: GuideStep
   sample: SampleStatus
   /**
+   * 示例视频准备不了的原因是"YouTube 要求先登录"（播放器报 150、iframe 里有登录链接）。
+   * 这种情况不回首屏：留在示例视频上，让播放页那句提示和「登录 YouTube」按钮露出来
+   * （首屏不显示播放器的错误，回首屏的话用户只看到引导一闪就没了，也不知道该去登录）。
+   */
+  sampleSignIn: boolean
+  /**
    * 麦克风：还没问 / 允许了 / 拿不到（原因见 micFailure）/ 用户说以后再说。
    * 只有 granted 才走录音和回听那几步，其余都走 GuideNoMic 的两步。
    */
@@ -88,7 +94,8 @@ interface OnboardingState {
   setStep(step: GuideStep): void
   /** 示例视频的字幕就绪 / 失败（由 Onboarding 组件盯着 store 报上来） */
   sampleReady(): void
-  sampleFailed(): void
+  /** `reason: 'sign-in'`：YouTube 要求先登录（见 sampleSignIn） */
+  sampleFailed(reason?: 'sign-in'): void
   /** 把麦克风标成拿不到（上手时按回车才发现系统那一侧拒了） */
   micLost(kind: MicFailureKind | null): void
 
@@ -244,6 +251,20 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
     void cleanUpAfterReplay(o, samplePending)
   }
 
+  /**
+   * 示例视频要登录才放得了：结束引导，但**留在示例视频上**（不回首屏）。
+   * 播放页这时显示着"YouTube 要求先登录"和「登录 YouTube」按钮；登录窗口关掉后视频会重新加载，
+   * 用户接着就能在这个视频上练。算走完了引导（和「跳过」在上手阶段留在当前视频是一个做法）。
+   * 重看引导时不走这里：重看结束一律回到原来的页面和视频（endReplay）。
+   */
+  const endOnSample = () => {
+    closeMicTest()
+    markDone()
+    // 人留在这个视频上了：它是用户的，不再当成"引导临时加的"去删
+    sampleAddedByGuide = false
+    set({ stage: 'off', confirming: false, asking: false })
+  }
+
   /** 结束引导、回首屏（跳过介绍、示例视频准备不了） */
   const endToHome = () => {
     if (origin) {
@@ -263,6 +284,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
     stage: window.api.firstRun ? 'intro' : 'off',
     step: 'listen',
     sample: 'pending',
+    sampleSignIn: false,
     mic: 'unknown',
     micFailure: null,
     asking: false,
@@ -331,7 +353,8 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
       if (s.stage === 'off' || s.stage === 'guide') return
       closeMicTest()
       if (s.sample === 'failed') {
-        endToHome()
+        if (s.sampleSignIn && !origin) endOnSample()
+        else endToHome()
         return
       }
       // 上手从"第 1 句、还没开始播"起步。介绍期间视频一直压在下面没动过，这里只把步骤归位
@@ -349,15 +372,21 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
       if (get().sample === 'pending') set({ sample: 'ready' })
     },
 
-    sampleFailed() {
+    sampleFailed(reason) {
       const s = get()
       if (s.stage === 'off' || s.sample === 'failed') return
-      set({ sample: 'failed' })
+      const signIn = reason === 'sign-in'
+      set({ sample: 'failed', sampleSignIn: signIn })
       if (s.stage === 'guide') {
-        // 已经在上手那一步了：不卡住用户，直接进首屏（用到时的提示会接着教）
-        if (s.step !== 'finish') endToHome()
+        if (s.step === 'finish') return
+        // 要登录：留在示例视频上，让提示和「登录 YouTube」按钮露出来（见 sampleSignIn）
+        if (signIn && !origin) endOnSample()
+        // 别的原因：不卡住用户，直接进首屏（用到时的提示会接着教）
+        else endToHome()
         return
       }
+      // 还在介绍、而且是要登录：视频留在下面，介绍看完时停在它上面（enterGuide → endOnSample）
+      if (signIn && !origin) return
       // 还在介绍：把压在下面的播放视图收掉，介绍照常看完
       void forgetUnusedSample()
       send({ kind: 'home' })
@@ -473,6 +502,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => {
           stage: 'intro',
           step: 'listen',
           sample: 'pending',
+          sampleSignIn: false,
           mic: 'unknown',
           micFailure: null,
           asking: false,

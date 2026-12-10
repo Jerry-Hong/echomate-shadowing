@@ -23,6 +23,7 @@ import { flushStudy, registerStudyLifecycle, type StudyLifecycle } from './servi
 import { LlmAccess } from './services/llm/access'
 import { safeStorageCipher } from './services/safe-storage'
 import { serveRenderer, type RendererServer } from './services/renderer-server'
+import { allowAppPermission } from './services/permissions'
 import { registerExtrasIpc } from './ipc/extras'
 import { menuCommandSink } from './ipc/menu'
 import { installAppMenu } from './menu'
@@ -361,14 +362,16 @@ function createWindow(): void {
  *
  * 只放行 `media`，其余一律拒绝——白名单而不是黑名单：
  * 将来 Electron 加了新权限类型，默认不会被顺手放进来。
+ * 而且只放行**应用自己的页面**要的 `media`：同一个 session 里还有 YouTube 的 iframe、
+ * 「登录 YouTube」窗口里的 Google 网页，它们要麦克风 / 摄像头一律拒绝（services/permissions.ts）。
  *
  * ⚠️ 这只是**应用内**的那道闸。macOS 系统那道闸另算：
  * Info.plist 里必须有 NSMicrophoneUsageDescription（见 electron-builder.yml），
  * 缺了的话系统连授权弹窗都不弹，直接拒绝。
  */
-function allowMicrophone(): void {
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(permission === 'media')
+function allowMicrophone(appUrl: string): void {
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    callback(allowAppPermission(appUrl, permission, details.requestingUrl || wc.getURL()))
   })
   /**
    * 同一份白名单也要覆盖**同步检查**那条路。
@@ -379,7 +382,9 @@ function allowMicrophone(): void {
    * 白名单在后者那条路上就是空的——默认行为说了算，而默认行为**因平台而异**。
    * 两个给同一个答案，"只放行 media"这句话才在两条路上都成立。
    */
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media')
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) =>
+    allowAppPermission(appUrl, permission, requestingOrigin),
+  )
 }
 
 app.whenReady().then(async () => {
@@ -421,7 +426,7 @@ app.whenReady().then(async () => {
     rendererUrl = rendererServer.url
   }
 
-  allowMicrophone()
+  allowMicrophone(process.env['ELECTRON_RENDERER_URL'] ?? rendererUrl)
   const { dictService } = registerIpc()
 
   /**

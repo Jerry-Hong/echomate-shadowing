@@ -22,7 +22,7 @@ export interface PlayerAdapterOptions {
   onStatus(status: PlayerStatus): void
   /**
    * 播放器报错。`needsSignIn` 为真时错误旁边给「登录 YouTube」按钮
-   * （YouTube 要求确认不是机器人，见 shared/youtube-embed.ts）。
+   * （YouTube 要求先登录，见 shared/youtube-embed.ts）。
    */
   onError(message: string, info?: { needsSignIn: boolean }): void
   /**

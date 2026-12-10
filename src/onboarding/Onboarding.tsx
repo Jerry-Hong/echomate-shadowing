@@ -323,16 +323,19 @@ export function Onboarding() {
   const unitCount = useCaptionsStore((s) => s.units.length)
   const playerStatus = usePlayerStore((s) => s.status)
   const playerVideo = usePlayerStore((s) => s.videoId)
+  const playerSignIn = usePlayerStore((s) => s.signInNeeded)
   useEffect(() => {
     if (stage === 'off' || playerVideo !== GUIDE_VIDEO_ID) return
     const o = useOnboardingStore.getState()
-    if (captionsStatus === 'error' || playerStatus === 'error') o.sampleFailed()
+    // 播放器说"YouTube 要求先登录"：引导结束但留在视频上，让登录按钮露出来（store 的 sampleSignIn）
+    if (playerStatus === 'error' && playerSignIn) o.sampleFailed('sign-in')
+    else if (captionsStatus === 'error' || playerStatus === 'error') o.sampleFailed()
     else if (captionsStatus === 'ready') {
       // 抓到了但一句都切不出来：同样没法上手
       if (captionsVideo === GUIDE_VIDEO_ID && unitCount > 0) o.sampleReady()
       else o.sampleFailed()
     }
-  }, [stage, captionsStatus, captionsVideo, unitCount, playerStatus, playerVideo])
+  }, [stage, captionsStatus, captionsVideo, unitCount, playerStatus, playerVideo, playerSignIn])
 
   /*
     锁住引导之外的界面。用 `inert` 而不是盖一层透明的挡板：
