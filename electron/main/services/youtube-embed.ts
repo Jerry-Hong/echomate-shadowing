@@ -104,6 +104,8 @@ export interface LoginWindowLike {
   close(): void
   loadURL(url: string): Promise<void>
   once(event: 'closed', fn: () => void): unknown
+  /** 网页的 <title> 变了。拦下来（preventDefault），窗口标题保持我们那句提示 */
+  on(event: 'page-title-updated', fn: (e: { preventDefault(): void }) => void): unknown
   webContents: {
     on(event: 'did-navigate', fn: (e: unknown, url: string) => void): unknown
     on(event: 'will-navigate', fn: (e: { preventDefault(): void }, url: string) => void): unknown
@@ -143,6 +145,8 @@ export interface YouTubeLogin {
  *     是 https 的交给系统浏览器；登录流程以外的地址同样交给系统浏览器、这个窗口不跟着走——
  *     点链接（will-navigate）、服务器自动跳转（will-redirect）都拦，万一还是落到了外面就退回登录页。
  *   · 这个窗口里的网页拿不到麦克风 / 摄像头：权限只给应用自己的页面（services/permissions.ts）。
+ *   · 这个窗口里用不了通行密钥：请求一发出就当"用户点了取消"（shared/passkey-block.ts，
+ *     由窗口专用的 preload 注入，ipc/youtube.ts）。窗口标题一直是那句提示，网页的 <title> 不许盖掉。
  */
 export function createYouTubeLogin(deps: YouTubeLoginDeps): YouTubeLogin {
   let win: LoginWindowLike | null = null
@@ -165,6 +169,8 @@ export function createYouTubeLogin(deps: YouTubeLoginDeps): YouTubeLogin {
         if (win === w) win = null
         deps.onClosed()
       })
+      // 窗口标题是那句"用不了通行密钥"的提示（YOUTUBE_LOGIN_TITLE），不让 Google 页面的 <title> 盖掉
+      w.on('page-title-updated', (e) => e.preventDefault())
       w.webContents.setWindowOpenHandler(({ url }) => {
         external(url)
         return { action: 'deny' }

@@ -307,6 +307,15 @@ describe('登录 YouTube 的窗口', () => {
     expect(login.current()).toBeNull()
   })
 
+  it('网页自己的 <title> 盖不掉窗口标题（那句"用不了通行密钥"的提示）', () => {
+    const { login, windows } = setup()
+    login.open()
+    let prevented = 0
+    windows[0].emit('page-title-updated', { preventDefault: () => prevented++ }, 'Sign in - Google Accounts', true)
+    windows[0].emit('page-title-updated', { preventDefault: () => prevented++ }, 'YouTube', true)
+    expect(prevented).toBe(2)
+  })
+
   it('用户自己关掉 → 同样通知一次；之后再点是开一个新的', () => {
     const { login, windows, closed } = setup()
     login.open()

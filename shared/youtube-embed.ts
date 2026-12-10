@@ -31,6 +31,13 @@ export const SIGN_IN_LINK_SELECTOR = 'a[href*="accounts.google.com/ServiceLogin"
 export const YOUTUBE_LOGIN_URL =
   'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/'
 
+/**
+ * 「登录 YouTube」小窗的标题，顺带一句提示：这个窗口里用不了通行密钥（为什么见 shared/passkey-block.ts）。
+ * Google 要通行密钥时，页面上会给「换一种方式」（英文界面是 Try another way）。
+ * 网页自己的 <title> 不许盖掉它（services/youtube-embed.ts 里拦 page-title-updated）。
+ */
+export const YOUTUBE_LOGIN_TITLE = '登录 YouTube（这里用不了通行密钥，请选其他方式登录）'
+
 export interface PlayerErrorInfo {
   /** 显示给用户的那句话 */
   message: string

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { YOUTUBE_LOGIN_TITLE } from '../../shared/youtube-embed'
 import { expect, loadVideo, readDb, SCREENSHOT_DIR, test } from './fixtures'
 
 /**
@@ -49,7 +50,12 @@ const YT_HOME = '<!doctype html><title>fake youtube</title><p>fake youtube home<
  * 接管默认 session 的 https：嵌入页给 `embed`，Google 登录页、youtube.com 首页给假的。
  * 别的 https 一律 404——离线测试本来就不该有别的 https 请求，有的话也不让它出去。
  */
-async function fakeHttps(app: ElectronApplication, embed: string): Promise<void> {
+async function fakeHttps(
+  app: ElectronApplication,
+  embed: string,
+  /** 额外的页面：键是"域名 + 路径"（不含查询串），比下面的默认规则先认 */
+  routes: Record<string, string> = {},
+): Promise<void> {
   await app.evaluate(
     ({ session }, pages) => {
       const p = session.defaultSession.protocol
@@ -58,6 +64,8 @@ async function fakeHttps(app: ElectronApplication, embed: string): Promise<void>
         const u = new URL(req.url)
         const html = (body: string) =>
           new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+        const routed = pages.routes[u.hostname + u.pathname]
+        if (routed !== undefined) return html(routed)
         if (u.hostname === 'www.youtube.com' && u.pathname.startsWith('/embed/')) return html(pages.embed)
         if (u.hostname === 'accounts.google.com') return html(pages.login)
         if (u.hostname === 'www.youtube.com' && u.pathname === '/') return html(pages.home)
@@ -69,7 +77,7 @@ async function fakeHttps(app: ElectronApplication, embed: string): Promise<void>
         return new Response('blocked in test', { status: 404 })
       })
     },
-    { embed, login: LOGIN_PAGE, home: YT_HOME },
+    { embed, login: LOGIN_PAGE, home: YT_HOME, routes },
   )
 }
 
@@ -287,6 +295,150 @@ test.describe('登录 YouTube', () => {
       () => navigator.permissions.query({ name: 'microphone' as PermissionName }).then((s) => s.state),
     )
     expect(inApp).toBe('granted')
+    await closeLoginWindow(app)
+  })
+})
+
+/**
+ * 登录窗口里的通行密钥。
+ *
+ * 2026-12 真机：在登录窗口里登录 Google，停在「Verifying it's you… Complete sign-in using your passkey」不动。
+ * Electron 没有通行密钥的界面，`navigator.credentials.get({ publicKey })` 发出去就一直挂着。
+ * 现在登录窗口专用的 preload 让这种请求立刻失败（NotAllowedError，和用户点了"取消"一样），
+ * Google 收到就会给「换一种方式」。只在登录窗口里：主窗口、播放器的 iframe 不受影响。
+ *
+ * 下面的"Google 登录页"是本地写的：页面**第一段脚本**就发通行密钥请求（拦截必须赶在页面脚本之前），
+ * 页面里还嵌了一个跨源 iframe（Google 页面里真有这种 iframe，它里面发起的也要拦）。
+ * 不拦的话请求会一直挂着——每次都限时等，等不到算"挂住了"。
+ */
+const PASSKEY_GET = `navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32), rpId: 'google.com', timeout: 60000 } })`
+/** 发一次请求，限时 3 秒，结果写进 window.__pk：{ result: 错误名 / 'resolved' / 'pending', ms } */
+const RECORD_PASSKEY = `window.__pk = new Promise((resolve) => {
+  const t0 = performance.now()
+  const done = (result) => resolve({ result, ms: Math.round(performance.now() - t0) })
+  ${PASSKEY_GET}.then(() => done('resolved'), (e) => done(e.name))
+  setTimeout(() => done('pending'), 3000)
+})`
+const passkeyPage = (label: string) => `<!doctype html><html><head><title>Sign in - Google Accounts</title>
+<script>${RECORD_PASSKEY}</script></head><body><p>${label}</p>
+<iframe src="https://ogs.google.com/widget/app"></iframe>
+<script>setTimeout(() => { document.title = 'Verifying it’s you' }, 30)</script></body></html>`
+const PASSKEY_ROUTES = {
+  'accounts.google.com/ServiceLogin': passkeyPage('first page'),
+  'accounts.google.com/v3/signin/challenge/pk': passkeyPage('second page'),
+  'ogs.google.com/widget/app': `<!doctype html><title>widget</title><script>${RECORD_PASSKEY}</script>`,
+}
+
+/** 登录窗口里每个 frame（页面本身、iframe）的地址和它那次通行密钥请求的结果 */
+async function loginFramesPasskey(
+  app: ElectronApplication,
+): Promise<Array<{ url: string; pk: { result: string; ms: number } }>> {
+  return app.evaluate(async ({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('https://accounts.google.com/'))
+    if (!w) return []
+    return Promise.all(
+      w.webContents.mainFrame.framesInSubtree.map(async (f) => ({
+        url: f.url,
+        pk: (await f.executeJavaScript('window.__pk')) as { result: string; ms: number },
+      })),
+    )
+  })
+}
+
+/** 在页面里发一次通行密钥请求、限时 1.5 秒，然后撤回（不留挂着的请求）。说是被"登录窗口的拦截"拒的，就是 'blocked' */
+const PROBE_PASSKEY = `(() => {
+  const ac = new AbortController()
+  const req = navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32), timeout: 60000 }, signal: ac.signal })
+    .then(() => 'resolved', (e) => (String(e.message).includes('通行密钥') ? 'blocked' : 'other:' + e.name))
+  return Promise.race([req, new Promise((r) => setTimeout(() => r('pending'), 1500))]).then((x) => { ac.abort(); return x })
+})()`
+
+test.describe('登录窗口里的通行密钥', () => {
+  test('页面一加载就要通行密钥 → 立刻被"取消"（页面本身和跨源 iframe 都是）；跳到下一页也一样', async ({ app, window }) => {
+    await fakeHttps(app, SIGN_IN_PAGE, PASSKEY_ROUTES)
+    const errors: string[] = []
+    app.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('youtube-login')?.click())
+    await waitLoginWindow(app)
+
+    await expect.poll(async () => (await loginFramesPasskey(app)).length).toBe(2)
+    let frames = await loginFramesPasskey(app)
+    expect(frames.map((f) => new URL(f.url).hostname)).toEqual(['accounts.google.com', 'ogs.google.com'])
+    for (const f of frames) {
+      expect(f.pk.result, f.url).toBe('NotAllowedError')
+      expect(f.pk.ms, f.url).toBeLessThan(500)
+    }
+
+    // Google 登录会跳好几页：第二页照样拦
+    await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('https://accounts.google.com/'))
+      void w?.webContents.executeJavaScript("location.href = 'https://accounts.google.com/v3/signin/challenge/pk?TL=x'")
+    })
+    await expect
+      .poll(async () => (await loginFramesPasskey(app)).map((f) => f.url))
+      .toEqual(['https://accounts.google.com/v3/signin/challenge/pk?TL=x', 'https://ogs.google.com/widget/app'])
+    frames = await loginFramesPasskey(app)
+    for (const f of frames) {
+      expect(f.pk.result, f.url).toBe('NotAllowedError')
+      expect(f.pk.ms, f.url).toBeLessThan(500)
+    }
+
+    // 不带 publicKey 的（记住的密码）不拦：交给浏览器，怎么回由浏览器说了算，反正不是我们的"取消"
+    const loginEval = (js: string) =>
+      app.evaluate(({ BrowserWindow }, code) => {
+        const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('https://accounts.google.com/'))
+        return w?.webContents.executeJavaScript(code)
+      }, js)
+    const pw = await loginEval(`Promise.race([
+      navigator.credentials.get({ password: true }).then((c) => 'resolved:' + c, (e) => (String(e.message).includes('通行密钥') ? 'blocked' : 'other:' + e.name)),
+      new Promise((r) => setTimeout(() => r('pending'), 1500)),
+    ])`)
+    expect(pw).not.toBe('blocked')
+    // 对照：同一个地方带 publicKey 就是 blocked（证明上面那句探针认得出"被我们拦了"）
+    expect(await loginEval(PROBE_PASSKEY)).toBe('blocked')
+
+    // 关窗：窗口、它的网页都不剩，主进程没报错
+    const before = await app.evaluate(({ webContents }) => webContents.getAllWebContents().length)
+    await closeLoginWindow(app)
+    await expect.poll(async () => (await otherWindows(app)).length).toBe(0)
+    await expect.poll(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().length)).toBe(before - 1)
+    await window.waitForTimeout(300)
+    expect(errors).toEqual([])
+  })
+
+  test('窗口标题是那句提示，Google 页面的 <title> 盖不掉', async ({ app, window }) => {
+    await fakeHttps(app, SIGN_IN_PAGE, PASSKEY_ROUTES)
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('youtube-login')?.click())
+    await waitLoginWindow(app)
+    const titles = () =>
+      app.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('https://accounts.google.com/'))
+        return w ? { window: w.getTitle(), page: w.webContents.getTitle() } : null
+      })
+    // 等页面自己把 <title> 改过一次（脚本里 30 毫秒后改）
+    await expect.poll(async () => (await titles())?.page).toBe('Verifying it’s you')
+    expect((await titles())?.window).toBe(YOUTUBE_LOGIN_TITLE)
+    await closeLoginWindow(app)
+    await expect(window.getByTestId('topbar')).toBeVisible()
+  })
+
+  test('主窗口、播放器的 iframe 里不拦（登录窗口开着的时候也不拦）', async ({ app, window }) => {
+    await fakeHttps(app, SIGN_IN_PAGE, PASSKEY_ROUTES)
+    await loadVideo(window, VIDEO_URL)
+    await showEmbed(window)
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('youtube-login')?.click())
+    await waitLoginWindow(app)
+
+    const inMain = await window.evaluate((js) => (0, eval)(js) as Promise<string>, PROBE_PASSKEY)
+    expect(inMain).not.toBe('blocked')
+    const embed = window.frames().find((f) => f.url().startsWith('https://www.youtube.com/embed/'))
+    expect(embed).toBeTruthy()
+    const inEmbed = await embed!.evaluate((js) => (0, eval)(js) as Promise<string>, PROBE_PASSKEY)
+    expect(inEmbed).not.toBe('blocked')
+    // 主窗口的 credentials.get 还是浏览器自己的那个
+    expect(await window.evaluate(() => String(navigator.credentials.get))).toContain('[native code]')
     await closeLoginWindow(app)
   })
 })
