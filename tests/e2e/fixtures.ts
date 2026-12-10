@@ -692,8 +692,9 @@ export async function openPlayOptions(page: Page): Promise<void> {
 export async function pressByKeyboard(page: Page, testId: string): Promise<void> {
   const button = page.getByTestId(testId)
   await button.focus()
-  await page.keyboard.press('Shift+Tab')
+  // 先往后再回来：往前一格可能是视频的 iframe，焦点进了 iframe 等于点了视频，查词卡片会关
   await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
   await expect(button).toBeFocused()
   await page.keyboard.press('Enter')
 }
